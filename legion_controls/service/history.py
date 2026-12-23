@@ -1,4 +1,4 @@
-"""The last day's battery, power and temperature, and how much battery each sleep used."""
+"""The last day's battery, power and temperature, the recent average power, and how much battery each sleep used."""
 import time
 from collections import deque
 from collections.abc import Callable
@@ -12,6 +12,7 @@ SAMPLE_S = 60
 SETTLE_S = 3  # the battery can report old values just after waking
 MIN_SLEEP_S = 10 * 60
 KEPT_SLEEPS = 14
+RECENT_S, MIN_RECENT_S = 10.5 * 60, 2.5 * 60  # the average covers 3 to 10 minutes; timers are not exact
 NOISE_WH = 0.1  # a larger gain means the battery was charged
 
 
@@ -23,6 +24,8 @@ class History:
         self._sensors, self._power, self._sleeps, self._remember = sensors, power, sleeps, remember
         self._clock, self._awake, self._running = clock, awake, running
         self._temperature = deque(maxlen=DAY_S // SAMPLE_S)
+        self._energy = deque()  # (time awake, Wh), only while steadily charging or on battery
+        self._charging: bool | None = None  # what _energy is about
         self._before: tuple[float, Reading] | None = None  # the time slept since boot, and the values then
         self._woke: tuple[float, float] | None = None  # the time slept since boot, and when we noticed; until measured
 
@@ -37,9 +40,11 @@ class History:
         if self._woke:
             return  # _measure still needs the values from before the sleep
         if self._before and slept - self._before[0] > 1:
+            self._energy.clear()
             self._wait(slept)
         else:
             self._before = slept, reading
+            self._follow_energy(reading)
 
     def report(self, done: Callable[[dict], None]) -> None:
         """done gets the History JSON in bus.py, with every remembered sleep."""
@@ -50,9 +55,29 @@ class History:
                 battery = [*battery, [round(self._clock()), level]]
             done({"battery": battery, "power": power,
                   "temperature": [point for point in self._temperature if point[0] >= since],
-                  "sleeps": list(self._sleeps)})
+                  "sleeps": list(self._sleeps), "recent": self._recent()})
         self._power.get_history("charge", lambda battery: self._power.get_history(
             "rate", lambda power: finish(battery, power)))
+
+    def _follow_energy(self, reading):
+        # Plugged in without charging, the battery says nothing about the power used.
+        steady = reading.charging is not None and reading.charging == reading.on_ac
+        if not steady or reading.battery_wh is None or reading.charging != self._charging:
+            self._energy.clear()
+        self._charging = reading.charging
+        if steady and reading.battery_wh is not None:
+            now = self._awake()
+            self._energy.append((now, reading.battery_wh))
+            while now - self._energy[0][0] > RECENT_S:
+                self._energy.popleft()
+
+    def _recent(self) -> dict | None:
+        """The average power from the change in energy, which single jumps in power cannot upset."""
+        if not self._energy or (seconds := self._energy[-1][0] - self._energy[0][0]) < MIN_RECENT_S:
+            return None
+        gained = self._energy[-1][1] - self._energy[0][1]
+        watts = round((gained if self._charging else -gained) * 3600 / seconds, 1)
+        return {"charging": self._charging, "watts": watts, "minutes": round(seconds / 60)} if watts > 0 else None
 
     def _slept(self) -> float:
         return self._running() - self._awake()

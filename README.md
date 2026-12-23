@@ -11,7 +11,7 @@ Animations, cooling and rules keep working after you close the window.
 |---|---|
 | Home | Applies scenes, suggests fixes, and shows battery, power draw, temperature, fan and NVIDIA GPU |
 | Keyboard | Sets the four lighting zones, built-in effects and animations. You can make your own |
-| Battery | Turns the charge limit on or off, or charges to full once; shows the last day, health, cycles and what each sleep used |
+| Battery | Turns the charge limit on or off, or charges to full once; shows the time left or until charged, the last day, health, cycles and what each sleep used |
 | Performance | Switches power mode and refresh rate; Smart Cooling; shows the CPU temperature since you logged in |
 | Automation | Edits scenes, the rules that apply them, and keyboard alerts |
 
