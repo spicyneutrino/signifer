@@ -1,7 +1,7 @@
 """Battery, Performance, and the pieces every page is built from."""
 import time
 
-from gi.repository import Adw, Gtk
+from gi.repository import Adw, Gtk, Pango
 
 from .chart import History
 
@@ -93,10 +93,8 @@ def time_left(reading: dict, recent: dict | None, limited: bool) -> tuple[str, s
 
 
 class ValueRow(Adw.ActionRow):
-    def __init__(self, title, icon=None):
+    def __init__(self, title):
         super().__init__(title=title, use_markup=False)
-        if icon:
-            self.add_prefix(Gtk.Image(icon_name=icon))
         self._value = Gtk.Label(css_classes=["numeric"])
         self.add_suffix(self._value)
         self.reset_relation(Gtk.AccessibleRelation.LABELLED_BY)  # it would hide the name that has the value
@@ -105,6 +103,45 @@ class ValueRow(Adw.ActionRow):
         self._value.set_label(text)
         self._value.set_css_classes(["numeric", "dim-label"] if text == "Unavailable" else ["numeric"])
         self.update_property([Gtk.AccessibleProperty.LABEL], [f"{self.get_title()}, {text}"])
+
+
+class ValueCard(Gtk.FlowBoxChild):
+    """One reading, with its value in large type."""
+
+    def __init__(self, title, icon=None):
+        super().__init__(css_classes=["card", "reading"], focusable=False, accessible_role=Gtk.AccessibleRole.GROUP)
+        self._title, self._value, self._detail = (
+            Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR) for _ in range(3))
+        self._title.set_label(title)
+        self._title.set_css_classes(["dim-label"])
+        self._detail.set_css_classes(["caption", "dim-label"])
+        self._detail.set_visible(False)
+        top = Gtk.Box(spacing=6)
+        if icon:
+            top.append(Gtk.Image(icon_name=icon, css_classes=["dim-label"]))
+        top.append(self._title)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        for child in (top, self._value, self._detail):
+            box.append(child)
+        self.set_child(box)
+
+    def show_value(self, text, detail="", title=None):
+        if title:
+            self._title.set_label(title)
+        self._value.set_label(text)
+        self._value.set_css_classes(["title-4", "dim-label"] if text == "Unavailable" else ["title-2", "numeric"])
+        self._detail.set_label(detail)
+        self._detail.set_visible(bool(detail))
+        self.update_property([Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.DESCRIPTION],
+                             [f"{self._title.get_label()}, {text}", detail])
+
+
+def readings(*cards, **properties) -> Adw.PreferencesGroup:
+    box = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, column_spacing=12, row_spacing=12,
+                      min_children_per_line=2, max_children_per_line=len(cards))
+    for card in cards:
+        box.append(card)
+    return group(box, **properties)
 
 
 def group(*rows, **properties) -> Adw.PreferencesGroup:
@@ -176,12 +213,11 @@ class BatteryPage(Page):
         self._full_once = Adw.SwitchRow(title="Charge to full once",
                                         subtitle="Turns itself off when the battery is full or you unplug")
         self._full_once.connect("notify::active", lambda row, _: window.set_charge_full_once(row.get_active()))
-        self._level = ValueRow("Level")
-        self._time = ValueRow("Time left")
+        self._level = ValueCard("Level")
+        self._time = ValueCard("Time left")
         self._recent = None
-        self._health = ValueRow("Health")
-        self._health.set_subtitle("Capacity compared with new")
-        self._cycles = ValueRow("Charge cycles")
+        self._health = ValueCard("Health")
+        self._cycles = ValueCard("Charge cycles")
         # UPower records a level only when it changes, and averages neighbours.
         self._history = History("Battery level", "%", (0, 50, 100), ("lowest", min), steady=1.5)
         self._history_group = group(self._history, title="Battery Level", description="Last 24 hours")
@@ -189,9 +225,9 @@ class BatteryPage(Page):
         self._no_sleeps = Adw.ActionRow(title="No sleep on battery recorded yet")
         self._sleeps_group = group(self._no_sleeps, *self._sleeps, title="Sleep", visible=False,
                                    description="What the battery lost while the laptop slept unplugged")
-        super().__init__(group(self._level, self._time, title="Now"), self._history_group,
+        super().__init__(readings(self._level, self._time, title="Now"), self._history_group,
                          group(self._limit, self._full_once, title="Charging"), self._sleeps_group,
-                         group(self._health, self._cycles, title="Condition"))
+                         readings(self._health, self._cycles, title="Condition"))
 
     def update(self, state):
         reading, limit, once = state["reading"], state["charge_limit"], state["charge_full_once"]
@@ -201,21 +237,20 @@ class BatteryPage(Page):
                                  "Stops before full, so the battery lasts more years")
         self._full_once.set_active(once)
         self._full_once.set_visible(bool(limit))
-        self._level.set_value(show(reading["battery_pct"], "{}%"))
-        self._level.set_subtitle(battery_status(reading))
+        self._level.show_value(show(reading["battery_pct"], "{}%"), battery_status(reading))
         self._reading, self._limited = reading, bool(limit) and not once
         self._update_time()
-        self._health.set_value(show(reading["battery_health_pct"], "{:.0f}%"))
-        self._cycles.set_value(show(reading["battery_cycles"], "{}"))
+        self._health.show_value(show(reading["battery_health_pct"], "{:.0f}%"), "Capacity compared with new")
+        self._cycles.show_value(show(reading["battery_cycles"], "{}"))
 
     def _update_time(self):
         texts = time_left(self._reading, self._recent, self._limited)
         self._time.set_visible(bool(texts))
+        self._time.get_parent().set_min_children_per_line(2 if texts else 1)
+        self._time.get_parent().set_max_children_per_line(2 if texts else 1)
         if texts:
             title, detail, value = texts
-            self._time.set_title(title)
-            self._time.set_subtitle(detail)
-            self._time.set_value(value)
+            self._time.show_value(value, detail, title)
 
     def show_history(self, history, error):
         self._recent = history and history["recent"]
@@ -253,9 +288,9 @@ class PerformancePage(Page):
         self._cooling.connect("notify::active", lambda row, _: window.set_cooling(row.get_active()))
         self._setup = setup_row(window, SETUP)
         self._refresh = Choice("Refresh rate", window.set_refresh)
-        self._firmware = ValueRow("Mode the laptop is using")
-        self._cpu = ValueRow("CPU temperature")
-        self._fan = ValueRow("Fan")
+        self._firmware = ValueCard("Mode in use")
+        self._cpu = ValueCard("CPU temperature")
+        self._fan = ValueCard("Fan")
         self._history = History("CPU temperature", " °C", (20, 60, 100), ("highest", max))
         self._history_group = group(self._history, title="CPU Temperature")
         advanced = Adw.ActionRow(title="Advanced settings", activatable=True,
@@ -264,9 +299,8 @@ class PerformancePage(Page):
         advanced.connect("activated", lambda _: window.show_advanced())
         super().__init__(self._modes_group, group(
             self._cooling, self._setup, title="Cooling", description=(
-                "When the CPU stays hot, the laptop eases off for a while, then returns to your mode. "
-                "Measured on a Legion 5 16IRX9 in light use: 83 °C in Performance, 59 °C with Smart Cooling.")),
-            group(self._refresh, title="Screen"), group(self._firmware, self._cpu, self._fan, title="Now"),
+                "When the CPU stays hot, the laptop eases off for a while, then returns to your mode.")),
+            group(self._refresh, title="Screen"), readings(self._firmware, self._cpu, self._fan, title="Now"),
             self._history_group, group(advanced))
 
     def update(self, state):
@@ -289,9 +323,9 @@ class PerformancePage(Page):
         self._refresh.set_sensitive(hz is not None)
         self._refresh.set_subtitle("" if hz else "Needs GNOME, and the laptop's own screen turned on")
         firmware = firmware_mode(state)
-        self._firmware.set_value("Unavailable" if firmware is None else mode_name(firmware))
-        self._cpu.set_value(show(reading["cpu_c"], "{:.0f} °C"))
-        self._fan.set_value(show(reading["fan_rpm"], "{} RPM"))
+        self._firmware.show_value("Unavailable" if firmware is None else mode_name(firmware))
+        self._cpu.show_value(show(reading["cpu_c"], "{:.0f} °C"))
+        self._fan.show_value(show(reading["fan_rpm"], "{} RPM"))
 
     def show_history(self, history, error):
         points = history and history["temperature"]

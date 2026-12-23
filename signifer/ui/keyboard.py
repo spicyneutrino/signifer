@@ -239,7 +239,7 @@ class KeyboardPage(Page):
         for control, row in ((self._brightness, self._brightness_row), (self._speed, self._speed_row)):
             control.update_property([Gtk.AccessibleProperty.LABEL], [row.get_title()])
 
-        self._pair_buttons, self._pair_rows = [], []
+        self._pair_buttons, pair_rows = [], []
         for part, title in enumerate(("Background color", "Wave color")):
             button = Gtk.ColorDialogButton(dialog=Gtk.ColorDialog(with_alpha=False, title=title),
                                            valign=Gtk.Align.CENTER)
@@ -248,7 +248,8 @@ class KeyboardPage(Page):
             row = Adw.ActionRow(title=title, activatable_widget=button)
             row.add_suffix(button)
             self._pair_buttons.append(button)
-            self._pair_rows.append(row)
+            pair_rows.append(row)
+        self._pair_group = group(*pair_rows)
 
         self._no_tile = Gtk.ToggleButton()  # never shown; keeps every tile in one group
         self._effects = self._gallery()
@@ -273,9 +274,9 @@ class KeyboardPage(Page):
                                     subtitle="The colors hold still until you plug in")
         self._pause.connect("notify::active", lambda row, _: window.set_pause_on_battery(row.get_active()))
         self._controls = (
-            top, group(self._on, self._one_color, *self._pair_rows, self._brightness_row, self._speed_row, self._pause),
+            top, group(self._on, self._one_color, self._brightness_row, self._speed_row),
             group(self._effects, title="Effects"), self._animations_group,
-            group(self._live, title="Follow Your Typing or the Laptop"))
+            group(self._live, title="Follow Your Typing or the Laptop"), self._pair_group, group(self._pause))
         self._missing = group(Adw.ActionRow(title="No keyboard lighting that this app can control was found", subtitle=(
             "It works with the four-zone keyboards of Legion, LOQ and IdeaPad Gaming laptops")))
         super().__init__(self._missing, *self._controls)
@@ -284,6 +285,7 @@ class KeyboardPage(Page):
         self._missing.set_visible(not state["keyboard"])
         for part in self._controls:
             part.set_visible(state["keyboard"])
+        self._pair_group.set_visible(state["keyboard"] and (state["lighting"] or {}).get("id") == MINE)
         lighting = state["lighting"] or {"kind": "off"}
         kind = lighting["kind"]
         effect = lighting.get("effect")
@@ -306,8 +308,6 @@ class KeyboardPage(Page):
         self._brightness_row.set_visible(kind != "off")
         self._speed.set_value(self._builtin["speed"])
         self._brightness.set_active_name(str(self._last["brightness"]))
-        for row in self._pair_rows:
-            row.set_visible(lighting.get("id") == MINE)
         self._label_colors()
         for button, color in zip(self._color_buttons + self._pair_buttons, [*colors, *self._pair]):
             if color_of(button) != color:
@@ -318,7 +318,6 @@ class KeyboardPage(Page):
         for id, tile in self._animation_tiles.items():
             tile.swatch.set_colors(self._look(id, own))
             self._name_tile(tile, names[id])
-            tile.set_tooltip_text(FOLLOWS.get(id))
         for swatch in self._own_colors.values():
             swatch.set_colors(colors)
         chosen = self._effect_tiles.get(effect) or self._animation_tiles.get(lighting.get("id"))
@@ -357,6 +356,9 @@ class KeyboardPage(Page):
         tile = self._add_tile(self._live if id in FOLLOWS else self._animations, "", swatch, lambda: {
             "kind": "animated", "id": id, "brightness": self._last["brightness"],
             **({"colors": self._pair} if id == MINE else {})})
+        if id in FOLLOWS:
+            tile.set_tooltip_text(FOLLOWS[id])
+            tile.cell.update_property([Gtk.AccessibleProperty.DESCRIPTION], [FOLLOWS[id]])
         tile.swatch, tile.edit = swatch, None
         if own:
             tile.edit = Gtk.Button(icon_name="document-edit-symbolic", css_classes=["osd", "circular", "edit"],
@@ -390,17 +392,24 @@ class KeyboardPage(Page):
         cell.update_state([Gtk.AccessibleState.SELECTED], [0])
         tile.connect("notify::active", lambda t, _: cell.update_state(
             [Gtk.AccessibleState.SELECTED], [int(t.get_active())]))
-        tile.connect("toggled", lambda t: t.get_active() and self._choose(lighting()))
+        tile.connect("toggled", lambda t: t.get_active() and self._choose(lighting(), cell))
         gallery.append(cell)
         return tile
 
-    def _choose(self, lighting):
+    def _choose(self, lighting, cell):
         """Settings above the tiles come and go with a choice. The tiles stay where they are on screen."""
-        scroll = self.get_child().get_vadjustment()
-        value, height = scroll.get_value(), scroll.get_upper()
+        scroll, page = self.get_child().get_vadjustment(), self.get_child().get_child().get_child()
+        value, place = scroll.get_value(), cell.compute_bounds(page)[1].get_y()
         self._window.set_lighting(lighting)
+        frames = iter((GLib.SOURCE_CONTINUE, GLib.SOURCE_REMOVE))
+
+        def follow(*_):
+            again = next(frames)
+            if not again:  # the second frame, because the first one does the layout after this
+                scroll.set_value(value + cell.compute_bounds(page)[1].get_y() - place)
+            return again
         if value:
-            GLib.timeout_add(50, lambda: scroll.set_value(value + scroll.get_upper() - height))  # after the layout
+            self.add_tick_callback(follow)
 
     def _label_colors(self):
         one = self._one_color.get_active()

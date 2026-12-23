@@ -77,6 +77,8 @@ Files go in `~/.local/share` and `~/.local/bin`, and the service starts each tim
 
 ### Keyboard shortcuts and scripts
 
+In the window, Alt+1 to Alt+5 open the pages, Ctrl+W closes the open dialog or the window, and Ctrl+Q quits.
+
 The `signifer` command does some of what the window does:
 
 ```sh
@@ -99,7 +101,8 @@ Holding the keys down switches the light or the mode only once. If a command fai
 
 ### Smart Cooling
 
-Smart Cooling eases the CPU off when it stays hot, then returns to your power mode. It needs two
+Smart Cooling eases the CPU off when it stays hot, then returns to your power mode. On a Legion 5 16IRX9 in light
+use, the CPU was at 83 °C in Performance, and at 59 °C with Smart Cooling. It needs two
 [TuneD profiles](packaging/tuned), which you install once as administrator:
 
 ```sh

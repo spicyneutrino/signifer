@@ -455,6 +455,49 @@ if os.environ.get(INSIDE):
             self.assertEqual([method for method, _ in self.service.commands], ["SetLighting", "ApplyScene"])
             self.assertEqual(self.service.controller.state()["lighting"], {"kind": "off"})
 
+        def press_keys(self, name, value=None):
+            self.window.activate_action(name, value)
+
+        def test_shortcuts_open_pages_but_not_behind_a_dialog(self):
+            for number, page in enumerate(self.window._pages, 1):
+                self.assertEqual(app.get_actions_for_accel(f"<Alt>{number}"), [f"win.page::{page}"])
+            self.press_keys("win.page", GLib.Variant("s", "automation"))
+            self.assertEqual(self.window.views.get_visible_child_name(), "automation")
+            self.button("New Scene").emit("clicked")
+            self.wait_for(self.dialog)
+            self.press_keys("win.page", GLib.Variant("s", "home"))
+            self.assertEqual(self.window.views.get_visible_child_name(), "automation")
+
+        def test_ctrl_w_closes_the_dialog_before_the_window(self):
+            self.assertEqual(app.get_actions_for_accel("<Control>w"), ["win.close-top"])
+            self.open_advanced()
+            self.press_keys("win.close-top")
+            self.wait_for(lambda: not self.window.get_visible_dialog())
+            self.assertTrue(self.window.get_mapped())
+            self.press_keys("win.close-top")
+            self.wait_for(lambda: not self.window.get_mapped())
+
+        def test_choosing_my_ripple_keeps_its_tile_in_place(self):
+            """Its colors appear below it, and the settings above it change."""
+            self.service.controller._animations["ripple-own"] = replace(ANIMATIONS["aurora"], id="ripple-own", name="My Ripple")
+            self.open("keyboard")
+            page = self.window._pages["keyboard"][0]
+            self.wait_for(lambda: "ripple-own" in page._animation_tiles)
+            spin(1000)
+            tile, scroll = page._animation_tiles["ripple-own"], page.get_child()
+            scroll.get_vadjustment().set_value(600)
+            spin(1000)
+            self.assertGreater(scroll.get_vadjustment().get_value(), 0)
+
+            def place():
+                return tile.compute_bounds(scroll)[1].get_y()
+            before, value = place(), scroll.get_vadjustment().get_value()
+            tile.set_active(True)
+            self.wait_for(lambda: scroll.get_vadjustment().get_value() != value)
+            self.assertTrue(self.sees("Wave color"))
+            spin(1500)  # the frame clock is slow without a viewer
+            self.assertAlmostEqual(place(), before, delta=1)
+
         def test_refreshing_keeps_focus_and_scroll(self):
             self.window.set_default_size(360, 400)
             self.wait_for(lambda: self.window.get_width() == 360)
@@ -928,10 +971,10 @@ if os.environ.get(INSIDE):
             self.open("keyboard")
             page = self.window._pages["keyboard"][0]
             self.wait_for(lambda: "ripple-own" in page._animation_tiles)
-            self.assertFalse(page._pair_rows[0].get_visible())
+            self.assertFalse(page._pair_group.get_visible())
             page._animation_tiles["ripple-own"].set_active(True)
             self.wait_for(lambda: self.service.commands)
-            self.assertTrue(page._pair_rows[1].get_visible())
+            self.assertTrue(page._pair_group.get_visible())
             page._pair_buttons[1].set_rgba(rgba((0, 255, 0)))
             self.wait_for(lambda: len(self.service.commands) == 2)
             wanted = {"kind": "animated", "id": "ripple-own", "brightness": 2, "colors": [[0, 0, 90], [0, 255, 0]]}

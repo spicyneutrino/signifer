@@ -4,7 +4,7 @@ import time
 from gi.repository import Adw, Gtk, Pango
 
 from .automation import WHEN, active_scene, animation_names, matches, possible, summary
-from .pages import ADVANCED, Page, ValueRow, battery_status, firmware_mode, group, match_rows, mode_name, show
+from .pages import ADVANCED, Page, ValueCard, battery_status, firmware_mode, group, match_rows, mode_name, readings, show
 
 MOST_INSIGHTS = 2
 SMOOTH_HZ = 60  # lower rates save little and look rough
@@ -122,28 +122,27 @@ class HomePage(Page):
         self._rule.add_prefix(Gtk.Image(icon_name="media-playlist-repeat-symbolic", css_classes=["accent"]))
         self._rule_group = group(self._rule)
 
-        self._battery = ValueRow("Battery", "battery-symbolic")
-        self._power = ValueRow("Power draw", "ac-adapter-symbolic")
-        self._cpu = ValueRow("CPU temperature", "power-profile-performance-symbolic")
-        self._fan = ValueRow("Fan", "weather-windy-symbolic")
-        self._gpu = ValueRow("NVIDIA graphics", "video-display-symbolic")
+        self._battery = ValueCard("Battery", "battery-symbolic")
+        self._power = ValueCard("Power draw", "ac-adapter-symbolic")
+        self._cpu = ValueCard("CPU temperature", "power-profile-performance-symbolic")
+        self._fan = ValueCard("Fan", "weather-windy-symbolic")
+        self._gpu = ValueCard("NVIDIA graphics", "video-display-symbolic")
         super().__init__(self._insight_group, self._rule_group, self._scenes_group,
-                         group(self._battery, self._power, title="Power"),
-                         group(self._cpu, self._fan, self._gpu, title="System"))
+                         readings(self._battery, self._power, title="Power"),
+                         readings(self._cpu, self._fan, self._gpu, title="System"))
 
     def update(self, state):
         reading = state["reading"]
-        self._battery.set_value(show(reading["battery_pct"], "{}%"))
-        self._battery.set_subtitle(battery_status(reading))
-        self._power.set_title("Charging power" if reading["charging"] else "Power draw")
-        self._power.set_value(show(reading["battery_w"], "{:.1f} W"))
-        self._cpu.set_value(show(reading["cpu_c"], "{:.0f} °C"))
-        self._cpu.set_subtitle("Smart Cooling is bringing it down" if state["cooling"]["level"] else "")
-        self._fan.set_value(show(reading["fan_rpm"], "{} RPM"))
+        self._battery.show_value(show(reading["battery_pct"], "{}%"), battery_status(reading))
+        self._power.show_value(show(reading["battery_w"], "{:.1f} W"),
+                               title="Charging power" if reading["charging"] else "Power draw")
+        self._cpu.show_value(show(reading["cpu_c"], "{:.0f} °C"),
+                             "Smart Cooling is bringing it down" if state["cooling"]["level"] else "")
+        self._fan.show_value(show(reading["fan_rpm"], "{} RPM"))
         self._gpu.set_visible(reading["gpu_awake"] is not None)
-        self._gpu.set_value({True: "Awake", False: "Asleep", None: ""}[reading["gpu_awake"]])
-        self._gpu.set_subtitle(f"Apps using the NVIDIA GPU: {listed(state['gpu_users'])}" if state["gpu_users"] else
-                               {True: "Using extra power", False: "Saving power", None: ""}[reading["gpu_awake"]])
+        self._gpu.show_value({True: "Awake", False: "Asleep", None: ""}[reading["gpu_awake"]],
+                             f"Apps using the NVIDIA GPU: {listed(state['gpu_users'])}" if state["gpu_users"] else
+                             {True: "Using extra power", False: "Saving power", None: ""}[reading["gpu_awake"]])
 
         found = insights(state, self._heat.update(reading["cpu_c"], time.monotonic()))
         shown = [kind for kind in self._insights if kind in found][:MOST_INSIGHTS]

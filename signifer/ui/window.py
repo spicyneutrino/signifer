@@ -12,6 +12,7 @@ from .pages import BatteryPage, PerformancePage
 REFRESH_SECONDS = 2
 HISTORY_SECONDS = 60
 SETTLE_MS = 250
+PAGES = "home", "keyboard", "battery", "performance", "automation"  # in the order of Alt+1 to Alt+5
 
 CSS = """
 .tile { padding: 6px; border-radius: 12px; font-weight: normal; }
@@ -22,7 +23,10 @@ viewswitcherbar viewswitcher.narrow { margin-left: -12px; margin-right: -12px; b
 viewswitcherbar viewswitcher button.toggle > stack > box.narrow { font-size: 0.68rem; }
 viewswitcherbar viewswitcher button.toggle > stack > box.narrow > label { padding-left: 0; padding-right: 0; }
 .tile + .edit { margin: 10px; min-width: 28px; min-height: 28px; padding: 0; }
+/* Adwaita's 55% has too little contrast for small text in the light style. High contrast has its own value. */
+window.normal-contrast { --dim-opacity: 70%; }
 .scene { padding: 12px; }
+.reading { padding: 12px 10px; }
 .scene.current { box-shadow: inset 0 0 0 2px @accent_color; }
 """
 
@@ -35,6 +39,14 @@ class Window(Adw.ApplicationWindow):
         css.load_from_string(CSS)
         Gtk.StyleContext.add_provider_for_display(
             self.get_display(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+        style = Adw.StyleManager.get_default()
+        self._style_signal = style.connect("notify::high-contrast", self._contrast_changed)
+        self._contrast_changed(style)
+        for name, act in (("close-top", self._close_top), ("page", self._go_to_page)):
+            action = Gio.SimpleAction.new(name, GLib.VariantType("s") if name == "page" else None)
+            action.connect("activate", act)
+            self.add_action(action)
 
         self.state: dict | None = None
         self._updating = False  # widgets are being set from state, so their signals are not user choices
@@ -92,6 +104,16 @@ class Window(Adw.ApplicationWindow):
         self.connect("unmap", self._visibility_changed)
         self.connect("notify::suspended", self._visibility_changed)
         self.connect("close-request", self._closing)
+
+    def _contrast_changed(self, style, *_):
+        (self.remove_css_class if style.get_high_contrast() else self.add_css_class)("normal-contrast")
+
+    def _close_top(self, *_):
+        (self.get_visible_dialog() or self).close()
+
+    def _go_to_page(self, _, name):
+        if not self.get_visible_dialog() and self._stack.get_visible_child_name() == "ready":
+            self.views.set_visible_child_name(name.get_string())
 
     # Showing what the service reports
 
@@ -294,4 +316,7 @@ class Window(Adw.ApplicationWindow):
         if self._settling:
             self._settle()
             Gio.bus_get_sync(Gio.BusType.SESSION).flush_sync()
+        if self._style_signal:
+            Adw.StyleManager.get_default().disconnect(self._style_signal)
+            self._style_signal = 0
         return False

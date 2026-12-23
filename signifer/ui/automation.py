@@ -293,7 +293,7 @@ class AutomationPage(Page):
         add.connect("clicked", lambda _: SceneDialog(window).present(window))
         self._scenes = {}
         self._scenes_group = group(title="Scenes", header_suffix=add, description=(
-            "Several settings at once. Apply them from Home, or with a rule."))
+            "Apply them from Home, or with a rule."))
 
         self._rules = {}
         for trigger in TRIGGERS:
