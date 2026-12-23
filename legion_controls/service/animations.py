@@ -5,7 +5,7 @@ import random
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from ..model import Colors
+from ..model import Colors, OwnAnimation, colors_at
 
 _KNOTS = random.Random(16).choices([n / 255 for n in range(256)], k=4096)
 
@@ -16,6 +16,10 @@ class Animation:
     name: str
     fps: int
     render: Callable[[float], Colors]
+
+
+def own(animation: OwnAnimation) -> Animation:
+    return Animation(animation.id, animation.name, 30, lambda t: colors_at(animation.frames, t))
 
 
 def _colors(zones) -> Colors:

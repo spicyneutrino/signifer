@@ -17,6 +17,12 @@ PATH = "/org/legioncontrols/Service"
 #   "cooling": {"available": bool, "enabled": bool, "level": "warm"|"hot"|null, "paused": bool, "problem": str|null},
 #   "scenes": [{scene}], "rules": [{rule}], "active_rule": trigger|null, "alerts": [enabled alert names],
 #   "charge_full_once": bool, "gpu_users": [process names; only filled while the GPU is awake]
+# Own animations, live lighting and history:
+#   "own_animations": [{"id", "name", "frames": [{"colors", "hold_ms", "fade_ms"}]}]; they are also in "animations".
+#   "temperature" and "music" in "animations" follow the CPU temperature and what the laptop is playing.
+# History JSON, over the last 24 hours, times in Unix seconds:
+#   {"battery": [[time, percent]], "power": [[time, watts]], "temperature": [[time, °C]],
+#    "sleeps": [{"start", "end", "asleep_s", "lost_pct", "watts"}]}   newest last; temperature starts at login
 # "profile" stays the user's own choice while cooling is active.
 # "paused" reasons are "battery", "idle" and "locked"; it is empty unless an animation is paused.
 # Restore gives back what a rule, a full charge or cooling changed. uninstall.sh calls it; the window does not.
@@ -31,6 +37,8 @@ XML = f"""
   <method name="SetCooling"><arg name="enabled" type="b" direction="in"/></method>
   <method name="ApplyScene"><arg name="id" type="s" direction="in"/></method>
   <method name="SetScenes"><arg name="scenes" type="s" direction="in"/></method>
+  <method name="SetAnimations"><arg name="animations" type="s" direction="in"/></method>
+  <method name="GetHistory"><arg name="history" type="s" direction="out"/></method>
   <method name="SetRules"><arg name="rules" type="s" direction="in"/></method>
   <method name="SetAlerts"><arg name="alerts" type="s" direction="in"/></method>
   <method name="SetChargeFullOnce"><arg name="enabled" type="b" direction="in"/></method>
@@ -78,6 +86,12 @@ class Client:
 
     def set_scenes(self, scenes: list[dict], done: Done) -> None:
         self._call("SetScenes", GLib.Variant("(s)", (json.dumps(scenes),)), done)
+
+    def set_animations(self, animations: list[dict], done: Done) -> None:
+        self._call("SetAnimations", GLib.Variant("(s)", (json.dumps(animations),)), done)
+
+    def get_history(self, done: Done) -> None:
+        self._call("GetHistory", None, lambda r, e: done(json.loads(r[0]) if r else None, e))
 
     def set_rules(self, rules: list[dict], done: Done) -> None:
         self._call("SetRules", GLib.Variant("(s)", (json.dumps(rules),)), done)

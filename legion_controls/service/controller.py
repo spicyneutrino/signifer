@@ -1,13 +1,15 @@
 """Connects the user's choices, the automation and the hardware. Knows nothing about D-Bus or /sys."""
 import time
 from collections.abc import Callable
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime
 from pathlib import Path
 
 from gi.repository import GLib
 
-from ..model import PROFILES, Animated, Off, Scene, lighting_from_dict, lighting_to_dict, scene_to_dict
+from ..model import (PROFILES, Animated, Builtin, Off, Scene, lighting_from_dict, lighting_to_dict,
+                     scene_to_dict)
+from . import animations as gallery
 from . import config
 from .alerts import Alerts
 from .automation import Automation
@@ -25,7 +27,7 @@ class Controller:
     def __init__(self, sensors, power, player, display, games, gpu_users: Callable[[], list[str]],
                  animations: dict, settings_path: Path, changed: Callable[[], None]):
         self._sensors, self._power, self._display, self._games = sensors, power, display, games
-        self._animations, self._find_gpu_users = animations, gpu_users
+        self._find_gpu_users = gpu_users
         self._path, self._changed = settings_path, changed
         self.errors: dict[str, str] = {}
         try:
@@ -39,7 +41,8 @@ class Controller:
             self.errors["config"] = f"Settings could not be read: {error}"
         self._settings = settings
         self._saved: str | None = None  # what the file holds
-        self._lights = Lights(player, animations, settings.lighting, settings.pause_on_battery)
+        self._animations = animations | {a.id: gallery.own(a) for a in settings.animations}  # shared with Lights
+        self._lights = Lights(player, self._animations, settings.lighting, settings.pause_on_battery)
         self._cooling = Cooling(power, sensors, changed, self._remember_base)
         self._alerts = Alerts()
         self._automation = Automation(self._apply_rule, self._current, settings.held)
@@ -103,6 +106,7 @@ class Controller:
             "paused": self._lights.paused,
             "pause_on_battery": settings.pause_on_battery,
             "animations": [{"id": a.id, "name": a.name} for a in self._animations.values()],
+            "own_animations": [asdict(a) for a in settings.animations],
             "cooling": self._cooling.state(),
             "scenes": [scene_to_dict(scene) for scene in settings.scenes],
             "rules": [asdict(rule) for rule in settings.rules],
@@ -130,6 +134,32 @@ class Controller:
         self._check_animation(lighting)
         self._set_lighting(lighting)
         self._claim(lighting=lighting)
+        self._save()
+
+    def set_animations(self, data: object) -> None:
+        """Replace the user's own animations. Whatever used a deleted one keeps its first colors."""
+        old, new = ({a.id: a for a in found} for found in (self._settings.animations, config.animations_from(data)))
+        deleted = {id: a.frames[0].colors for id, a in old.items() if id not in new}
+
+        def kept(lighting):
+            if isinstance(lighting, Animated) and lighting.id in deleted:
+                return Builtin("static", deleted[lighting.id], brightness=lighting.brightness)
+            return lighting
+
+        def kept_in(scenes):
+            return tuple(replace(scene, lighting=kept(scene.lighting)) for scene in scenes)
+        settings, shown = self._settings, self._settings.lighting
+        settings.animations = tuple(new.values())
+        settings.lighting, settings.last_lit = kept(shown), kept(settings.last_lit)
+        settings.scenes = kept_in(settings.scenes)
+        if self._automation.held:
+            self._automation.held = settings.held = kept_in(self._automation.held)
+        for id in old:
+            del self._animations[id]
+        self._animations.update((id, gallery.own(a)) for id, a in new.items())
+        if isinstance(shown, Animated) and shown.id in old and old[shown.id] != new.get(shown.id):
+            self._lights.lighting = settings.lighting
+            self._lights.resend()
         self._save()
 
     def set_pause_on_battery(self, enabled: bool) -> None:

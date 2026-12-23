@@ -59,7 +59,7 @@ class SensorsTest(unittest.TestCase):
 
     def test_reads_laptop_on_battery(self):
         self.assertEqual(self.read(), Reading(
-            cpu_c=61.5, fan_rpm=2200, battery_w=18.0, battery_pct=50, battery_health_pct=90.0,
+            cpu_c=61.5, fan_rpm=2200, battery_w=18.0, battery_pct=50, battery_wh=36.0, battery_health_pct=90.0,
             battery_cycles=341, battery_minutes=120, charging=False, on_ac=False, gpu_awake=False,
             firmware_profile="balanced"))
 

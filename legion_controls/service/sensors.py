@@ -76,6 +76,7 @@ class Sensors:
             remaining = max(0, full - now)
         return {
             "battery_w": None if power is None else abs(power) / 1e6,
+            "battery_wh": None if now is None else now / 1e6,
             "battery_pct": _int(battery / "capacity"),
             "battery_health_pct": round(100 * full / design, 1) if full is not None and design else None,
             "battery_cycles": _int(battery / "cycle_count"),

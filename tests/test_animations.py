@@ -1,6 +1,6 @@
 import unittest
 
-from legion_controls.model import Builtin
+from legion_controls.model import Builtin, Frame, colors_at
 from legion_controls.service.animations import ANIMATIONS
 
 SECONDS = 180
@@ -69,6 +69,14 @@ class AnimationsTest(unittest.TestCase):
                 jump = max(abs(a - b) for one, two in zip(colors, colors[1:])
                            for x, y in zip(one, two) for a, b in zip(x, y))
                 self.assertLess(jump, 64)
+
+    def test_frames_hold_then_fade_and_repeat(self):
+        dark, light = ((0, 0, 0),) * 4, ((100, 200, 50),) * 4
+        frames = Frame(dark, 1000, 1000), Frame(light, 0, 500)
+        for seconds, expected in ((0, dark), (.99, dark), (1.5, ((50, 100, 25),) * 4), (2, light),
+                                  (2.25, ((50, 100, 25),) * 4), (2.5, dark), (4, ((50, 100, 25),) * 4)):
+            with self.subTest(seconds):
+                self.assertEqual(colors_at(frames, seconds), expected)
 
 
 if __name__ == "__main__":
