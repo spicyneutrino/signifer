@@ -83,12 +83,9 @@ class Laptop:
         if chosen.get("ppt_pl1_spl", 0) > chosen.get("ppt_pl2_sppt", 10 ** 6):
             raise Refused("The short CPU limit cannot be lower than the lasting one")
         self._check_mode("custom")
-        # The laptop refuses limits in any other mode, and the kernel takes "custom" only here.
-        handler = next((path / "profile" for path in self._handlers.iterdir()
-                        if (path / "name").read_text().strip() == "lenovo-wmi-gamezone"), None) or self._missing()
         before = self._profile.read_text().strip()
         old = {name: self._number(name, "current_value") for name in chosen}
-        handler.write_text("custom")
+        self._enter_custom()
         try:
             self._write(chosen)
         except OSError:
@@ -97,6 +94,12 @@ class Laptop:
             else:
                 self._profile.write_text(before)
             raise
+
+    def _enter_custom(self):
+        # The laptop refuses limits in any other mode, and the kernel takes "custom" only here.
+        handler = next((path / "profile" for path in self._handlers.iterdir()
+                        if (path / "name").read_text().strip() == "lenovo-wmi-gamezone"), None) or self._missing()
+        handler.write_text("custom")
 
     def _reset(self):
         """Try everything, then report the first problem."""
@@ -108,12 +111,19 @@ class Laptop:
             except (OSError, Refused) as error:
                 problems.append(error)
         mode = self._profile.read_text().strip()
-        if mode == "custom":
-            for name in LIMITS:
-                if (self._limits / name).is_dir():
-                    attempt(lambda name=name: self._write({name: self._number(name, "default_value")}))
-        if mode in ("custom", "max-power"):
-            attempt(self._profile.write_text, "balanced")
+
+        def restore_limits():
+            # The laptop keeps the limits for the next time Custom is used.
+            changed = {name: default for name in LIMITS if (self._limits / name).is_dir()
+                       and self._number(name, "current_value") != (default := self._number(name, "default_value"))}
+            if changed and mode != "custom":
+                self._enter_custom()
+            for name, default in changed.items():
+                attempt(self._write, {name: default})
+        attempt(restore_limits)
+        normal = "balanced" if mode in ("custom", "max-power") else mode
+        if self._profile.read_text().strip() != normal:
+            attempt(self._profile.write_text, normal)
         attempt(self._charge, "Standard")
         for name, value in self._originals().items():
             attempt(lambda name=name, value=value: self._switch(name).write_text(value))

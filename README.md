@@ -75,6 +75,11 @@ mode. **Reset Everything Here** in the window puts all of them back.
 
 There are no fan curves: the standard kernel does not support them on this laptop.
 
+### If power modes stop changing
+
+TuneD, the system's power mode service, crashes after about 85 mode changes. The app tells you when that
+has happened. Restart the laptop, or run `sudo systemctl restart tuned`.
+
 ### If the keyboard is not writable
 
 The installer tells you when your user cannot write to the keyboard (USB `048d:c994`).

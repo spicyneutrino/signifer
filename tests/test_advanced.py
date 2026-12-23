@@ -131,6 +131,15 @@ class HelperTest(Files):
                           self.read(self.charge)), ("balanced", "1", "0", "Standard"))
         self.assertEqual(list((self.root / "var/lib/legion-controls").iterdir()), [])
 
+    def test_reset_clears_limits_kept_after_leaving_custom(self):
+        self.run_helper("mode=custom", "ppt_pl1_spl=60")
+        for mode, after in (("performance", "performance"), ("max-power", "balanced")):
+            with self.subTest(mode):
+                self.write(self.profile, mode)
+                self.write(self.limit("ppt_pl1_spl"), "60")
+                self.run_helper("reset")
+                self.assertEqual((self.read(self.limit("ppt_pl1_spl")), self.read(self.profile)), ("70", after))
+
     def test_damaged_record_does_not_break_anything(self):
         record = "var/lib/legion-controls/original.json"
         for text in ("", '{"fn_lock": "1"', "[]"):
@@ -142,11 +151,15 @@ class HelperTest(Files):
                 self.run_helper("reset")
 
     def test_reset_restores_the_rest_when_one_part_is_missing(self):
-        self.run_helper("fn_lock=0")
-        (self.root / self.charge).unlink()
-        with self.assertRaises(helper.Refused):
-            self.run_helper("reset")
-        self.assertEqual(self.read(self.vpc + "fn_lock"), "1")
+        for missing, error in ((self.charge, helper.Refused), (self.limit("cpu_temp", "default"), OSError)):
+            with self.subTest(missing):
+                self.run_helper("fn_lock=0")
+                text = self.read(missing)
+                (self.root / missing).unlink()
+                with self.assertRaises(error):
+                    self.run_helper("reset")
+                self.assertEqual(self.read(self.vpc + "fn_lock"), "1")
+                self.write(missing, text)
 
     def test_reset_without_changes_writes_nothing(self):
         before = self.everything()

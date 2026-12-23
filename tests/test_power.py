@@ -7,7 +7,7 @@ from pathlib import Path
 
 from gi.repository import Gio, GLib
 
-from legion_controls.service.power import HOT, WARM, Power
+from legion_controls.service.power import HOT, STOPPED, WARM, Power
 
 # No service folders, so the private bus can never start a real desktop service.
 BUS_CONFIG = """<busconfig><type>session</type><listen>unix:tmpdir={}</listen>
@@ -55,6 +55,7 @@ PPD_XML = """<interface name="net.hadess.PowerProfiles">
 <property name="ActiveProfile" type="s" access="readwrite"/></interface>"""
 TUNED_XML = """<interface name="com.redhat.tuned.control">
 <method name="active_profile"><arg type="s" direction="out"/></method>
+<method name="is_running"><arg type="b" direction="out"/></method>
 <method name="profiles"><arg type="as" direction="out"/></method>
 <method name="switch_profile"><arg type="s" direction="in"/><arg type="(bs)" direction="out"/></method></interface>"""
 UPOWER_XML = """<interface name="org.freedesktop.UPower">
@@ -118,11 +119,12 @@ class PowerTest(unittest.TestCase):
 
     def add_tuned(self, active, profiles=("balanced", WARM, HOT), works=True):
         """Like TuneD, answers at once and signals when the settings are in place: see tuned_signal."""
-        self.active, self.applied = active, []
+        self.active, self.applied, self.running = active, [], True
 
         def handle(name, args, call):
             match name:
                 case "active_profile": call.return_value(GLib.Variant("(s)", (self.active,)))
+                case "is_running": call.return_value(GLib.Variant("(b)", (self.running,)))
                 case "profiles": call.return_value(GLib.Variant("(as)", (profiles,)))
                 case "switch_profile":
                     if works:
@@ -288,6 +290,34 @@ class PowerTest(unittest.TestCase):
         wait_for(self, lambda: results)
         self.assertIsNone(self.power.tuned)
         self.assertFalse(self.power.cooling_available)
+
+    def test_crashed_tuned_is_reported_and_not_waited_for(self):
+        self.add_ppd("balanced")
+        self.add_tuned("balanced")
+        self.power.start()
+        wait_for(self, lambda: self.power.ready or self.power.cooling_available and self.power.profile)
+        self.assertNotIn("tuned", self.power.errors)
+        self.running = False  # TuneD still answers, and names the new profile, but never applies it
+        result = []
+        self.power.set_tuned(HOT, result.append)
+        wait_for(self, lambda: result, seconds=6)
+        self.assertEqual(result, [STOPPED])
+        self.assertEqual(self.power.errors["tuned"], STOPPED)
+        self.assertEqual(self.power.tuned, "balanced")
+
+        self.active, result = "balanced", []
+        self.power.set_profile("performance", result.append)
+        wait_for(self, lambda: result, seconds=6)
+        self.assertEqual(result, [STOPPED])
+
+        self.tuned_signal("balanced")
+        wait_for(self, lambda: "tuned" not in self.power.errors)
+
+    def test_tuned_that_crashed_earlier_is_reported_at_start(self):
+        self.add_tuned("balanced")
+        self.running = False
+        self.power.start()
+        wait_for(self, lambda: self.power.errors.get("tuned") == STOPPED)
 
     def test_another_tuned_profile_is_not_an_error(self):
         self.add_ppd("unknown")
