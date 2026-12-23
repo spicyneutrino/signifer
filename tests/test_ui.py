@@ -126,6 +126,8 @@ if os.environ.get(INSIDE):
                 else:
                     invocation.return_value(GLib.Variant("(s)", (json.dumps(self.history),)))
                 return
+            if method == "GetColors":
+                return invocation.return_value(GLib.Variant("(s)", (json.dumps(self.controller.colors()),)))
             if method == "GetAdvanced":
                 return invocation.return_value(GLib.Variant("(s)", (json.dumps(self.controller.advanced()),)))
             value, = parameters.unpack()
@@ -997,6 +999,25 @@ if os.environ.get(INSIDE):
             self.window.refresh()
             self.wait_for(lambda: not picture.playing)
             self.assertIsNone(picture._frame)
+
+        def test_picture_mirrors_lighting_that_follows_typing(self):
+            c, shown = self.service.controller, ((9, 8, 7),) * 4
+            c._animations["ripple-dark"] = replace(ANIMATIONS["aurora"], id="ripple-dark", name="Dark Ripple",
+                                                   render=lambda _seconds: shown)
+            c.set_lighting({"kind": "animated", "id": "ripple-dark", "brightness": .1})
+            self.open("keyboard")
+            page = self.window._pages["keyboard"][0]
+            self.wait_for(lambda: page._preview._frame == shown)
+            shown = ((200, 0, 0),) + ((0, 0, 0),) * 3
+            self.wait_for(lambda: page._preview._frame == shown)
+            self.assertEqual(page._brightness.get_selected_item().get_string(), "Minimum")
+            page._brightness.set_selected(1)
+            self.wait_for(lambda: self.service.commands)
+            self.assertEqual(self.service.commands[-1][1]["brightness"], .4)
+            c.set_lighting({"kind": "off"})
+            self.wait_for(lambda: not page._preview.playing)
+            spin(200)
+            self.assertIsNone(page._preview._frame)  # not even from a late answer
 
         def test_tile_plays_while_looked_at_and_chooses_nothing(self):
             self.service.controller.set_animations([SPARKS])

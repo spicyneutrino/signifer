@@ -244,6 +244,9 @@ class Window(Adw.ApplicationWindow):
     def set_charge_limit(self, enabled: bool):
         self._send_value("charge_limit", self._client.set_charge_limit, enabled)
 
+    def get_colors(self, done):
+        self._client.get_colors(done)
+
     def show_game(self, colors, done):
         self._client.show_game(colors, done)
 

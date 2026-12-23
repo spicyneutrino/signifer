@@ -56,6 +56,15 @@ class PlayerTest(unittest.TestCase):
         self.run_loop()
         self.assertEqual(self.sent, [encode(Builtin("static", color(c), brightness=1)) for c in (0, 20)])
 
+    def test_knows_the_colors_on_the_keyboard(self):
+        self.player.play(COUNTER, .1)
+        self.now += 2
+        self.run_loop()
+        self.assertEqual(self.player.colors, color(20))
+        self.assertEqual(self.sent[-1][4:6], bytes([1, 2]))
+        self.player.show(Builtin("smooth", color(1)))
+        self.assertIsNone(self.player.colors)
+
     def test_unchanged_frames_are_not_sent(self):
         self.player.play(COUNTER, 2)
         self.run_loop()

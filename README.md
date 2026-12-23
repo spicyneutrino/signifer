@@ -157,7 +157,7 @@ What keeps it from being a keylogger:
 - Only your user can connect. It runs without root, network or access to your files, and only root can change it.
 
 What it still gives away: any program running as you could connect too, even while the screen is locked. It would
-learn when you type and, if you type slower than one key in 0.6 seconds, roughly where each letter is.
+learn when you type, also from the colors of the lighting, and, if you type slower than one key in 0.6 seconds, roughly where each letter is.
 
 It cannot protect you from other programs. Bluefin lets every program you run read raw key presses, through
 `/usr/lib/udev/rules.d/92-viia.rules`. This closes that for the built-in keyboard only, so the lighting, game

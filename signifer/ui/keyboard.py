@@ -1,7 +1,7 @@
 """The keyboard page: a four-zone preview, its settings and the gallery."""
 from gi.repository import Adw, Gdk, GLib, Graphene, Gsk, Gtk, Pango
 
-from ..model import MY_COLORS
+from ..model import BRIGHTNESS, MY_COLORS
 from .pages import Page, add_button, group, match_rows
 from .previews import preview
 
@@ -11,6 +11,7 @@ EFFECTS = {"static": "Static", "breath": "Breathing", "smooth": "Color Cycle",
            "wave-left": "Wave Left", "wave-right": "Wave Right"}
 ARROWS = {"wave-left": "go-previous-symbolic", "wave-right": "go-next-symbolic"}
 COLORED = ("static", "breath")
+LEVELS = dict(zip(BRIGHTNESS, (("Minimum", .3), ("Low", .45), ("Medium", .65), ("High", 1))))  # and in the picture
 RAINBOW = ((255, 60, 60), (240, 200, 40), (40, 210, 130), (70, 110, 255))
 DARK = ((0, 0, 0),) * 4
 # What each animation roughly looks like while its picture stands still.
@@ -64,6 +65,7 @@ KEYS = ((1,) * 19, (1,) * 13 + (2,) + (1,) * 4, (1.5,) + (1,) * 12 + (1.5,) + (1
         (1.75,) + (1,) * 11 + (2.25,) + (1,) * 4, (2.25,) + (1,) * 10 + (2.75,) + (1,) * 4,
         (1, 1, 1, 1.25, 5.5, 1.25, 1, 1, 1, 1, 2, 1, 1))
 UNITS = 19
+MIRROR_FPS = 30
 MARGIN = 0.018  # around the keys, as a part of the width
 
 
@@ -111,19 +113,40 @@ class Moving(Gtk.Widget):
         return bool(self._timer)
 
     def play(self, animation):
-        self.stop()
-        if not animation or not self.get_mapped() or not Adw.get_enable_animations(self):
-            return
         began = GLib.get_monotonic_time()
+        self._run(animation and animation.fps, lambda: self._show_frame(
+            animation.render((GLib.get_monotonic_time() - began) / 1_000_000)))
+
+    def mirror(self, ask):
+        """Show the colors that ask(done) gives, over and over."""
+        waiting = False
 
         def draw():
+            nonlocal waiting
+            if not waiting:
+                waiting, timer = True, self._timer
+                ask(lambda colors, _error: answered(colors, timer))
+
+        def answered(colors, timer):
+            nonlocal waiting
+            waiting = False
+            if timer == self._timer:
+                self._show_frame(colors and tuple(map(tuple, colors)))
+        self._run(MIRROR_FPS, draw)
+
+    def _run(self, fps, draw):
+        self.stop()
+        if not fps or not self.get_mapped() or not Adw.get_enable_animations(self):
+            return
+
+        def tick():
             if self.get_root().is_suspended() or not Adw.get_enable_animations(self):
                 self._timer = 0
                 self._show_frame(None)
                 return GLib.SOURCE_REMOVE
-            self._show_frame(animation.render((GLib.get_monotonic_time() - began) / 1_000_000))
+            draw()
             return GLib.SOURCE_CONTINUE
-        self._timer = GLib.timeout_add(1000 // animation.fps, draw)
+        self._timer = GLib.timeout_add(1000 // fps, tick)
         draw()
 
     def stop(self):
@@ -273,13 +296,10 @@ class KeyboardPage(Page):
             self._last if row.get_active() else {"kind": "off"}))
         self._one_color = Adw.SwitchRow(title="Use One Color", active=True)
         self._one_color.connect("notify::active", self._one_color_changed)
-        self._brightness = Adw.ToggleGroup(valign=Gtk.Align.CENTER)
-        for name, label in (("1", "Low"), ("2", "High")):
-            self._brightness.add(Adw.Toggle(name=name, label=label))
-        self._brightness.connect("notify::active-name", lambda toggles, _: self._change(
-            brightness=int(toggles.get_active_name())))
-        self._brightness_row = Adw.ActionRow(title="Brightness")
-        self._brightness_row.add_suffix(self._brightness)
+        self._brightness = Adw.ComboRow(title="Brightness", model=Gtk.StringList.new(
+            [label for label, _ in LEVELS.values()]))
+        self._brightness.connect("notify::selected", lambda row, _: self._change(
+            brightness=BRIGHTNESS[row.get_selected()]))
         self._speed = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 1, 4, 1)
         self._speed.set_size_request(180, -1)
         self._speed.set_margin_top(6)
@@ -290,8 +310,7 @@ class KeyboardPage(Page):
         self._speed.connect("value-changed", lambda scale: self._change(speed=round(scale.get_value())))
         self._speed_row = Adw.ActionRow(title="Speed")
         self._speed_row.add_suffix(self._speed)
-        for control, row in ((self._brightness, self._brightness_row), (self._speed, self._speed_row)):
-            control.update_property([Gtk.AccessibleProperty.LABEL], [row.get_title()])
+        self._speed.update_property([Gtk.AccessibleProperty.LABEL], ["Speed"])
 
         self._pair_buttons, pair_rows = [], []
         for part, title in enumerate(("Background color", "Wave color")):
@@ -327,7 +346,7 @@ class KeyboardPage(Page):
                                     subtitle="The colors hold still until you plug in")
         self._pause.connect("notify::active", lambda row, _: window.set_pause_on_battery(row.get_active()))
         self._controls = (
-            top, group(self._on, self._one_color, self._brightness_row, self._speed_row),
+            top, group(self._on, self._one_color, self._brightness, self._speed_row),
             group(self._effects, title="Effects"), self._animations_group,
             group(self._live, title="Follow Your Typing or the Laptop"), self._pair_group, group(self._pause))
         self._missing = group(Adw.ActionRow(title="No keyboard lighting that this app can control was found", subtitle=(
@@ -359,9 +378,9 @@ class KeyboardPage(Page):
         self._one_color.set_visible(effect in COLORED)
         self._colors.set_visible(effect in COLORED)
         self._speed_row.set_visible(kind == "builtin" and effect != "static")
-        self._brightness_row.set_visible(kind != "off")
+        self._brightness.set_visible(kind != "off")
         self._speed.set_value(self._builtin["speed"])
-        self._brightness.set_active_name(str(self._last["brightness"]))
+        self._brightness.set_selected(BRIGHTNESS.index(self._last["brightness"]))
         self._label_colors()
         for button, color in zip(self._color_buttons + self._pair_buttons, [*colors, *self._pair]):
             if color_of(button) != color:
@@ -391,8 +410,8 @@ class KeyboardPage(Page):
         else:
             name = FOLLOWS.get(lighting.get("id"), name)
         self._caption.set_label(name)
-        self._preview.show_colors(shown, 1 if self._last["brightness"] == 2 else 0.6, f"Keyboard preview: {name}")
-        self._moving = None if state["paused"] or lighting.get("id") in FOLLOWS else lighting
+        self._preview.show_colors(shown, LEVELS[self._last["brightness"]][1], f"Keyboard preview: {name}")
+        self._moving = None if state["paused"] else lighting
         self._play()
 
     def _play(self):
@@ -401,7 +420,10 @@ class KeyboardPage(Page):
         wanted = lighting and ({**lighting, "brightness": None}, self._own.get(lighting.get("id")))
         if wanted != self._played or not self._preview.playing:
             self._played = wanted
-            self._preview.play(lighting and preview(lighting, self._own))
+            if lighting and lighting["kind"] == "animated":
+                self._preview.mirror(self._window.get_colors)
+            else:
+                self._preview.play(lighting and preview(lighting, self._own))
 
     def _look(self, id, own):
         if id != MINE:

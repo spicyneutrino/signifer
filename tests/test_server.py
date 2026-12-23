@@ -123,6 +123,7 @@ class ServerTest(unittest.TestCase):
         self.assertIsNone(self.call("ShowGame", "(s)", json.dumps(green))[1])
         self.assertEqual(self.player.shown[-1].colors, ((0, 255, 0),) * 4)
         self.assertEqual(self.state()["lighting"], AURORA)
+        self.assertEqual(json.loads(self.call("GetColors")[0][0]), green)
         self.call("ShowGame", "(s)", "null")
         self.assertEqual(self.player.shown[-1], ("aurora", 2))
         self.call("ShowGame", "(s)", json.dumps(green))

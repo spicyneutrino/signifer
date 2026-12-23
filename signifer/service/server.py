@@ -68,6 +68,8 @@ class Server:
                 case "GetHistory":
                     self._history.report(lambda history: invocation.return_value(
                         GLib.Variant("(s)", (json.dumps(history),))))
+                case "GetColors":
+                    invocation.return_value(GLib.Variant("(s)", (json.dumps(self._controller.colors()),)))
                 case "GetAdvanced":
                     invocation.return_value(GLib.Variant("(s)", (json.dumps(self._controller.advanced()),)))
                 case "SetAdvanced": self._controller.set_advanced(json.loads(args[0]), done)
