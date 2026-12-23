@@ -21,6 +21,7 @@ config=${XDG_CONFIG_HOME:-}
 [[ $config == /* ]] || config=$HOME/.config
 app=$data/legion-controls
 unit=$data/systemd/user/legion-controls.service
+command=$HOME/.local/bin/legion-controls
 
 if $systemd && [[ -e $unit ]]; then
     # Give back what a rule, a full charge or Smart Cooling changed for a while.
@@ -36,6 +37,10 @@ rm -f "$unit" "$app"/{setup-cooling.sh,setup-advanced.sh,setup-typing.sh,legion-
     "$data/dbus-1/services/org.legioncontrols.Service.service" \
     "$data/applications/org.legioncontrols.App.desktop" \
     "$data/icons/hicolor/scalable/apps/org.legioncontrols.App.svg"
+if [[ -f $command && ! -L $command ]] &&
+    grep -qsxF "# Made by the Legion Controls installer." "$command"; then
+    rm -f "$command"
+fi
 [[ ! -d $app ]] || rmdir --ignore-fail-on-non-empty "$app"
 if $systemd; then
     systemctl --user daemon-reload
