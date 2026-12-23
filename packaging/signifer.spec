@@ -3,7 +3,7 @@ Name:           signifer
 Version:        0.1.0
 Release:        1%{?dist}
 Summary:        Controls for Lenovo Legion laptops
-License:        GPL-3.0-only
+License:        GPL-3.0-only AND MIT
 URL:            https://github.com/spicyneutrino/signifer
 Source0:        %{name}-%{version}.tar.gz
 BuildArch:      noarch
@@ -75,7 +75,7 @@ udevadm control --reload && udevadm trigger --subsystem-match=hidraw || :
 %systemd_user_postun_with_restart %{name}.service
 
 %files
-%license LICENSE
+%license LICENSE THIRD-PARTY-NOTICES
 %doc README.md
 %{_bindir}/%{name}
 %{_datadir}/%{name}/
