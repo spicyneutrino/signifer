@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from gi.repository import GLib
 
@@ -28,7 +29,8 @@ class Files(unittest.TestCase):
         self.profile = "sys/firmware/acpi/platform_profile"
         self.vpc = "sys/bus/platform/drivers/ideapad_acpi/VPC2004:00/"
         self.charge = "sys/class/power_supply/BAT1/charge_types"
-        files = {"sys/class/dmi/id/product_name": "83DG", self.profile: "performance",
+        self.handler = "sys/class/platform-profile/platform-profile-0/"
+        files = {self.handler + "name": "lenovo-wmi-gamezone", "sys/class/dmi/id/product_name": "83DG", self.profile: "performance",
                  self.profile + "_choices": "low-power balanced performance max-power custom",
                  "sys/class/power_supply/AC/type": "Mains", "sys/class/power_supply/AC/online": "1",
                  "sys/class/power_supply/BAT1/type": "Battery", self.charge: "Fast [Standard] Long_Life",
@@ -50,9 +52,28 @@ class Files(unittest.TestCase):
         return {path: path.read_text() for path in self.root.rglob("*") if path.is_file()}
 
 
+class Kernel(helper.Laptop):
+    """Refuses what the real drivers refuse: see platform_profile.c and lenovo/wmi-other.c."""
+    def run(self, arguments):
+        real, profile = Path.write_text, self._profile
+
+        def write(path, text, *args):
+            if path == profile and text == "custom":
+                raise OSError(22, "Invalid argument")
+            if path.name == "current_value" and profile.read_text().strip() != "custom":
+                raise OSError(16, "Device or resource busy")
+            return real(profile if path.name == "profile" else path, text, *args)
+        with mock.patch.object(Path, "write_text", write):
+            super().run(arguments)
+
+
 class HelperTest(Files):
+    def setUp(self):
+        super().setUp()
+        self.write(self.handler + "profile", "")
+
     def run_helper(self, *arguments):
-        helper.Laptop(self.root).run(list(arguments))
+        Kernel(self.root).run(list(arguments))
 
     def test_anything_unexpected_is_refused_before_any_write(self):
         before = self.everything()
@@ -87,7 +108,7 @@ class HelperTest(Files):
                          ("custom", "90", "119", "60", "90", "87"))
 
     def test_failure_in_the_middle_goes_back(self):
-        laptop, working = helper.Laptop(self.root), helper.Laptop._write
+        laptop, working = Kernel(self.root), helper.Laptop._write
 
         def fail(self, limits):
             working(self, {"ppt_pl1_spl": limits["ppt_pl1_spl"]})
@@ -109,6 +130,23 @@ class HelperTest(Files):
         self.assertEqual((self.read(self.profile), self.read(self.vpc + "fn_lock"), self.read(self.vpc + "usb_charging"),
                           self.read(self.charge)), ("balanced", "1", "0", "Standard"))
         self.assertEqual(list((self.root / "var/lib/legion-controls").iterdir()), [])
+
+    def test_damaged_record_does_not_break_anything(self):
+        record = "var/lib/legion-controls/original.json"
+        for text in ("", '{"fn_lock": "1"', "[]"):
+            with self.subTest(text):
+                (self.root / record).parent.mkdir(parents=True, exist_ok=True)
+                self.write(record, text)
+                self.run_helper("fn_lock=0")
+                self.run_helper("fn_lock=1")
+                self.run_helper("reset")
+
+    def test_reset_restores_the_rest_when_one_part_is_missing(self):
+        self.run_helper("fn_lock=0")
+        (self.root / self.charge).unlink()
+        with self.assertRaises(helper.Refused):
+            self.run_helper("reset")
+        self.assertEqual(self.read(self.vpc + "fn_lock"), "1")
 
     def test_reset_without_changes_writes_nothing(self):
         before = self.everything()

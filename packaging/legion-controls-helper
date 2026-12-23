@@ -8,6 +8,7 @@ Usage: legion-controls-helper reset
 
 It takes names from the lists below, never paths, and checks every value before it writes any."""
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -24,6 +25,7 @@ class Laptop:
     def __init__(self, root: Path = Path("/")):
         self._root, sys_ = root, root / "sys"
         self._profile = sys_ / "firmware/acpi/platform_profile"
+        self._handlers = sys_ / "class/platform-profile"
         self._limits = sys_ / "class/firmware-attributes/lenovo-wmi-other-0/attributes"
         self._switches = sys_ / "bus/platform/drivers/ideapad_acpi"
         self._supplies = sys_ / "class/power_supply"
@@ -81,9 +83,12 @@ class Laptop:
         if chosen.get("ppt_pl1_spl", 0) > chosen.get("ppt_pl2_sppt", 10 ** 6):
             raise Refused("The short CPU limit cannot be lower than the lasting one")
         self._check_mode("custom")
+        # The laptop refuses limits in any other mode, and the kernel takes "custom" only here.
+        handler = next((path / "profile" for path in self._handlers.iterdir()
+                        if (path / "name").read_text().strip() == "lenovo-wmi-gamezone"), None) or self._missing()
         before = self._profile.read_text().strip()
         old = {name: self._number(name, "current_value") for name in chosen}
-        self._profile.write_text("custom")  # the laptop refuses limits in any other mode
+        handler.write_text("custom")
         try:
             self._write(chosen)
         except OSError:
@@ -100,7 +105,7 @@ class Laptop:
         def attempt(change, *args):
             try:
                 change(*args)
-            except OSError as error:
+            except (OSError, Refused) as error:
                 problems.append(error)
         mode = self._profile.read_text().strip()
         if mode == "custom":
@@ -109,10 +114,9 @@ class Laptop:
                     attempt(lambda name=name: self._write({name: self._number(name, "default_value")}))
         if mode in ("custom", "max-power"):
             attempt(self._profile.write_text, "balanced")
-        if "[Fast]" in self._battery().read_text():
-            attempt(self._battery().write_text, "Standard")
+        attempt(self._charge, "Standard")
         for name, value in self._originals().items():
-            attempt(self._switch(name).write_text, value)
+            attempt(lambda name=name, value=value: self._switch(name).write_text(value))
         if problems:
             raise problems[0]
         self._found.unlink(missing_ok=True)
@@ -144,15 +148,18 @@ class Laptop:
     def _originals(self) -> dict:
         try:
             saved = json.loads(self._found.read_text())
-        except FileNotFoundError:
+        except (FileNotFoundError, ValueError):
             return {}
-        return {name: saved[name] for name in SWITCHES if saved.get(name) in ("0", "1")}
+        return {name: saved[name] for name in SWITCHES if saved.get(name) in ("0", "1")} \
+            if isinstance(saved, dict) else {}
 
     def _remember(self, name):
         saved = self._originals()
         if name not in saved:
             self._found.parent.mkdir(parents=True, exist_ok=True)
-            self._found.write_text(json.dumps(saved | {name: self._switch(name).read_text().strip()}))
+            new = self._found.with_suffix(".new")
+            new.write_text(json.dumps(saved | {name: self._switch(name).read_text().strip()}))
+            os.replace(new, self._found)
 
 
 def main() -> int:

@@ -682,6 +682,19 @@ if os.environ.get(INSIDE):
             self.wait_for(lambda: len(self.service.commands) == 2)
             self.assertEqual(self.service.commands[1][0], "SetProfile")  # needs no password
 
+        def test_advanced_follows_other_changes_and_keeps_edited_limits(self):
+            self.open_advanced()
+            lasting = self.in_dialog("CPU power, lasting (watts)")
+            lasting.set_value(100)
+            self.in_dialog("Fn lock").set_active(False)
+            self.wait_for(lambda: self.service.commands and self.in_dialog("Fn lock").is_sensitive())
+            self.service.controller._advanced.change = lambda _data, done: done("Nothing changed")
+            self.in_dialog("Custom Limits").set_active(True)
+            self.wait_for(lambda: self.in_dialog("Custom Limits").is_sensitive())
+            self.service.controller._advanced.values |= {"fn_lock": True, "mode": "max-power"}  # not by this window
+            self.wait_for(lambda: self.in_dialog("Max Power").get_active() and self.in_dialog("Fn lock").get_active())
+            self.assertEqual((lasting.get_value(), len(self.service.commands)), (100, 2))
+
         def test_cancelled_password_puts_the_switch_back(self):
             self.service.controller._advanced.change = lambda _data, done: done("Nothing changed")
             self.open_advanced()

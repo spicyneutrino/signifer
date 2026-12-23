@@ -487,6 +487,43 @@ class ControllerTest(unittest.TestCase):
         c.apply_scene("work", self.assertIsNone)
         self.assertEqual(asked, ["balanced"])
 
+    def test_max_power_ends_on_battery_even_if_the_users_mode_is_known_later(self):
+        c = self.started()
+        self.power.profile, c._cooling._want = None, None
+        asked = self.watch_modes("max-power")
+        c.set_condition("battery", True)
+        self.assertEqual(asked, [])
+        self.power.profile = "balanced"
+        c.power_changed()
+        c.power_changed()
+        self.assertEqual(asked, ["balanced"])
+
+    def test_game_rule_keeps_max_power(self):
+        self.power.profile = self.power.tuned = "performance"
+        c = self.started()
+        asked = self.watch_modes("max-power")
+        c.set_rules([{"trigger": "game", "scene": "gaming"}])
+        self.play(c)
+        self.play(c, False)
+        self.assertEqual(asked, [])
+
+    def test_cooling_waits_while_a_password_is_asked(self):
+        self.power.profile = self.power.tuned = "performance"
+        c, waiting = self.started(), []
+        c.set_cooling(True)
+        self.addCleanup(c.set_cooling, False)
+        self.read(cpu_c=90, firmware_profile="performance")
+        c._cooling._clock = lambda: now
+        self.advanced.change = lambda _data, done: waiting.append(done)
+        c.set_advanced({"mode": "max-power"}, lambda _error: None)
+        for now in range(0, 60, 5):
+            c._cooling.tick()
+        self.assertEqual(self.power.tuned, "performance")
+        waiting[0]("cancelled")
+        for now in range(60, 120, 5):
+            c._cooling.tick()
+        self.assertEqual(self.power.tuned, "legion-warm")
+
     def test_cooling_is_undone_before_max_power(self):
         c, order = self.started(), []
         self.power.tuned, c._cooling._level, c._cooling._want = "legion-warm", "legion-warm", "performance"

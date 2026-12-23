@@ -1,8 +1,9 @@
 """Settings that need the user's password: more power, own limits, and switches in the firmware."""
-from gi.repository import Adw, Gtk
+from gi.repository import Adw, GLib
 
 from .pages import ADVANCED, ADVANCED_SETUP, Page, group, setup_row
 
+REFRESH_SECONDS = 2
 LIMITS = {  # name: title and unit
     "ppt_pl1_spl": ("CPU power, lasting", "watts"),
     "ppt_pl2_sppt": ("CPU power, short bursts", "watts"),
@@ -20,7 +21,7 @@ SWITCHES = {
 class AdvancedDialog(Adw.Dialog):
     def __init__(self, window):
         super().__init__(title="Advanced Settings", content_width=520, content_height=720)
-        self._window, self._updating, self._advanced = window, False, None
+        self._window, self._updating, self._busy = window, False, True
         self._message = Adw.Banner(use_markup=False)
         self._setup = group(setup_row(window, ADVANCED_SETUP))
 
@@ -65,18 +66,29 @@ class AdvancedDialog(Adw.Dialog):
         self._groups = self._power_group, self._limits_group, self._switches_group, self._reset_group
         self._setup.set_visible(False)
         self._allow(False)
-        self._load()
+        self._load(limits=True)
+        # Fn+Esc, unplugging and Fn+Q change these too, and not all of them send a signal.
+        timer = GLib.timeout_add_seconds(REFRESH_SECONDS, self._follow)
+        self.connect("closed", lambda _: GLib.source_remove(timer))
 
-    def _load(self, problem=None):
+    def _load(self, problem=None, limits=False):
+        """After opening, and after every change. limits also puts the limits back to what is in use."""
         def show(advanced, error):
+            self._busy = False
             self._message.set_title(problem or error or "")
             self._message.set_revealed(bool(problem or error))
             if not error:
-                self._show(advanced)
+                self._show(advanced, limits)
         self._window.get_advanced(show)
 
-    def _show(self, advanced):
-        self._advanced, self._updating = advanced, True
+    def _follow(self):
+        if not self._busy:
+            self._window.get_advanced(
+                lambda advanced, error: None if error or self._busy else self._show(advanced, limits=False))
+        return GLib.SOURCE_CONTINUE
+
+    def _show(self, advanced, limits):
+        self._updating = True
         limited = bool(self._window.state["charge_limit"])
         self._setup.set_visible(not advanced["available"])
         self._allow(advanced["available"])
@@ -87,7 +99,7 @@ class AdvancedDialog(Adw.Dialog):
         for name, row in self._limits.items():
             limit = advanced["limits"].get(name)
             row.set_visible(bool(limit))
-            if limit:
+            if limit and limits:
                 row.get_adjustment().configure(limit["value"], limit["min"], limit["max"], 1, 5, 0)
                 row.set_subtitle(f"Normally {limit['default']}, from {limit['min']} to {limit['max']}")
         for name, row in self._switches.items():
@@ -121,7 +133,7 @@ class AdvancedDialog(Adw.Dialog):
         if self._updating:
             return
         if not row.get_active():
-            self._allow(False)
+            self._wait("Changing the power mode")
             self._window.end_advanced_mode(self._load)
         elif mode == "custom":
             self._use_custom()
@@ -131,7 +143,13 @@ class AdvancedDialog(Adw.Dialog):
     def _send(self, change):
         if self._updating:
             return
+        self._wait("Waiting for your password")
+        # A refused change keeps the limits being edited, and so does one that has nothing to do with them.
+        self._window.set_advanced(change, lambda error: self._load(
+            error, limits=not error and ("limits" in change or "reset" in change)))
+
+    def _wait(self, message):
+        self._busy = True
         self._allow(False)
-        self._message.set_title("Waiting for your password")
+        self._message.set_title(message)
         self._message.set_revealed(True)
-        self._window.set_advanced(change, self._load)

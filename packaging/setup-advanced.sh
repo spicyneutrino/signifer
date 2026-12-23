@@ -10,9 +10,12 @@ case "${1-}" in
         install -D -o root -g root -m 755 "$(dirname "$(realpath "$0")")/legion-controls-helper" "$target"
         echo "Advanced settings are ready. Each change asks for your password." ;;
     --remove)
-        [[ ! -x $target ]] || "$target" reset || echo "Some settings could not be reset." >&2
+        if [[ ! -x $target ]] || "$target" reset; then
+            rm -rf /var/lib/legion-controls
+        else
+            echo "Some settings could not be reset. What they were is in /var/lib/legion-controls." >&2
+        fi
         rm -f "$target"
-        rm -rf /var/lib/legion-controls
         echo "Advanced settings removed" ;;
     *) echo "Unknown option: $1" >&2; exit 1 ;;
 esac

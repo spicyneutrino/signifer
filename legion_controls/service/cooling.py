@@ -34,6 +34,7 @@ class Cooling:
         self._power, self._sensors, self._changed = power, sensors, changed
         self._remember, self._clock = remember, clock
         self._enabled = self._started = self._ready = False
+        self.held_off = False  # while the user is asked to approve a mode of another kind
         self._timer = 0
         self._shown = None  # the state last announced
 
@@ -130,7 +131,7 @@ class Cooling:
         if self._switching:
             if self._clock() - self._switch_started >= SLOW_S:
                 self._failure = SLOW
-        elif self._enabled:
+        elif self._enabled and not self.held_off:
             self._sample(self._sensors.read(), self._clock())
         self._next()
         self._notify()
