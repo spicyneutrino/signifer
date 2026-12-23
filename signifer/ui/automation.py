@@ -19,7 +19,7 @@ RULES = {"game": ("A game is running", "Steam games, and games that use GameMode
 WHEN = {"game": "a game is running", "battery_below": "the battery went below {percent}%",
         "time": "it is between {start} and {end}", "battery": "the laptop is on battery",
         "ac": "the charger is connected"}
-ALERTS = {"low_battery": ("Low Battery", "Breathing red at 15% or less, until above 20% or plugged in"),
+ALERTS = {"low_battery": ("Low Battery", "Breathing red from 15%, until above 20% or plugged in"),
           "hot": ("Very Hot", "Orange when the CPU stays at 95 °C or more, until it cools down"),
           "charged": ("Charging Finished", "Breathing green for 10 seconds")}
 
