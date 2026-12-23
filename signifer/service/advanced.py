@@ -4,7 +4,7 @@ from pathlib import Path
 
 from gi.repository import Gio, GLib
 
-HELPER = "/usr/local/libexec/legion-controls-helper"
+HELPER = "/usr/local/libexec/signifer-helper"
 LIMITS = ("ppt_pl1_spl", "ppt_pl2_sppt", "gpu_nv_ctgp", "cpu_temp", "gpu_temp")
 MODES = ("max-power", "custom")
 SWITCHES = ("fast_charging", "fn_lock", "usb_charging")

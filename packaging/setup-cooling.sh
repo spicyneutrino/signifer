@@ -8,13 +8,13 @@ target=/etc/tuned/profiles
 case "${1-}" in
     "")
         source=$(dirname "$(realpath "$0")")/tuned
-        for name in legion-warm legion-hot; do
+        for name in signifer-warm signifer-hot; do
             install -D -m 644 "$source/$name/tuned.conf" "$target/$name/tuned.conf"
         done
         echo "Smart Cooling profiles installed in $target" ;;
     --remove)
-        [[ $(tuned-adm active) != *legion-* ]] || tuned-adm profile balanced
-        rm -rf "$target/legion-warm" "$target/legion-hot"
+        [[ $(tuned-adm active) != *signifer-* ]] || tuned-adm profile balanced
+        rm -rf "$target/signifer-warm" "$target/signifer-hot"
         echo "Smart Cooling profiles removed" ;;
     *) echo "Unknown option: $1" >&2; exit 1 ;;
 esac

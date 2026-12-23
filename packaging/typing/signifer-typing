@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Tells Legion Controls where on the built-in keyboard you type, never what.
+"""Tells Signifer where on the built-in keyboard you type, never what.
 
 systemd starts this when something connects, without root and without network or file access. It answers
 with one byte: which quarter of the keyboard, and how fast you type in four steps. It sends at most one

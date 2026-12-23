@@ -1,7 +1,7 @@
 import unittest
 
-from legion_controls.model import ALERTS, Reading
-from legion_controls.service.alerts import CHARGED, HOT, LOW_BATTERY, Alerts
+from signifer.model import ALERTS, Reading
+from signifer.service.alerts import CHARGED, HOT, LOW_BATTERY, Alerts
 
 
 class AlertsTest(unittest.TestCase):

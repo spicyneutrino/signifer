@@ -8,7 +8,7 @@ from unittest import mock
 
 from gi.repository import Gio, GLib
 
-from legion_controls.service.power import HOT, STOPPED, WARM, Power
+from signifer.service.power import HOT, STOPPED, WARM, Power
 
 # No service folders, so the private bus can never start a real desktop service.
 BUS_CONFIG = """<busconfig><type>session</type><listen>unix:tmpdir={}</listen>
@@ -316,7 +316,7 @@ class PowerTest(unittest.TestCase):
 
     def test_crash_after_a_change_made_elsewhere_is_reported(self):
         self.add_tuned("balanced")
-        with mock.patch("legion_controls.service.power.WATCH_S", 1):
+        with mock.patch("signifer.service.power.WATCH_S", 1):
             self.power.start()
         wait_for(self, lambda: self.power.cooling_available)
         self.settle()

@@ -1,7 +1,7 @@
 import unittest
 
-from legion_controls.model import Builtin, Frame, colors_at
-from legion_controls.service.animations import ANIMATIONS
+from signifer.model import Builtin, Frame, colors_at
+from signifer.service.animations import ANIMATIONS
 
 SECONDS = 180
 

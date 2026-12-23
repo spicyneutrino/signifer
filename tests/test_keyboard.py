@@ -5,8 +5,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from legion_controls.model import Builtin, HardwareError
-from legion_controls.service.keyboard import Keyboard, encode
+from signifer.model import Builtin, HardwareError
+from signifer.service.keyboard import Keyboard, encode
 
 COLORS = ((1, 2, 3), (4, 5, 6), (7, 8, 9), (10, 11, 12))
 LIGHTING_DESCRIPTOR = bytes.fromhex("0689ff09cca101")
@@ -35,7 +35,7 @@ class KeyboardTest(unittest.TestCase):
         (self.root / "dev").mkdir()
         self.sent = []  # (device name, request, message)
         self.failures = []  # errno for each coming ioctl, before they succeed
-        patch = mock.patch("legion_controls.service.keyboard.fcntl.ioctl", self.ioctl)
+        patch = mock.patch("signifer.service.keyboard.fcntl.ioctl", self.ioctl)
         patch.start()
         self.addCleanup(patch.stop)
         self.keyboard = Keyboard(self.root)
@@ -96,7 +96,7 @@ class KeyboardTest(unittest.TestCase):
 
     def test_missing_permission_is_explained(self):
         self.add("hidraw0")
-        with mock.patch("legion_controls.service.keyboard.os.open", side_effect=PermissionError):
+        with mock.patch("signifer.service.keyboard.os.open", side_effect=PermissionError):
             with self.assertRaisesRegex(HardwareError, "No permission"):
                 self.keyboard.send(bytes(33))
 

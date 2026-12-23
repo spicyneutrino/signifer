@@ -14,7 +14,7 @@ from ..model import AUTO, MY_COLORS, Colors, HardwareError
 from .animations import Animation, colors, mix, ripple
 
 DARK = ((0, 0, 0),) * 4
-READER = "/run/legion-controls-typing.sock"
+READER = "/run/signifer-typing.sock"
 
 # Flash safety: a new wave starts at most this often, however fast you type.
 WAVE_S = .55  # a little less than the gap between the reader's reports, so none is lost to jitter

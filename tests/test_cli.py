@@ -1,4 +1,4 @@
-"""The legion-controls command against the service with simulated hardware, on a private bus."""
+"""The signifer command against the service with simulated hardware, on a private bus."""
 import ast
 import json
 import os
@@ -11,7 +11,7 @@ from pathlib import Path
 
 from gi.repository import GLib
 
-from legion_controls import bus, cli, model
+from signifer import bus, cli, model
 
 from .test_power import connect, own, private_bus, serve, wait_for
 
@@ -28,7 +28,7 @@ class CliTest(unittest.TestCase):
                                  "XDG_CONFIG_HOME": folder.name, "XDG_RUNTIME_DIR": folder.name}
 
     def popen(self, *args):
-        return subprocess.Popen([sys.executable, "-m", "legion_controls.cli", *args], cwd=ROOT, env=self.env,
+        return subprocess.Popen([sys.executable, "-m", "signifer.cli", *args], cwd=ROOT, env=self.env,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
     def run_cli(self, *args):
@@ -46,7 +46,7 @@ class CliTest(unittest.TestCase):
 class WithService(CliTest):
     def setUp(self):
         super().setUp()
-        service = subprocess.Popen([sys.executable, "-m", "legion_controls.service", "--fake"], cwd=ROOT,
+        service = subprocess.Popen([sys.executable, "-m", "signifer.service", "--fake"], cwd=ROOT,
                                    env=self.env, stderr=subprocess.DEVNULL)
         self.addCleanup(service.wait)
         self.addCleanup(service.terminate)
@@ -155,7 +155,7 @@ class WithoutService(CliTest):
         service = connect(self.address)
         serve(service, bus.PATH, bus.XML.strip().removeprefix("<node>").removesuffix("</node>"), {}, handle)
         own(service, bus.NAME)
-        for args, message in ((["mode", "balanced"], "legion-controls: TuneD refused\n"),
+        for args, message in ((["mode", "balanced"], "signifer: TuneD refused\n"),
                               (["cooling", "on"], "Smart Cooling is not set up yet")):
             process = self.popen(*args)
             wait_for(self, lambda: process.poll() is not None, seconds=20)
@@ -167,7 +167,7 @@ class WithoutService(CliTest):
         help = self.ok("--help")
         for command in ("status", "scene", "mode", "light", "cooling"):
             self.assertRegex(help, rf"(?m)^ +{command} +\w+")
-            self.assertIn("usage: legion-controls " + command, self.ok(command, "--help"))
+            self.assertIn("usage: signifer " + command, self.ok(command, "--help"))
         self.assertEqual(self.run_cli("light", "dim")[0], 2)
 
 
@@ -175,7 +175,7 @@ class WordsTest(unittest.TestCase):
     def test_same_words_as_the_window(self):
         """Read from the source, because importing the window needs a display."""
         def table(module, name):
-            tree = ast.parse((ROOT / f"legion_controls/ui/{module}.py").read_text())
+            tree = ast.parse((ROOT / f"signifer/ui/{module}.py").read_text())
             return next(ast.literal_eval(node.value) for node in tree.body
                         if isinstance(node, ast.Assign) and node.targets[0].id == name)
         titles = {id: title for id, (title, _) in table("pages", "PROFILES").items()}

@@ -18,7 +18,7 @@ TIMEOUT_MS = 30_000
 HISTORY_TIMEOUT_MS = 5_000  # the window waits for two of these
 HISTORY_S, HISTORY_POINTS = 24 * 60 * 60, 300
 NO_TIMEOUT = GLib.MAXINT32  # giving up on a switch would not stop it
-WARM, HOT = COOLING = ("legion-warm", "legion-hot")  # our TuneD profiles
+WARM, HOT = COOLING = ("signifer-warm", "signifer-hot")  # our TuneD profiles
 TUNED_PROFILES = "/etc/tuned/profiles"
 PPD_BASE = Path("/etc/tuned/ppd_base_profile")
 CHECK_S, WATCH_S = 2, 60  # while waiting for a switch, and always

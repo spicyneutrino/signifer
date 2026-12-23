@@ -1,10 +1,10 @@
 #!/usr/bin/python3 -I
 """Changes the few laptop settings that only root can change. Runs once per change, through pkexec.
 
-Usage: legion-controls-helper reset
-       legion-controls-helper mode=max-power
-       legion-controls-helper mode=custom [LIMIT=NUMBER ...]
-       legion-controls-helper fast_charging=0|1 | fn_lock=0|1 | usb_charging=0|1
+Usage: signifer-helper reset
+       signifer-helper mode=max-power
+       signifer-helper mode=custom [LIMIT=NUMBER ...]
+       signifer-helper fast_charging=0|1 | fn_lock=0|1 | usb_charging=0|1
 
 It takes names from the lists below, never paths, and checks every value before it writes any."""
 import json
@@ -29,7 +29,7 @@ class Laptop:
         self._limits = sys_ / "class/firmware-attributes/lenovo-wmi-other-0/attributes"
         self._switches = sys_ / "bus/platform/drivers/ideapad_acpi"
         self._supplies = sys_ / "class/power_supply"
-        self._found = root / "var/lib/legion-controls/original.json"  # the switches before our first change
+        self._found = root / "var/lib/signifer/original.json"  # the switches before our first change
 
     def run(self, arguments: list[str]) -> None:
         if (self._root / "sys/class/dmi/id/product_name").read_text().strip() != MODEL:

@@ -1,9 +1,9 @@
 import unittest
 
-from legion_controls.model import Animated, Builtin, HardwareError, Off
-from legion_controls.service.animations import ANIMATIONS
-from legion_controls.service.fake import FakePlayer
-from legion_controls.service.lights import Lights
+from signifer.model import Animated, Builtin, HardwareError, Off
+from signifer.service.animations import ANIMATIONS
+from signifer.service.fake import FakePlayer
+from signifer.service.lights import Lights
 
 BLUE = Builtin("static", ((0, 0, 255),) * 4)
 GREEN = Builtin("static", ((0, 255, 0),) * 4)

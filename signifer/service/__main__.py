@@ -1,4 +1,4 @@
-"""python3 -m legion_controls.service [--fake]"""
+"""python3 -m signifer.service [--fake]"""
 import logging
 import signal
 import sys
@@ -33,7 +33,7 @@ def real(session_bus) -> Server:
                   lambda failed: Player(Keyboard().send, failed),
                   lambda *handlers: Session(session_bus, system_bus, *handlers),
                   lambda changed: Display(session_bus, changed), lambda changed: Games(session_bus, changed),
-                  gpu_users, animations, Path(GLib.get_user_config_dir()) / "legion-controls" / "config.json",
+                  gpu_users, animations, Path(GLib.get_user_config_dir()) / "signifer" / "config.json",
                   Advanced())
 
 
@@ -63,7 +63,7 @@ def main() -> int:
         GLib.timeout_add_seconds(STOP_S, loop.quit)
         server.stop(lambda _error: loop.quit())
 
-    with tempfile.TemporaryDirectory(prefix="legion-controls-") as folder:
+    with tempfile.TemporaryDirectory(prefix="signifer-") as folder:
         server = fake(session_bus, folder) if "--fake" in sys.argv[1:] else real(session_bus)
         server.start(lost)
         for number in (signal.SIGINT, signal.SIGTERM):

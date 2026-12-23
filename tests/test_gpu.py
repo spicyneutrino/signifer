@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from legion_controls.service import gpu
+from signifer.service import gpu
 
 APPS = {"org.mozilla.firefox.desktop": "Firefox", "my-game.desktop": "My Game", "org.gnome.Nautilus.desktop": "Files"}
 

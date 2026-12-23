@@ -1,9 +1,9 @@
 import unittest
 from unittest import mock
 
-from legion_controls.model import Reading
-from legion_controls.service import history
-from legion_controls.service.history import History
+from signifer.model import Reading
+from signifer.service import history
+from signifer.service.history import History
 
 HOUR = 3600
 WALL = 1_798_000_000  # Unix time when the fake laptop starts

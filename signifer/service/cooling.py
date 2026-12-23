@@ -72,7 +72,7 @@ class Cooling:
     def state(self) -> dict:
         active = self._power.tuned if self._power.tuned in COOLING else None
         return {"available": self._power.cooling_available, "enabled": self._enabled,
-                "level": active and active.removeprefix("legion-"),
+                "level": active and active.removeprefix("signifer-"),
                 "paused": self._paused_until is not None,
                 "problem": self._failure or self._sensor_problem}
 

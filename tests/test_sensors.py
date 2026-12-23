@@ -2,8 +2,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from legion_controls.model import Reading
-from legion_controls.service.sensors import Sensors
+from signifer.model import Reading
+from signifer.service.sensors import Sensors
 
 LAPTOP = {
     "class/hwmon/hwmon3/name": "nvme",

@@ -3,9 +3,9 @@ from unittest import mock
 
 from gi.repository import GLib
 
-from legion_controls.model import Reading
-from legion_controls.service.cooling import Cooling
-from legion_controls.service.power import HOT, WARM
+from signifer.model import Reading
+from signifer.service.cooling import Cooling
+from signifer.service.power import HOT, WARM
 
 TUNED = {"power-saver": "powersave", "balanced": "balanced", "performance": "throughput-performance"}
 MODES = {name: mode for mode, name in TUNED.items()}
@@ -267,7 +267,7 @@ class CoolingTest(unittest.TestCase):
     def test_the_window_gets_an_answer_before_a_slow_switch_ends(self):
         laptop, results = self.at(None), []
         laptop.delay = 60
-        with mock.patch("legion_controls.service.cooling.SLOW_S", 0):
+        with mock.patch("signifer.service.cooling.SLOW_S", 0):
             laptop.cooling.choose("balanced", results.append)
             while not results:
                 GLib.MainContext.default().iteration(True)
