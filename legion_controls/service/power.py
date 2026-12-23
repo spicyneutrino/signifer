@@ -217,6 +217,7 @@ class Power:
             self._holds = bool(changed["ActiveProfileHolds"])
         if "ActiveProfile" in changed:
             self._set_profile(changed["ActiveProfile"])
+            GLib.timeout_add_seconds(CHECK_S, self._check_running)  # returns None, so this runs once
 
     def _ppd_lost(self):
         self._known.add("power")
