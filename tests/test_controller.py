@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from gi.repository import GLib
 
-from signifer.model import Animated, Builtin, HardwareError, lighting_from_dict, lighting_to_dict
+from signifer.model import Animated, Balance, Builtin, HardwareError, lighting_from_dict, lighting_to_dict
 from signifer.service.controller import Controller
 from signifer.service.animations import ANIMATIONS
 from signifer.service.fake import FakeAdvanced, FakeDisplay, FakeGames, FakePlayer, FakePower, FakeSensors
@@ -76,6 +76,19 @@ class ControllerTest(ControllerCase):
         self.assertEqual(c.state()["paused"], ["battery"])
         c.set_pause_on_battery(False)
         self.assertFalse(self.player.paused)
+
+    def test_balance_survives_restart(self):
+        self.assertEqual(self.make().state()["balance"], {"on": True, "warmth": 0, "tint": 0})
+        self.make().set_balance({"on": True, "warmth": 3, "tint": -2})
+        self.assertEqual(self.make().state()["balance"], {"on": True, "warmth": 3, "tint": -2})
+        self.assertEqual(self.player.balance, Balance(True, 3, -2))
+
+    def test_refused_balance_offers_another_try(self):
+        c = self.make()
+        with patch.object(self.player, "set_balance", side_effect=HardwareError("gone")), \
+                self.assertRaises(HardwareError):
+            c.set_balance({"warmth": 1})
+        self.assertEqual(c.state()["errors"], {"keyboard": "gone"})
 
     def test_builtin_effect_never_reports_paused(self):
         c = self.make()

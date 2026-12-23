@@ -54,6 +54,7 @@ class Window(Adw.ApplicationWindow):
         self.state: dict | None = None
         self._updating = False  # widgets are being set from state, so their signals are not user choices
         self._generation = 0  # counts user choices; an answer to an older question is stale
+        self._balancing = 0  # the same for the color matching
         self._settling = 0  # timer id while a lighting choice waits to be sent
         self._sending = 0  # choices the service has not finished; until then it still reports the old values
         self._fetching = self._fetch_again = False
@@ -166,7 +167,7 @@ class Window(Adw.ApplicationWindow):
             if self._fetch_again:
                 self._fetch_again = False
                 self.refresh()
-            if generation != self._generation or self._settling or self._sending:
+            if generation != self._generation or self._settling or self._balancing or self._sending:
                 return  # the user has chosen something since; that choice ends in its own refresh
             if error:
                 self._show("offline")
@@ -252,6 +253,21 @@ class Window(Adw.ApplicationWindow):
 
     def set_pause_on_battery(self, enabled: bool):
         self._send(self._client.set_pause_on_battery, enabled)
+
+    def set_balance(self, balance: dict):
+        """Sent only when the user has settled on it, because a shaken slider would flash."""
+        if self._updating:
+            return
+        self._generation += 1
+        self.state = {**self.state, "balance": balance}
+        if self._balancing:
+            GLib.source_remove(self._balancing)
+        self._balancing = GLib.timeout_add(SETTLE_MS, self._send_balance)
+
+    def _send_balance(self):
+        self._balancing = 0
+        self._send(self._client.set_balance, self.state["balance"])
+        return GLib.SOURCE_REMOVE
 
     def set_refresh(self, hz: int):
         self._send_value("refresh_hz", self._client.set_refresh, hz)
@@ -359,7 +375,10 @@ class Window(Adw.ApplicationWindow):
         method(value, done)
 
     def _closing(self, *_):
-        if self._settling:
+        if self._balancing or self._settling:
+            if self._balancing:
+                GLib.source_remove(self._balancing)
+                self._send_balance()
             self._settle()
             Gio.bus_get_sync(Gio.BusType.SESSION).flush_sync()
         if self._style_signal:

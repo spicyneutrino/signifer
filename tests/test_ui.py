@@ -132,7 +132,7 @@ if os.environ.get(INSIDE):
                 return invocation.return_value(GLib.Variant("(s)", (json.dumps(self.controller.advanced()),)))
             value, = parameters.unpack()
             if method in ("SetLighting", "SetScenes", "SetRules", "SetAlerts", "SetAnimations",
-                          "SetAdvanced", "ShowGame"):
+                          "SetAdvanced", "ShowGame", "SetBalance"):
                 value = json.loads(value)
             self.commands.append((method, value))
             def done(error=None):
@@ -148,6 +148,7 @@ if os.environ.get(INSIDE):
                     case "ShowGame": done(self.controller.show_game(value))
                     case "SetLighting": done(self.controller.set_lighting(value))
                     case "SetPauseOnBattery": done(self.controller.set_pause_on_battery(value))
+                    case "SetBalance": done(self.controller.set_balance(value))
                     case "SetRefresh": self.controller.set_refresh(value, done)
                     case "SetCooling": done(self.controller.set_cooling(value))
                     case "SetChargeFullOnce": self.controller.set_charge_full_once(value, done)
@@ -227,6 +228,32 @@ if os.environ.get(INSIDE):
             self.wait_for(lambda: not self.row("Backlight").get_active())
             spin(400)
             self.assertEqual(self.service.commands, [])
+
+        def test_matching_shows_white_while_it_is_adjusted(self):
+            white, c = ("ShowGame", [[255, 255, 255]] * 4), self.service.controller
+            self.open("keyboard")
+            page = self.window._pages["keyboard"][0]
+            page._match.set_expanded(True)
+            self.wait_for(lambda: self.sees("White Warmth"))
+            for value in (2, 3, 4):
+                page._balance["warmth"].set_value(value)
+            self.wait_for(lambda: c.state()["balance"]["warmth"] == 4)
+            # Nothing was lit yet, so it stays so, and only the last value was sent.
+            self.assertEqual(self.service.commands, [("SetBalance", {"on": True, "warmth": 4, "tint": 0})])
+            c.set_lighting(RED)
+            self.wait_for(lambda: self.window.state["lighting"])
+            page._balance["warmth"].set_value(5)
+            self.wait_for(lambda: white in self.service.commands)
+            self.row("Backlight").set_active(False)
+            self.wait_for(lambda: ("ShowGame", None) in self.service.commands)
+            self.assertFalse(page._showing_white)
+            self.wait_for(lambda: c.state()["lighting"] == {"kind": "off"})
+            page._balance["tint"].set_value(1)
+            self.assertTrue(page._showing_white)
+            self.open("home")
+            self.wait_for(lambda: not page._showing_white)
+            page._match.set_enable_expansion(False)
+            self.wait_for(lambda: not self.service.controller.state()["balance"]["on"])
 
         def test_failed_command_explains_and_restores(self):
             self.service.power.set_charge_limit = lambda _, done: done("The battery refused")

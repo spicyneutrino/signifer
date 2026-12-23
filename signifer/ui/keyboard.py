@@ -62,6 +62,7 @@ FOLLOWS = {"temperature": "Temperature follows the CPU temperature",
 UNKNOWN = ((90, 95, 110), (125, 130, 145), (125, 130, 145), (90, 95, 110))
 PAUSES = {"battery": "the laptop is on battery", "idle": "you are away", "locked": "the screen is locked"}
 MIRROR_FPS = 30
+WHITE_S = 8  # how long the keyboard stays white after a slider moved
 MARGIN = 0.018  # around the keys, as a part of the width
 
 
@@ -347,13 +348,35 @@ class KeyboardPage(Page):
         self._animations_group = group(self._animations, title="Animations", header_suffix=new)
         self._live = self._gallery()
 
+        self._match = Adw.ExpanderRow(title="Match Screen Colors", show_enable_switch=True, subtitle=(
+            "The keyboard’s blue light is weak, so white looks yellow without this"))
+        self._match.connect("notify::enable-expansion", self._balance_chosen)
+        self._balance, self._showing_white, self._loading = {}, 0, False
+        for name, title, low, high in (("warmth", "White Warmth", "Cooler", "Warmer"),
+                                       ("tint", "White Tint", "Greener", "Pinker")):
+            scale = self._balance[name] = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, -10, 10, 1)
+            scale.set_size_request(180, -1)
+            scale.set_margin_top(6)
+            scale.set_margin_bottom(6)
+            scale.set_round_digits(0)
+            for value, label in ((-10, low), (0, None), (10, high)):
+                scale.add_mark(value, Gtk.PositionType.BOTTOM, label)
+            scale.update_property([Gtk.AccessibleProperty.LABEL], [title])
+            scale.connect("value-changed", self._balance_chosen)
+            row = Adw.ActionRow(title=title)
+            row.add_suffix(scale)
+            self._match.add_row(row)
+        self._match.add_row(Adw.ActionRow(title="To Adjust", subtitle=(
+            "Move a slider, and the keyboard turns white for a few seconds. Compare it with something white on "
+            "your screen")))
+
         self._pause = Adw.SwitchRow(title="Pause Animations on Battery",
                                     subtitle="The colors hold still until you plug in")
         self._pause.connect("notify::active", lambda row, _: window.set_pause_on_battery(row.get_active()))
         self._controls = (
             top, group(self._on, self._one_color, self._brightness, self._speed_row),
             group(self._effects, title="Effects"), self._animations_group,
-            group(self._live, title="Follow Your Typing or the Laptop"), self._pair_group, group(self._pause))
+            group(self._live, title="Follow Your Typing or the Laptop"), self._pair_group, group(self._match, self._pause))
         self._missing = group(Adw.ActionRow(title="No keyboard lighting that this app can control was found", subtitle=(
             "It works with the four-zone keyboards of Legion, LOQ and IdeaPad Gaming laptops")))
         super().__init__(self._missing, *self._controls)
@@ -369,6 +392,10 @@ class KeyboardPage(Page):
         effect = lighting.get("effect")
         names = {a["id"]: a["name"] for a in state["animations"]}
         own = self._own = {a["id"]: a for a in state["own_animations"]}
+        if self._showing_white and state["lighting"] != self._white_over:
+            GLib.source_remove(self._showing_white)
+            self._showing_white = 0
+            self._window.show_game(None, lambda *_: None)
         self._last = state["last_lit"] or self._first
         if self._last["kind"] == "builtin":
             self._builtin = self._last
@@ -401,6 +428,11 @@ class KeyboardPage(Page):
         chosen = self._effect_tiles.get(effect) or self._animation_tiles.get(lighting.get("id"))
         (chosen or self._no_tile).set_active(True)
         self._pause.set_active(state["pause_on_battery"])
+        self._loading = True
+        self._match.set_enable_expansion(state["balance"]["on"])
+        for name, scale in self._balance.items():
+            scale.set_value(state["balance"][name])
+        self._loading = False
 
         if kind == "off":
             shown, name = DARK, "Backlight off" if state["lighting"] else "Choose an effect to light the keyboard"
@@ -525,6 +557,29 @@ class KeyboardPage(Page):
         colors = list(self._builtin["colors"])
         colors[zone] = color_of(button)
         self._change(colors=[colors[zone]] * 4 if self._one_color.get_active() else colors)
+
+    def _balance_chosen(self, control, *_):
+        if self._loading:
+            return
+        balance = {"on": self._match.get_enable_expansion(),
+                   **{name: round(scale.get_value()) for name, scale in self._balance.items()}}
+        self._window.set_balance(balance)
+        lighting = self._window.state["lighting"]
+        if control is not self._match and lighting:  # a keyboard that was never set stays alone
+            self._white_left, self._white_over = WHITE_S, lighting
+            if not self._showing_white:
+                self._show_white()
+                self._showing_white = GLib.timeout_add_seconds(1, self._show_white)
+
+    def _show_white(self):
+        """The service ends it by itself when this stops asking."""
+        self._white_left -= 1
+        # A dialog can be a game, which has the keyboard then.
+        if self._white_left < 0 or not self.get_mapped() or self._window.get_visible_dialog():
+            self._showing_white = 0
+            return GLib.SOURCE_REMOVE
+        self._window.show_game([[255, 255, 255]] * 4, lambda *_: None)
+        return GLib.SOURCE_CONTINUE
 
     def _pair_chosen(self, button, _, part):
         pair = list(self._pair)

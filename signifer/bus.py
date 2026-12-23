@@ -13,6 +13,7 @@ PATH = "/io/github/spicyneutrino/Signifer/Service"
 #   "animations": [{"id": str, "name": str}], "errors": {"keyboard"|"power"|"battery"|"config"|"rules"|"full_charge": str}}
 #   "profiles": [the modes the laptop offers], "keyboard": bool (there is a keyboard we can light)
 # "profile" is null with no "power" error when a TuneD profile outside our three is active.
+# "balance" makes the keyboard's colors look like the screen's: {"on": bool, "warmth": -10 to 10, "tint": -10 to 10}.
 # Automation and cooling:
 #   "refresh_hz": int|null, "refresh_rates": [int],
 #   "cooling": {"supported": bool (TuneD is running), "available": bool, "enabled": bool,
@@ -48,6 +49,7 @@ XML = f"""
   <method name="GetColors"><arg name="colors" type="s" direction="out"/></method>
   <method name="ShowGame"><arg name="colors" type="s" direction="in"/></method>
   <method name="SetPauseOnBattery"><arg name="enabled" type="b" direction="in"/></method>
+  <method name="SetBalance"><arg name="balance" type="s" direction="in"/></method>
   <method name="SetRefresh"><arg name="hz" type="i" direction="in"/></method>
   <method name="SetCooling"><arg name="enabled" type="b" direction="in"/></method>
   <method name="ApplyScene"><arg name="id" type="s" direction="in"/></method>
@@ -98,6 +100,9 @@ class Client:
 
     def set_pause_on_battery(self, enabled: bool, done: Done) -> None:
         self._call("SetPauseOnBattery", GLib.Variant("(b)", (enabled,)), done)
+
+    def set_balance(self, balance: dict, done: Done) -> None:
+        self._call("SetBalance", GLib.Variant("(s)", (json.dumps(balance),)), done)
 
     def set_refresh(self, hz: int, done: Done) -> None:
         self._call("SetRefresh", GLib.Variant("(i)", (hz,)), done)

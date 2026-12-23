@@ -53,6 +53,8 @@ class FakePlayer:
     @property
     def colors(self): return self._render(time.monotonic())
 
+    def set_balance(self, balance): self.balance = balance
+
     def show(self, lighting):
         self.shown.append(lighting)
         self._render = lambda _seconds: lighting.colors if lighting.effect == "static" else None

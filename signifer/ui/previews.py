@@ -79,4 +79,4 @@ def _example(id, colors) -> Animation | None:
     def render(seconds):
         example.go_to(seconds)
         return animation.render(seconds)
-    return Animation(id, animation.name, animation.fps, render)
+    return Animation(id, animation.name, animation.fps, render, mixed=animation.mixed)

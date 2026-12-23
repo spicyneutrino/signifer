@@ -5,14 +5,15 @@ import tempfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from ..model import (ALERTS, PROFILES, STARTING_SCENES, Lighting, OwnAnimation, Rule, Scene, lighting_from_dict,
-                     lighting_to_dict, own_animation_from_dict, rule_from_dict, scene_from_dict, scene_to_dict)
+from ..model import (ALERTS, PROFILES, STARTING_SCENES, Balance, Lighting, OwnAnimation, Rule, Scene, balance_from_dict,
+                     lighting_from_dict, lighting_to_dict, own_animation_from_dict, rule_from_dict, scene_from_dict, scene_to_dict)
 
 
 @dataclass
 class Settings:
     lighting: Lighting | None = None  # None: never set by us, so leave the keyboard alone
     last_lit: Lighting | None = None  # what turning the backlight back on restores
+    balance: Balance = Balance()
     pause_on_battery: bool = True
     cooling: bool = False
     cooling_base: str | None = None  # the user's mode while cooling is active, to undo it after a crash
@@ -98,6 +99,7 @@ def _scenes(scenes):
 _FIELDS = {  # name: (parse, write)
     "lighting": (_optional(lighting_from_dict), _optional(lighting_to_dict)),
     "last_lit": (_optional(lighting_from_dict), _optional(lighting_to_dict)),
+    "balance": (balance_from_dict, asdict),
     "pause_on_battery": (_bool, _bool),
     "cooling": (_bool, _bool),
     "cooling_base": (_optional(_profile), _optional(_profile)),
