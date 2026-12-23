@@ -11,6 +11,7 @@ from ..model import (PROFILES, Animated, Builtin, Off, Scene, lighting_from_dict
                      scene_to_dict)
 from . import animations as gallery
 from . import config
+from .advanced import MODES
 from .alerts import Alerts
 from .automation import Automation
 from .cooling import FIRMWARE, Cooling
@@ -25,9 +26,9 @@ DISPLAY_S = 60  # how long rules wait for the screen's refresh rate at startup
 
 class Controller:
     def __init__(self, sensors, power, player, display, games, gpu_users: Callable[[], list[str]],
-                 animations: dict, settings_path: Path, changed: Callable[[], None]):
+                 animations: dict, settings_path: Path, changed: Callable[[], None], advanced=None):
         self._sensors, self._power, self._display, self._games = sensors, power, display, games
-        self._find_gpu_users = gpu_users
+        self._find_gpu_users, self._advanced = gpu_users, advanced
         self._path, self._changed = settings_path, changed
         self.errors: dict[str, str] = {}
         try:
@@ -51,6 +52,7 @@ class Controller:
         self._on_battery: bool | None = None
         self._limit_due = self._restoring_limit = False  # the charge limit has to come back
         self._timer = 0
+        self._mode_due = False  # an advanced mode may have to end, because the charger is gone
         self._started_at: float | None = None
         self._ready = False
         self._gpu_users, self._gpu_looked = [], float("-inf")
@@ -195,6 +197,34 @@ class Controller:
             self._save()
         self._power.set_charge_limit(not enabled, finish)
 
+    # Settings that need a password
+
+    def advanced(self) -> dict:
+        return self._advanced.state()
+
+    def set_advanced(self, data: object, done: Done) -> None:
+        """Never part of a scene or a rule, because each change asks for a password."""
+        def finish(error):
+            self._cooling.held_off = False
+            if not error and data == {"reset": True} and self._cooling.base:
+                # The helper leaves Balanced behind. The user's own mode needs no password.
+                return self._change("profile", self._cooling.base, done)
+            self._changed()
+            done(error)
+
+        def change(error=None):
+            if error:
+                return finish(error)
+            try:
+                self._advanced.change(data, finish)
+            except ValueError as problem:
+                finish(str(problem))
+        if isinstance(data, dict) and "mode" in data:
+            self._cooling.held_off = True
+            self._cooling.release(change)  # it cannot watch over a mode that is not one of ours
+        else:
+            change()
+
     @property
     def sleeps(self) -> tuple[dict, ...]:
         return self._settings.sleeps
@@ -230,7 +260,7 @@ class Controller:
         scene = next((s for s in self._settings.scenes if s.id == id), None)
         if scene is None:
             raise ValueError("That scene no longer exists")
-        self._apply(scene, done, self._claiming)
+        self._apply(scene, done, by_user=True)
 
     def _apply_rule(self, scene: Scene, done: Done) -> None:
         self._keep_held()  # saved first, so that a restart can undo it
@@ -245,8 +275,10 @@ class Controller:
             self._changed()
         self._apply(scene, finish)
 
-    def _apply(self, scene: Scene, done: Done, wrap=lambda _name, _value, done: done) -> None:
+    def _apply(self, scene: Scene, done: Done, by_user=False) -> None:
         """Set every value the scene names. One failure does not stop the others."""
+        def wrap(name, value, done):
+            return self._claiming(name, value, done) if by_user else done
         now, problems, waiting = self._current(), [], 1
 
         def finish(error):
@@ -262,7 +294,7 @@ class Controller:
             if value is None:
                 continue
             waiting += 1
-            in_place = self._has_mode(value) if name == "profile" else value == getattr(now, name)
+            in_place = self._has_mode(value, by_user) if name == "profile" else value == getattr(now, name)
             if in_place:
                 wrap(name, value, finish)(None)
             else:
@@ -278,12 +310,15 @@ class Controller:
             self._save()
         finish(problem)
 
-    def _has_mode(self, profile: str) -> bool:
+    def _has_mode(self, profile: str, by_user: bool) -> bool:
         if "profile" in self._pending:
             return self._pending["profile"] == profile
         # A missed Fn+Q leaves the firmware in another mode. Cooling does so on purpose.
-        firmware = FIRMWARE.get(self._sensors.read().firmware_profile, profile)
-        return self._cooling.base == profile and (firmware == profile or bool(self._cooling.state()["level"]))
+        firmware = self._sensors.read().firmware_profile
+        if firmware in MODES and not by_user:
+            firmware = None  # a game that starts must not end the Max Power it was turned on for
+        return self._cooling.base == profile and (
+            firmware is None or FIRMWARE.get(firmware) == profile or bool(self._cooling.state()["level"]))
 
     def _claiming(self, name: str, value: object, done: Done) -> Done:
         """done, for a value the user chose: once in place, it stays when a rule ends."""
@@ -314,6 +349,7 @@ class Controller:
 
     def power_changed(self) -> None:
         self._cooling.power_changed()
+        self._end_unplugged_mode()
         self._changed()
 
     def games_changed(self) -> None:
@@ -327,7 +363,9 @@ class Controller:
                 self._cooling.power_source_changed()
             if active and not self._on_battery:
                 self._limit_due = self._settings.charge_full_once
+                self._mode_due = True
             self._on_battery = active
+            self._end_unplugged_mode()
             self._evaluate()
         self._changed()
 
@@ -370,6 +408,13 @@ class Controller:
             self._changed()
 
     # Helpers
+
+    def _end_unplugged_mode(self):
+        """Max Power and Custom are only for the charger. Waits until the user's own mode is known."""
+        if self._mode_due and self._on_battery and self._cooling.base:
+            self._mode_due = False
+            if self._sensors.read().firmware_profile in MODES:
+                self._change("profile", self._cooling.base, lambda _error: None)
 
     def _end_full_charge(self):
         """Put the limit back."""

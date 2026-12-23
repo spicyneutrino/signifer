@@ -78,3 +78,24 @@ class FakeGames:
         self.changed, self.running, self.enabled = changed, False, False
 
     def set_enabled(self, enabled): self.enabled = enabled
+
+
+class FakeAdvanced:
+    def __init__(self):
+        self.values = {"available": True, "mode": None, "fast_charging": False, "fn_lock": True, "usb_charging": True,
+                       "limits": {"ppt_pl1_spl": {"value": 70, "default": 70, "min": 50, "max": 115},
+                                  "ppt_pl2_sppt": {"value": 119, "default": 119, "min": 60, "max": 167},
+                                  "gpu_nv_ctgp": {"value": 60, "default": 60, "min": 55, "max": 115},
+                                  "cpu_temp": {"value": 97, "default": 97, "min": 85, "max": 97},
+                                  "gpu_temp": {"value": 87, "default": 87, "min": 75, "max": 87}}}
+
+    def state(self): return self.values
+
+    def change(self, data, done):
+        data = dict(data)
+        limits = data.pop("limits", {})
+        if data.pop("reset", False):
+            data, limits = {"mode": None}, {name: limit["default"] for name, limit in self.values["limits"].items()}
+        self.values = self.values | data | {"limits": {
+            name: limit | {"value": limits.get(name, limit["value"])} for name, limit in self.values["limits"].items()}}
+        done(None)

@@ -1,0 +1,178 @@
+#!/usr/bin/python3 -I
+"""Changes the few laptop settings that only root can change. Runs once per change, through pkexec.
+
+Usage: legion-controls-helper reset
+       legion-controls-helper mode=max-power
+       legion-controls-helper mode=custom [LIMIT=NUMBER ...]
+       legion-controls-helper fast_charging=0|1 | fn_lock=0|1 | usb_charging=0|1
+
+It takes names from the lists below, never paths, and checks every value before it writes any."""
+import json
+import os
+import sys
+from pathlib import Path
+
+LIMITS = ("ppt_pl1_spl", "ppt_pl2_sppt", "gpu_nv_ctgp", "cpu_temp", "gpu_temp")
+SWITCHES = ("fn_lock", "usb_charging")
+MODEL = "83DG"
+
+
+class Refused(Exception):
+    pass
+
+
+class Laptop:
+    def __init__(self, root: Path = Path("/")):
+        self._root, sys_ = root, root / "sys"
+        self._profile = sys_ / "firmware/acpi/platform_profile"
+        self._handlers = sys_ / "class/platform-profile"
+        self._limits = sys_ / "class/firmware-attributes/lenovo-wmi-other-0/attributes"
+        self._switches = sys_ / "bus/platform/drivers/ideapad_acpi"
+        self._supplies = sys_ / "class/power_supply"
+        self._found = root / "var/lib/legion-controls/original.json"  # the switches before our first change
+
+    def run(self, arguments: list[str]) -> None:
+        if (self._root / "sys/class/dmi/id/product_name").read_text().strip() != MODEL:
+            raise Refused(f"This only works on the Legion 5 16IRX9 ({MODEL})")
+        if arguments == ["reset"]:
+            return self._reset()
+        pairs = [argument.partition("=")[::2] for argument in arguments]
+        values = dict(pairs)
+        if len(values) != len(pairs):
+            raise Refused("A setting was given twice")
+        name = next(iter(values), None)
+        if name == "mode":
+            mode = values.pop("mode")
+            if mode == "custom":
+                self._custom(values)
+            elif mode == "max-power" and not values:
+                self._check_mode(mode)
+                self._profile.write_text(mode)
+            else:
+                raise Refused("Unknown power mode")
+        elif len(values) == 1 and name in (*SWITCHES, "fast_charging") and values[name] in ("0", "1"):
+            if name == "fast_charging":
+                self._charge("Fast" if values[name] == "1" else "Standard")
+            else:
+                self._remember(name)
+                self._switch(name).write_text(values[name])
+        else:
+            raise Refused("Unknown setting")
+
+    def _check_mode(self, mode):
+        if mode not in (self._profile.parent / "platform_profile_choices").read_text().split():
+            raise Refused("This laptop does not offer that power mode")
+        if not any((supply / "type").read_text().strip() == "Mains" and (supply / "online").read_text().strip() == "1"
+                   for supply in self._supplies.iterdir()):
+            raise Refused("Plug in the charger first")
+
+    def _custom(self, given):
+        if unknown := given.keys() - set(LIMITS):
+            raise Refused(f"Unknown limit {min(unknown)}")
+        chosen = {}
+        for name in LIMITS:
+            if not (self._limits / name).is_dir():
+                if name in given:
+                    raise Refused(f"This laptop has no limit {name}")
+                continue
+            low, high, default = (self._number(name, kind) for kind in ("min_value", "max_value", "default_value"))
+            text = given.get(name, str(default))
+            if not (text.isascii() and text.isdigit() and len(text) < 6 and low <= int(text) <= high):
+                raise Refused(f"{name} must be {low} to {high}")
+            chosen[name] = int(text)
+        if chosen.get("ppt_pl1_spl", 0) > chosen.get("ppt_pl2_sppt", 10 ** 6):
+            raise Refused("The short CPU limit cannot be lower than the lasting one")
+        self._check_mode("custom")
+        # The laptop refuses limits in any other mode, and the kernel takes "custom" only here.
+        handler = next((path / "profile" for path in self._handlers.iterdir()
+                        if (path / "name").read_text().strip() == "lenovo-wmi-gamezone"), None) or self._missing()
+        before = self._profile.read_text().strip()
+        old = {name: self._number(name, "current_value") for name in chosen}
+        handler.write_text("custom")
+        try:
+            self._write(chosen)
+        except OSError:
+            if before == "custom":
+                self._write(old)
+            else:
+                self._profile.write_text(before)
+            raise
+
+    def _reset(self):
+        """Try everything, then report the first problem."""
+        problems = []
+
+        def attempt(change, *args):
+            try:
+                change(*args)
+            except (OSError, Refused) as error:
+                problems.append(error)
+        mode = self._profile.read_text().strip()
+        if mode == "custom":
+            for name in LIMITS:
+                if (self._limits / name).is_dir():
+                    attempt(lambda name=name: self._write({name: self._number(name, "default_value")}))
+        if mode in ("custom", "max-power"):
+            attempt(self._profile.write_text, "balanced")
+        attempt(self._charge, "Standard")
+        for name, value in self._originals().items():
+            attempt(lambda name=name, value=value: self._switch(name).write_text(value))
+        if problems:
+            raise problems[0]
+        self._found.unlink(missing_ok=True)
+
+    def _charge(self, kind):
+        # Both use the same setting, so fast charging would silently end the user's charge limit.
+        if kind == "Fast" and "[Long_Life]" in self._battery().read_text():
+            raise Refused("Turn off the charge limit first")
+        if kind == "Fast" or "[Fast]" in self._battery().read_text():
+            self._battery().write_text(kind)
+
+    def _battery(self) -> Path:
+        return next((path for path in self._supplies.glob("BAT*/charge_types")), None) or self._missing()
+
+    def _switch(self, name) -> Path:
+        return next(self._switches.glob(f"VPC*/{name}"), None) or self._missing()
+
+    @staticmethod
+    def _missing():
+        raise Refused("This laptop does not have that setting")
+
+    def _number(self, name, kind) -> int:
+        return int((self._limits / name / kind).read_text())
+
+    def _write(self, limits):
+        for name, value in limits.items():
+            (self._limits / name / "current_value").write_text(str(value))
+
+    def _originals(self) -> dict:
+        try:
+            saved = json.loads(self._found.read_text())
+        except (FileNotFoundError, ValueError):
+            return {}
+        return {name: saved[name] for name in SWITCHES if saved.get(name) in ("0", "1")} \
+            if isinstance(saved, dict) else {}
+
+    def _remember(self, name):
+        saved = self._originals()
+        if name not in saved:
+            self._found.parent.mkdir(parents=True, exist_ok=True)
+            new = self._found.with_suffix(".new")
+            new.write_text(json.dumps(saved | {name: self._switch(name).read_text().strip()}))
+            os.replace(new, self._found)
+
+
+def main() -> int:
+    try:
+        Laptop().run(sys.argv[1:])
+    except Refused as error:
+        print(error, file=sys.stderr)
+    except OSError as error:
+        print(f"The laptop refused the change: {error.strerror}", file=sys.stderr)
+    else:
+        return 0
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

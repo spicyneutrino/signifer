@@ -13,14 +13,14 @@ from .history import History
 
 class Server:
     def __init__(self, connection: Gio.DBusConnection, sensors, make_power, make_player, make_session,
-                 make_display, make_games, gpu_users, animations: dict, settings: Path):
+                 make_display, make_games, gpu_users, animations: dict, settings: Path, advanced):
         self._bus = connection
         self._power = make_power(lambda: self._controller.power_changed())
         self._display = make_display(self._changed)
         player = make_player(lambda message: self._controller.keyboard_failed(message))
         games = make_games(lambda: self._controller.games_changed())
         self._controller = Controller(sensors, self._power, player, self._display, games, gpu_users,
-                                      animations, settings, self._changed)
+                                      animations, settings, self._changed, advanced)
         self._history = History(sensors, self._power, self._controller.sleeps, self._controller.remember_sleeps)
         self._session = make_session(self._controller.set_condition, self._resumed, self._history.sample)
         interface = Gio.DBusNodeInfo.new_for_xml(bus.XML).interfaces[0]
@@ -67,6 +67,9 @@ class Server:
                 case "GetHistory":
                     self._history.report(lambda history: invocation.return_value(
                         GLib.Variant("(s)", (json.dumps(history),))))
+                case "GetAdvanced":
+                    invocation.return_value(GLib.Variant("(s)", (json.dumps(self._controller.advanced()),)))
+                case "SetAdvanced": self._controller.set_advanced(json.loads(args[0]), done)
                 case "SetProfile": self._controller.set_profile(*args, done)
                 case "SetChargeLimit": self._controller.set_charge_limit(*args, done)
                 case "SetLighting":

@@ -198,7 +198,8 @@ class AnimationDialog(EditDialog):
         # choice, even when a rule is playing it.
         if not error and (self._window.state["lighting"] or {}).get("id") != self._id:
             lit = self._window.state["last_lit"]
-            self._window.set_lighting({"kind": "animated", "id": self._id, "brightness": lit["brightness"] if lit else 2})
+            self._window.set_lighting({"kind": "animated", "id": self._id,
+                                       "brightness": lit["brightness"] if lit else 2})
         self._finished(error)
 
     def _confirm_delete(self):

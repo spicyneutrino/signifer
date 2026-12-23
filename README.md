@@ -60,6 +60,21 @@ them again before you run it later: `git status packaging` lists changes.
 Then turn it on in the Performance page. It pauses for 10 minutes when you change the mode yourself.
 The laptop's own temperature protection always stays in charge.
 
+### Advanced settings
+
+Optional: Max Power, your own CPU and GPU limits, fast charging, Fn lock and USB charging. Only root can
+change these, so a small [helper](packaging/legion-controls-helper) does it. Read it, then install it once:
+
+```sh
+sudo packaging/setup-advanced.sh
+```
+
+Each change asks for your password. The helper accepts only these settings, and only values the laptop
+allows. Max Power and your own limits need the charger, and end when you unplug or choose a normal power
+mode. **Reset Everything Here** in the window puts all of them back.
+
+There are no fan curves: the standard kernel does not support them on this laptop.
+
 ### If the keyboard is not writable
 
 The installer tells you when your user cannot write to the keyboard (USB `048d:c994`).
@@ -81,6 +96,7 @@ packaging/uninstall.sh
 This keeps your settings in `~/.config/legion-controls`. Add `--purge` to delete them too.
 Anything a rule, a full charge or Smart Cooling changed goes back first. The power mode, charge limit
 and keyboard colors then stay as you last set them.
+To reset and remove the advanced settings, run `sudo packaging/setup-advanced.sh --remove`.
 To remove the cooling profiles, run `sudo packaging/setup-cooling.sh --remove`.
 If you added the udev rule, remove it with `sudo rm /etc/udev/rules.d/70-legion-controls.rules`.
 

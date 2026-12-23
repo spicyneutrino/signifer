@@ -4,7 +4,7 @@ import time
 from gi.repository import Adw, Gtk, Pango
 
 from .automation import WHEN, active_scene, animation_names, matches, summary
-from .pages import Page, ValueRow, battery_status, firmware_mode, group, match_rows, mode_name, show
+from .pages import ADVANCED, Page, ValueRow, battery_status, firmware_mode, group, match_rows, mode_name, show
 
 MOST_INSIGHTS = 2
 SMOOTH_HZ = 60  # lower rates save little and look rough
@@ -39,7 +39,7 @@ def insights(state: dict, hot: bool) -> dict[str, tuple]:
     selected, actual, on_battery = state["profile"], firmware_mode(state), reading["on_ac"] is False
     found = {}
     # Smart Cooling runs the laptop in another mode on purpose.
-    if selected and actual and selected != actual and not cooling["level"]:
+    if selected and actual and selected != actual and not cooling["level"] and actual not in ADVANCED:
         found["mismatch"] = ("The selected mode is not active",
                              f"{mode_name(selected)} is selected, but the laptop is using {mode_name(actual)}.",
                              "Apply Again", selected)
