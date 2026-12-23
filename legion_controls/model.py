@@ -25,7 +25,7 @@ class Reading:
     charging: bool | None = None
     on_ac: bool | None = None
     gpu_awake: bool | None = None
-    firmware_profile: str | None = None
+    firmware_profile: str | None = None  # the kernel's word, such as "low-power"
 
 
 @dataclass(frozen=True)
