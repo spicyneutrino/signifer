@@ -1,12 +1,15 @@
 import json
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
+
+from gi.repository import GLib
 
 from legion_controls.model import Animated, Builtin, HardwareError, lighting_from_dict, lighting_to_dict
 from legion_controls.service.controller import Controller
 from legion_controls.service.animations import ANIMATIONS
-from legion_controls.service.fake import FakePlayer, FakePower, FakeSensors
+from legion_controls.service.fake import FakeDisplay, FakeGames, FakePlayer, FakePower, FakeSensors
 
 RED = {"kind": "builtin", "effect": "static", "colors": [[255, 0, 0]] * 4, "speed": 1, "brightness": 2}
 AURORA = {"kind": "animated", "id": "aurora", "brightness": 2}
@@ -17,10 +20,26 @@ class ControllerTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.path = Path(folder.name) / "sub" / "config.json"
-        self.player, self.power = FakePlayer(), FakePower()
+        self.player, self.power, self.display, self.games = FakePlayer(), FakePower(), FakeDisplay(), FakeGames()
+        self.sensors = FakeSensors()
 
     def make(self):
-        return Controller(FakeSensors(), self.power, self.player, ANIMATIONS, self.path, lambda: None)
+        controller = Controller(self.sensors, self.power, self.player, self.display, self.games, lambda: [],
+                                ANIMATIONS, self.path, lambda: None)
+        self.power._changed, self.games.changed = controller.power_changed, controller.games_changed
+        return controller
+
+    def started(self):
+        controller = self.make()
+        controller.start()
+        controller.set_condition("battery", False)
+        controller.tick()
+        self.addCleanup(lambda: controller._timer and GLib.source_remove(controller._timer))
+        return controller
+
+    def read(self, **values):
+        reading = replace(FakeSensors().read(), on_ac=True, **values)
+        self.sensors.read = lambda: reading
 
     def test_first_start_leaves_keyboard_alone(self):
         self.make().reapply()
@@ -70,10 +89,10 @@ class ControllerTest(unittest.TestCase):
 
     def test_settings_from_a_newer_version_survive(self):
         self.path.parent.mkdir()
-        self.path.write_text('{"scenes": [1], "pause_on_battery": false}')
+        self.path.write_text('{"future": [1], "pause_on_battery": false}')
         self.make().set_lighting(RED)
         saved = json.loads(self.path.read_text())
-        self.assertEqual((saved["scenes"], saved["pause_on_battery"]), ([1], False))
+        self.assertEqual((saved["future"], saved["pause_on_battery"]), ([1], False))
 
     def test_off_is_dark_and_remembers_what_was_on(self):
         self.make().set_lighting(AURORA)
@@ -111,6 +130,145 @@ class ControllerTest(unittest.TestCase):
     def test_lighting_round_trip(self):
         for value in (Animated("aurora", 1), Builtin("breath", ((1, 2, 3),) * 4, 3, 1)):
             self.assertEqual(lighting_from_dict(json.loads(json.dumps(lighting_to_dict(value)))), value)
+
+    def test_scene_applies_everything_it_names(self):
+        c = self.started()
+        c.apply_scene("travel", self.assertIsNone)
+        self.assertEqual((self.power.profile, self.display.refresh_hz), ("power-saver", 60))
+        self.assertEqual(c.state()["lighting"], {"kind": "off"})
+        self.assertTrue(self.power.charge_limit)  # Travel does not name it
+
+    def test_scene_that_partly_fails_applies_the_rest(self):
+        c = self.started()
+        self.display.set_refresh = lambda _hz, done: done("The screen is off")
+        problems = []
+        c.apply_scene("travel", problems.append)
+        self.assertEqual(problems, ["The screen is off"])
+        self.assertEqual((self.power.profile, c.state()["lighting"]), ("power-saver", {"kind": "off"}))
+
+    def test_game_scene_starts_and_ends_with_the_game(self):
+        c = self.started()
+        c.set_rules([{"trigger": "game", "scene": "gaming"}])
+        self.assertTrue(self.games.enabled)
+        self.games.running = True
+        self.games.changed()
+        self.assertEqual((self.power.profile, c.state()["active_rule"]), ("performance", "game"))
+        self.games.running = False
+        self.games.changed()
+        self.assertEqual((self.power.profile, c.state()["active_rule"]), ("balanced", None))
+
+    def test_unplugging_and_plugging_in_follow_the_rules(self):
+        c = self.started()
+        c.set_rules([{"trigger": "battery", "scene": "travel"}])
+        c.set_condition("battery", True)
+        self.assertEqual((self.power.profile, self.display.refresh_hz), ("power-saver", 60))
+        c.set_condition("battery", False)
+        self.assertEqual((self.power.profile, self.display.refresh_hz), ("balanced", 165))
+
+    def test_rule_is_undone_after_a_restart(self):
+        c = self.started()
+        c.set_rules([{"trigger": "game", "scene": "gaming"}])
+        self.games.running = True
+        self.games.changed()
+        self.games.running = False
+        self.started()  # the service restarted, and the game ended meanwhile
+        self.assertEqual(self.power.profile, "balanced")
+
+    def test_rule_for_a_deleted_scene_does_nothing(self):
+        c = self.started()
+        c.set_rules([{"trigger": "ac", "scene": "gaming"}])
+        self.assertEqual(self.power.profile, "performance")
+        c.set_scenes([])
+        self.assertEqual((self.power.profile, c.state()["active_rule"]), ("balanced", None))
+
+    def test_bad_scenes_and_rules_are_rejected(self):
+        c = self.started()
+        scene = {"id": "a", "name": "A"}
+        for bad in (None, {}, [1], [{}], [scene, scene], [{**scene, "profile": "turbo"}], [{**scene, "id": "A b"}],
+                    [{**scene, "lighting": {"kind": "animated", "id": "nope"}}], [{**scene, "extra": 1}]):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                c.set_scenes(bad)
+        for bad in (None, [{"trigger": "moon", "scene": "a"}], [{"trigger": "battery_below", "scene": "a"}],
+                    [{"trigger": "time", "scene": "a", "start": "25:00", "end": "07:00"}],
+                    [{"trigger": "ac", "scene": "a"}] * 2):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                c.set_rules(bad)
+        with self.assertRaises(ValueError):
+            c.set_alerts(["boredom"])
+
+    def test_full_charge_ends_when_full(self):
+        c = self.started()
+        c.set_charge_full_once(True, self.assertIsNone)
+        self.assertFalse(self.power.charge_limit)
+        self.assertTrue(c.state()["charge_limit"])  # the user's setting has not changed
+        self.read(battery_pct=90, charging=True)
+        c.tick()
+        self.assertFalse(self.power.charge_limit)
+        self.read(battery_pct=100, charging=False)
+        c.tick()
+        self.assertTrue(self.power.charge_limit)
+        self.assertFalse(c.state()["charge_full_once"])
+
+    def test_full_charge_ends_when_unplugged_even_if_the_first_try_fails(self):
+        c = self.started()
+        c.set_charge_full_once(True, self.assertIsNone)
+        working, self.power.set_charge_limit = self.power.set_charge_limit, lambda _, done: done("busy")
+        c.set_condition("battery", True)
+        self.assertFalse(self.power.charge_limit)
+        self.power.set_charge_limit = working
+        c.tick()
+        self.assertTrue(self.power.charge_limit)
+
+    def test_full_charge_survives_a_restart(self):
+        self.started().set_charge_full_once(True, self.assertIsNone)
+        c = self.started()
+        self.assertTrue(c.state()["charge_full_once"])
+        c.set_condition("battery", True)
+        self.assertTrue(self.power.charge_limit)
+
+    def test_full_charge_ends_if_unplugged_while_the_service_was_off(self):
+        self.started().set_charge_full_once(True, self.assertIsNone)
+        c = self.make()
+        c.start()
+        c.set_condition("battery", True)
+        c.tick()
+        self.assertTrue(self.power.charge_limit)
+
+    def test_cooling_reports_the_users_mode_and_is_undone_on_exit(self):
+        self.power.profile = self.power.tuned = "performance"
+        c = self.started()
+        c.set_cooling(True)
+        self.read(cpu_c=90, firmware_profile="performance")
+        now = [0.0]
+        c._cooling._clock = lambda: now[0]
+        for now[0] in range(0, 40, 5):
+            c._cooling.tick()
+        self.assertEqual((self.power.tuned, c.state()["profile"], c.state()["cooling"]["level"]),
+                         ("legion-warm", "performance", "warm"))
+        self.assertEqual(json.loads(self.path.read_text())["cooling_base"], "performance")
+        c.stop(self.assertIsNone)
+        self.assertEqual(self.power.tuned, "performance")
+        c.set_cooling(False)
+
+    def test_low_battery_alert_returns_to_the_users_lighting(self):
+        c = self.started()
+        c.set_lighting(RED)
+        c.set_alerts(["low_battery"])
+        self.sensors.read = lambda: replace(FakeSensors().read(), on_ac=False, battery_pct=10)
+        c.tick()
+        self.assertEqual(self.player.shown[-1].effect, "breath")
+        self.assertEqual(c.state()["lighting"]["effect"], "static")
+        self.read(battery_pct=10)
+        c.tick()
+        self.assertEqual(self.player.shown[-1].effect, "static")
+
+    def test_nothing_runs_in_the_background_unless_needed(self):
+        c = self.started()
+        self.assertFalse(c._timer or c._cooling._timer or self.games.enabled)
+        c.set_rules([{"trigger": "game", "scene": "gaming"}])
+        self.assertTrue(c._timer)
+        c.set_rules([])
+        self.assertFalse(c._timer or self.games.enabled)
 
 
 if __name__ == "__main__":

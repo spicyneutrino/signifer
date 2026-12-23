@@ -17,7 +17,7 @@ class FakePower:
     def __init__(self, changed=lambda: None):
         self._changed = changed
         self.profile, self.charge_limit, self.errors = "balanced", True, {}
-        self.tuned = "balanced"  # the TuneD profile actually running
+        self.tuned, self.cooling_available = "balanced", True
 
     def start(self): pass
 

@@ -55,7 +55,7 @@ if os.environ.get(INSIDE):
     from legion_controls.model import HardwareError, Reading
     from legion_controls.service.controller import Controller
     from legion_controls.service.animations import ANIMATIONS
-    from legion_controls.service.fake import FakePlayer, FakePower, FakeSensors
+    from legion_controls.service.fake import FakeDisplay, FakeGames, FakePlayer, FakePower, FakeSensors
     from legion_controls.ui.window import Window
 
     RED = {"kind": "builtin", "effect": "breath", "colors": [[255, 0, 0]] * 4, "speed": 1, "brightness": 2}
@@ -74,10 +74,13 @@ if os.environ.get(INSIDE):
     class Service:
         """The real controller on D-Bus, with answers the test can hold back."""
         def __init__(self, settings: Path):
-            self.power, self.sensors = FakePower(self.changed), FakeSensors()
             self.connection = Gio.bus_get_sync(Gio.BusType.SESSION)
-            self.controller = Controller(self.sensors, self.power, FakePlayer(), ANIMATIONS,
-                                         settings, self.changed)
+            self.power, self.sensors = FakePower(lambda: self.controller.power_changed()), FakeSensors()
+            self.display, self.games = FakeDisplay(self.changed), FakeGames(lambda: self.controller.games_changed())
+            self.gpu_users = []
+            self.controller = Controller(self.sensors, self.power, FakePlayer(), self.display, self.games,
+                                         lambda: self.gpu_users, ANIMATIONS, settings, self.changed)
+            self.controller.start()
             self.commands, self.reads = [], 0
             self.hold, self.held = False, []
             interface = Gio.DBusNodeInfo.new_for_xml(bus.XML).interfaces[0]
@@ -202,7 +205,7 @@ if os.environ.get(INSIDE):
             self.wait_for(lambda: self.button("Breathing", Gtk.ToggleButton).get_active())
             def refuse(*_):
                 raise HardwareError("The keyboard refused")
-            self.service.controller._player.play = refuse
+            self.service.controller._lights._player.play = refuse
             self.button("Aurora", Gtk.ToggleButton).set_active(True)
             self.wait_for(lambda: self.sees("The keyboard refused"))
             self.wait_for(lambda: self.button("Breathing", Gtk.ToggleButton).get_active())

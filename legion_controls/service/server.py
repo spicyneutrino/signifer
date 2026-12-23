@@ -12,11 +12,14 @@ from .controller import Controller
 
 class Server:
     def __init__(self, connection: Gio.DBusConnection, sensors, make_power, make_player, make_session,
-                 animations: dict, settings: Path):
+                 make_display, make_games, gpu_users, animations: dict, settings: Path):
         self._bus = connection
-        self._power = make_power(self._changed)
+        self._power = make_power(lambda: self._controller.power_changed())
+        self._display = make_display(self._changed)
         player = make_player(lambda message: self._controller.keyboard_failed(message))
-        self._controller = Controller(sensors, self._power, player, animations, settings, self._changed)
+        games = make_games(lambda: self._controller.games_changed())
+        self._controller = Controller(sensors, self._power, player, self._display, games, gpu_users,
+                                      animations, settings, self._changed)
         self._session = make_session(self._controller.set_condition, self._resumed)
         interface = Gio.DBusNodeInfo.new_for_xml(bus.XML).interfaces[0]
         connection.register_object(bus.PATH, interface, self._handle, None, None)
@@ -25,15 +28,20 @@ class Server:
         """Take the service's name, then the hardware. Calls lost() if another copy has the name."""
         def ready(*_):
             self._power.start()
+            self._display.start()
+            self._controller.start()
             self._session.start()
-            self._controller.reapply()
         Gio.bus_own_name_on_connection(self._bus, bus.NAME, Gio.BusNameOwnerFlags.DO_NOT_QUEUE,
                                        ready, lambda *_: lost())
+
+    def stop(self, done) -> None:
+        """Give the user's power mode back. done(error) follows."""
+        self._controller.stop(done)
 
     def _resumed(self):
         self._controller.reapply()
         # The keyboard can take a moment to reconnect after sleep.
-        GLib.timeout_add_seconds(3, self._controller.reapply)
+        GLib.timeout_add_seconds(3, self._controller.reapply)  # returns None, so it runs once
 
     def _changed(self):
         self._bus.emit_signal(None, bus.PATH, bus.NAME, "Changed", None)
@@ -57,6 +65,21 @@ class Server:
                     done()
                 case "SetPauseOnBattery":
                     self._controller.set_pause_on_battery(*args)
+                    done()
+                case "SetRefresh": self._controller.set_refresh(*args, done)
+                case "SetCooling":
+                    self._controller.set_cooling(*args)
+                    done()
+                case "SetChargeFullOnce": self._controller.set_charge_full_once(*args, done)
+                case "ApplyScene": self._controller.apply_scene(*args, done)
+                case "SetScenes":
+                    self._controller.set_scenes(json.loads(args[0]))
+                    done()
+                case "SetRules":
+                    self._controller.set_rules(json.loads(args[0]))
+                    done()
+                case "SetAlerts":
+                    self._controller.set_alerts(json.loads(args[0]))
                     done()
         except (HardwareError, ValueError) as error:
             done(str(error))

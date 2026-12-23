@@ -8,7 +8,7 @@ from gi.repository import GLib
 
 from legion_controls import bus
 from legion_controls.service.animations import ANIMATIONS
-from legion_controls.service.fake import FakePlayer, FakePower, FakeSensors, FakeSession
+from legion_controls.service.fake import FakeDisplay, FakeGames, FakePlayer, FakePower, FakeSensors, FakeSession
 from legion_controls.service.server import Server
 
 from .test_power import connect, private_bus, wait_for
@@ -34,9 +34,11 @@ class ServerTest(unittest.TestCase):
                 return made[name]
             return make
         self.server = Server(connect(self.address), FakeSensors(), keep("power", FakePower), keep("player", FakePlayer),
-                             keep("session", FakeSession), ANIMATIONS, self.settings)
+                             keep("session", FakeSession), keep("display", FakeDisplay),
+                             keep("games", FakeGames), lambda: ["Firefox"], ANIMATIONS, self.settings)
         self.server.start(lambda: self.lost.append(True))
         self.power, self.player, self.session = made["power"], made["player"], made["session"]
+        self.display, self.games = made["display"], made["games"]
         wait_for(self, lambda: self.session.started or self.lost)
 
     def call(self, method, signature=None, *args):
@@ -67,6 +69,24 @@ class ServerTest(unittest.TestCase):
         state = self.state()
         self.assertEqual((state["profile"], state["charge_limit"], state["lighting"], state["pause_on_battery"]),
                          ("performance", False, AURORA, False))
+
+    def test_automation_commands_reach_the_service(self):
+        self.start()
+        scenes = [{"id": "quiet", "name": "Quiet", "profile": "power-saver", "refresh_hz": 60, "lighting": None,
+                   "charge_limit": None}]
+        rules = [{"trigger": "time", "scene": "quiet", "percent": None, "start": "22:00", "end": "07:00"}]
+        for call in (("SetScenes", "(s)", json.dumps(scenes)), ("SetRules", "(s)", json.dumps(rules)),
+                     ("SetAlerts", "(s)", '["hot"]'), ("SetCooling", "(b)", True), ("SetChargeFullOnce", "(b)", True),
+                     ("SetRefresh", "(i)", 60)):
+            self.assertIsNone(self.call(*call)[1], call)
+        state = self.state()
+        self.assertEqual((state["scenes"], state["rules"], state["alerts"], state["cooling"]["enabled"],
+                          state["charge_full_once"], state["refresh_hz"]), (scenes, rules, ["hot"], True, True, 60))
+        self.assertIsNone(self.call("ApplyScene", "(s)", "quiet")[1])
+        self.assertEqual(self.power.profile, "power-saver")
+        for call in (("SetCooling", "(b)", False), ("SetRules", "(s)", "[]"), ("SetAlerts", "(s)", "[]"),
+                     ("SetChargeFullOnce", "(b)", False)):
+            self.call(*call)
 
     def test_refusals_reach_the_window(self):
         self.start()
