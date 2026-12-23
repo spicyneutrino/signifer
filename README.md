@@ -204,7 +204,8 @@ a minute. Restart the laptop, or run `sudo systemctl restart tuned`.
 
 The installer tells you when your user cannot write to the keyboard.
 These commands add a [udev rule](packaging/70-signifer.rules) that lets programs, also those of other accounts on
-the laptop, set the lighting. It does not let them read key presses:
+the laptop, set the lighting. They cannot read key presses. Linux still lets them ask the keyboard for its last
+report, which the Legion 5 16IRX9 (`c994`) refuses. Other models have not been checked:
 
 ```sh
 sudo install -m 644 packaging/70-signifer.rules /etc/udev/rules.d/
@@ -243,6 +244,26 @@ systemctl --user stop signifer
 
 `packaging/install.sh --no-start` copies the files without starting the service.
 If something goes wrong, read the log with `journalctl --user -u signifer`.
+
+### Building an RPM
+
+No package is published. [signifer.spec](packaging/signifer.spec) builds one for Fedora 45, as a normal user:
+
+```sh
+sudo dnf install rpm-build rpmdevtools
+sudo dnf builddep packaging/signifer.spec
+rpmdev-setuptree
+git archive --prefix=signifer-0.1.0/ -o ~/rpmbuild/SOURCES/signifer-0.1.0.tar.gz HEAD
+rpmbuild -ba packaging/signifer.spec
+```
+
+- It includes the keyboard's udev rule, the Smart Cooling profiles and the Quick Settings extension, which each user
+  still turns on. Advanced settings and the typing reader still need their setup scripts, which are in
+  `/usr/share/signifer`. Run those with `--remove` before you remove the package.
+- A copy from `packaging/install.sh` wins over the package. Remove it first with `packaging/uninstall.sh`, which keeps
+  your settings.
+- Opening the window starts the service. To start it at each login, run `systemctl --user enable --now signifer`.
+  Undo that with `disable` before you remove the package, because `rpm-ostree` does not.
 
 ## Privacy and access
 

@@ -240,7 +240,9 @@ class MusicTest(unittest.TestCase):
         animation.start()
         self.wait_for(lambda: animation.render(0) != DARK)
         self.wait_for(lambda: animation.render(0) == DARK)
-        self.assertFalse(GLib.MainContext.default().iteration(False))
+        # Another test's timer may go off once, but a recorder that keeps the loop busy shows up every time.
+        busy = sum(GLib.MainContext.default().iteration(False) for _ in range(100))
+        self.assertLess(busy, 10)
         os.kill(self.pids()[0], 0)
 
     def test_recorder_that_dies_is_reported_once_and_not_restarted(self):

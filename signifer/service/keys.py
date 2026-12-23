@@ -11,7 +11,7 @@ from functools import partial
 
 from gi.repository import GLib, GLibUnix
 
-from ..model import AUTO, MY_COLORS, Colors, HardwareError
+from ..model import AUTO, MY_COLORS, SCRIPTS, Colors, HardwareError
 from .animations import Animation, colors, mix, ripple
 
 DARK = ((0, 0, 0),) * 4
@@ -46,7 +46,7 @@ class Keys:
         except OSError as error:
             logging.warning("cannot follow typing: %s", error.strerror)
             self._end()
-            self.failure = "This lighting needs one more step. Run setup-typing.sh, as the README explains"
+            self.failure = f"This needs one more step. Read the README, then run: sudo {SCRIPTS}/setup-typing.sh"
             return
         self._watch = GLibUnix.fd_add_full(GLib.PRIORITY_DEFAULT, self._socket.fileno(),
                                            GLib.IOCondition.IN | GLib.IOCondition.HUP, self._read)

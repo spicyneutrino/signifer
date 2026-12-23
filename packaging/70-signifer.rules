@@ -1,3 +1,4 @@
-# Lets programs set the Legion keyboard lighting, but not read from the device, which can carry key presses.
+# Lets every program of every account set the Legion keyboard lighting, but not read from the device, which can carry
+# key presses. Linux still lets them ask it for its last report (HIDIOCGINPUT), which c994 refuses. Others are unchecked.
 # Another rule that opens every raw device, such as Bluefin's 92-viia.rules, still wins over this one.
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="048d", ATTRS{idProduct}=="c955|c963|c965|c973|c975|c983|c984|c985|c993|c994|c995", MODE="0622"
