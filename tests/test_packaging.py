@@ -1,0 +1,111 @@
+import os
+import shlex
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from gi.repository import GLib
+
+REPO = Path(__file__).resolve().parent.parent
+SETTINGS = ".config/legion-controls/config.json"
+
+
+class PackagingTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        self.home = root / 'home with space, 100% "$HOME" `id` \\ & more'
+        self.app = self.home / ".local/share/legion-controls"
+        self.home.mkdir()
+
+        self.source = root / "source"
+        ignore = shutil.ignore_patterns("__pycache__")
+        for folder in ("packaging", "legion_controls"):
+            shutil.copytree(REPO / folder, self.source / folder, ignore=ignore)
+
+        # Stands in for the real systemctl, which these tests must never reach.
+        self.systemctl_log = root / "systemctl.log"
+        fake = root / "bin/systemctl"
+        fake.parent.mkdir()
+        fake.write_text(f'#!/bin/sh\necho "$@" >> {shlex.quote(str(self.systemctl_log))}\n')
+        fake.chmod(0o755)
+        self.env = {"HOME": str(self.home), "PATH": f"{fake.parent}:/usr/bin"}
+
+    def run_script(self, name, *options, check=True):
+        return subprocess.run([self.source / "packaging" / name, *options], env=self.env,
+                              check=check, capture_output=True, text=True)
+
+    def files(self):
+        return {str(p.relative_to(self.home)) for p in self.home.rglob("*") if not p.is_dir()}
+
+    def write(self, relative):
+        path = self.home / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("mine")
+
+    def test_installed_launcher_finds_the_installed_package(self):
+        self.run_script("install.sh", "--no-start")
+        entry = GLib.KeyFile()
+        entry.load_from_file(
+            str(self.home / ".local/share/applications/org.legioncontrols.App.desktop"), 0)
+        command = entry.get_string("Desktop Entry", "Exec").replace("%%", "%")
+        _, arguments = GLib.shell_parse_argv(command)
+        self.assertEqual(arguments[-2:], ["-m", "legion_controls.ui"])
+        found = subprocess.run(
+            [*arguments[:-2], "-c", "import legion_controls; print(legion_controls.__file__)"],
+            env=self.env, cwd=self.home, check=True, capture_output=True, text=True).stdout
+        self.assertEqual(found.strip(), str(self.app / "legion_controls/__init__.py"))
+
+    def test_unit_is_valid(self):
+        self.run_script("install.sh", "--no-start")
+        unit = self.home / ".local/share/systemd/user/legion-controls.service"
+        result = subprocess.run(["systemd-analyze", "--user", "verify", unit],
+                                capture_output=True, text=True)
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+
+    def test_upgrade_removes_deleted_modules(self):
+        extra = self.source / "legion_controls/old_module.py"
+        extra.write_text("")
+        self.run_script("install.sh", "--no-start")
+        self.assertTrue((self.app / "legion_controls/old_module.py").exists())
+        extra.unlink()
+        self.run_script("install.sh", "--no-start")
+        self.assertFalse([name for name in self.files() if "old_module" in name])
+
+    def test_failed_upgrade_keeps_the_installed_version(self):
+        self.run_script("install.sh", "--no-start")
+        before = self.files()
+        (self.source / "legion_controls/model.py").write_text("def broken(")
+        (self.source / "legion_controls/new_module.py").write_text("")
+        self.assertNotEqual(self.run_script("install.sh", check=False).returncode, 0)
+        self.assertEqual(self.files(), before)
+        self.assertNotIn("def broken(", (self.app / "legion_controls/model.py").read_text())
+        self.assertFalse(self.systemctl_log.exists())
+
+    def test_uninstall_keeps_settings_and_unrelated_files(self):
+        self.write(SETTINGS)
+        self.write(".config/other/config.json")
+        self.write(".local/share/applications/other.desktop")
+        self.write(".local/share/legion-controls/notes.txt")
+        before = self.files()
+        self.run_script("install.sh", "--no-start")
+        self.run_script("uninstall.sh", "--no-start")
+        self.assertEqual(self.files(), before)
+        self.run_script("uninstall.sh", "--no-start", "--purge")
+        self.assertEqual(self.files(), before - {SETTINGS})
+        self.assertFalse(self.systemctl_log.exists())
+
+    def test_service_is_restarted_on_install_and_stopped_on_uninstall(self):
+        self.run_script("install.sh")
+        self.assertIn("--user restart legion-controls.service", self.systemctl_log.read_text())
+        self.run_script("uninstall.sh")
+        self.assertIn("--user disable --now legion-controls.service",
+                      self.systemctl_log.read_text())
+        self.assertFalse(self.app.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
