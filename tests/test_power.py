@@ -61,6 +61,8 @@ UPOWER_XML = """<interface name="org.freedesktop.UPower">
 <method name="EnumerateDevices"><arg type="ao" direction="out"/></method></interface>"""
 DEVICE_XML = """<interface name="org.freedesktop.UPower.Device">
 <method name="EnableChargeThreshold"><arg type="b" direction="in"/></method>
+<method name="GetHistory"><arg type="s" direction="in"/><arg type="u" direction="in"/><arg type="u" direction="in"/>
+<arg type="a(udu)" direction="out"/></method>
 <property name="Type" type="u" access="read"/><property name="PowerSupply" type="b" access="read"/>
 <property name="ChargeThresholdSupported" type="b" access="read"/>
 <property name="ChargeThresholdEnabled" type="b" access="read"/></interface>"""
@@ -82,7 +84,7 @@ class PowerTest(unittest.TestCase):
         self.power = Power(connect(address), lambda: None)
 
     def do(self, action, *args):
-        """Run a command and return its error."""
+        """Run a command and return its answer: an error, or a history."""
         result = []
         action(*args, result.append)
         wait_for(self, lambda: result)
@@ -92,8 +94,9 @@ class PowerTest(unittest.TestCase):
         serve(self.services, "/net/hadess/PowerProfiles", PPD_XML, {"ActiveProfile": GLib.Variant("s", profile)})
         own(self.services, "net.hadess.PowerProfiles")
 
-    def add_upower(self, *devices, refuse=False):
+    def add_upower(self, *devices, refuse=False, history=()):
         """devices are (type, power_supply, supported, enabled)."""
+        self.asked = []
         paths = [f"/device{n}" for n in range(len(devices))]
         serve(self.services, "/org/freedesktop/UPower", UPOWER_XML, {},
               lambda _name, _args, call: call.return_value(GLib.Variant("(ao)", (paths,))))
@@ -102,12 +105,15 @@ class PowerTest(unittest.TestCase):
                           "ChargeThresholdSupported": GLib.Variant("b", supported),
                           "ChargeThresholdEnabled": GLib.Variant("b", enabled)}
 
-            def enable(_name, args, call, properties=properties):
+            def handle(name, args, call, path=path, properties=properties):
                 if refuse:
                     return call.return_dbus_error("org.freedesktop.UPower.GeneralError", "no")
+                if name == "GetHistory":
+                    self.asked.append((path, *args))
+                    return call.return_value(GLib.Variant("(a(udu))", (history,)))
                 properties["ChargeThresholdEnabled"] = GLib.Variant("b", args[0])
                 call.return_value(None)
-            serve(self.services, path, DEVICE_XML, properties, enable)
+            serve(self.services, path, DEVICE_XML, properties, handle)
         own(self.services, "org.freedesktop.UPower")
 
     def add_tuned(self, active, profiles=("balanced", WARM, HOT), works=True):
@@ -308,6 +314,23 @@ class PowerTest(unittest.TestCase):
         wait_for(self, lambda: self.power.charge_limit is False)
         self.assertTrue(self.do(self.power.set_charge_limit, True))
         self.assertIs(self.power.charge_limit, False)
+
+    def test_history_is_oldest_first_without_unknown_points(self):
+        self.add_upower((2, False, False, False), (2, True, True, True),
+                        history=[(1798006931, 51.0, 1), (1798006800, 0.0, 0), (1798006700, 0.0, 2),
+                                 (1798006600, 49.5, 2)])
+        self.power.start()
+        wait_for(self, lambda: self.power.charge_limit)
+        self.assertEqual(self.do(self.power.get_history, "rate"),
+                         [[1798006600, 49.5], [1798006700, 0.0], [1798006931, 51.0]])
+        self.assertEqual(self.asked, [("/device1", "rate", 86400, 300)])
+
+    def test_history_is_empty_when_not_available(self):
+        self.assertEqual(self.do(self.power.get_history, "charge"), [])
+        self.add_upower((2, True, True, True), refuse=True)
+        self.power.start()
+        wait_for(self, lambda: self.power.charge_limit)
+        self.assertEqual(self.do(self.power.get_history, "charge"), [])
 
     def test_missing_services_are_reported(self):
         self.power.start()

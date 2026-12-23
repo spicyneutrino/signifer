@@ -1,0 +1,246 @@
+import math
+import os
+import random
+import sys
+import tempfile
+import time
+import unittest
+from array import array
+from pathlib import Path
+
+from gi.repository import GLib
+
+from legion_controls.model import Builtin, Reading
+from legion_controls.service.live import RATE, Levels, Recorder, music, temperature
+from tests.test_animations import most_flashes_in_a_second
+
+DARK = ((0, 0, 0),) * 4
+FPS = 30
+
+
+def tone(hz, volume=10000):
+    return lambda t: volume * math.sin(2 * math.pi * hz * t)
+
+
+def beat(sound, per_second, share=.5):
+    return lambda t: sound(t) if t * per_second % 1 < share else 0
+
+
+class TemperatureTest(unittest.TestCase):
+    def setUp(self):
+        self.now, self.cpu_c, self.reads = 1000.0, 45, 0
+        self.animation = temperature(self, lambda: self.now)
+
+    def read(self):
+        self.reads += 1
+        return Reading(cpu_c=self.cpu_c)
+
+    def after(self, seconds):
+        colors = []
+        for _ in range(seconds * 10):
+            self.now += .1
+            colors.append(self.animation.render(0))
+        for frame in colors:
+            Builtin("static", frame)
+            self.assertEqual(len(set(frame)), 1)
+        return colors
+
+    def test_blue_when_cool_through_green_and_yellow_to_red_when_hot(self):
+        self.assertEqual((self.animation.id, self.animation.name), ("temperature", "Temperature"))
+        for cpu_c, expected in ((20, (0, 0, 255)), (45, (0, 0, 255)), (67.5, (0, 255, 0)),
+                                (78.75, (255, 255, 0)), (90, (255, 0, 0)), (105, (255, 0, 0))):
+            with self.subTest(cpu_c):
+                self.cpu_c = cpu_c
+                self.assertEqual(temperature(self, lambda: self.now).render(0), (expected,) * 4)
+
+    def test_changes_gradually(self):
+        self.after(3)
+        self.cpu_c = 90
+        colors = self.after(20)
+        self.assertEqual((colors[0][0], colors[-1][0]), ((0, 0, 255), (255, 0, 0)))
+        self.assertLess(max(abs(a - b) for one, two in zip(colors, colors[1:]) for a, b in zip(one[0], two[0])), 80)
+
+    def test_holds_its_color_when_the_reading_is_missing(self):
+        self.cpu_c = 90
+        self.after(1)
+        self.cpu_c = None
+        self.assertEqual(set(self.after(10)), {((255, 0, 0),) * 4})
+
+    def test_works_when_there_never_was_a_reading(self):
+        self.cpu_c = None
+        self.assertEqual(set(self.after(3)), {((0, 0, 255),) * 4})
+
+    def test_reads_at_most_every_two_seconds(self):
+        self.after(20)
+        self.assertIn(self.reads, (10, 11))
+
+
+class LevelsTest(unittest.TestCase):
+    def setUp(self):
+        self.now = 1000.0
+        self.levels = Levels(lambda: self.now)
+
+    def play(self, sound, seconds):
+        """The colors while a sound plays. sound gives the sample at a time, or is None for silence."""
+        colors, piece = [], RATE // FPS
+        for frame in range(round(seconds * FPS)):
+            self.now += 1 / FPS
+            if sound:
+                self.levels.hear(array("h", [round(sound((frame * piece + n) / RATE)) for n in range(piece)]))
+            colors.append(self.levels.render(0))
+            Builtin("static", colors[-1])
+        return colors
+
+    def brightness(self, colors):
+        return [max(zone) for zone in colors]
+
+    def test_bass_to_treble_goes_left_to_right(self):
+        for zone, hz in enumerate((70, 300, 900, 2800)):
+            with self.subTest(hz):
+                self.setUp()
+                shown = self.brightness(self.play(tone(hz), 2)[-1])
+                self.assertEqual(shown.index(max(shown)), zone)
+                self.assertGreater(shown[zone], 200)
+                self.assertLess(sorted(shown)[-2], .6 * shown[zone])
+
+    def test_adapts_to_the_volume(self):
+        for volume in (300, 30000):
+            with self.subTest(volume):
+                self.setUp()
+                self.assertGreater(max(self.brightness(self.play(tone(70, volume), 2)[-1])), 200)
+
+    def test_quiet_music_after_loud_music_becomes_bright_again(self):
+        self.play(tone(70, 30000), 2)
+        self.assertLess(max(self.brightness(self.play(tone(70, 1000), 2)[-1])), 60)
+        self.assertGreater(max(self.brightness(self.play(tone(70, 1000), 40)[-1])), 200)
+
+    def test_noise_near_silence_stays_dark(self):
+        noise = random.Random(1)
+        self.assertEqual(set(self.play(lambda _t: noise.randint(-6, 6), 5)), {DARK})
+
+    def test_silence_fades_to_dark(self):
+        self.assertNotEqual(self.play(tone(70), 1)[-1], DARK)
+        colors = self.play(None, 1.5)
+        self.assertNotEqual(colors[2], DARK)
+        self.assertEqual(colors[-1], DARK)
+
+    def test_beats_are_visible(self):
+        shown = [max(self.brightness(colors)) for colors in self.play(beat(tone(70), 1.5, .2), 6)[60:]]
+        self.assertGreater(max(shown) - min(shown), 100)
+
+    def test_no_sound_flashes_three_times_a_second(self):
+        chance = random.Random(2)
+        bursts = [chance.random() < .5 for _ in range(400)]
+        pitches = [chance.choice((70, 300, 900, 2800)) for _ in range(400)]
+        sounds = {f"{hz} Hz tone, {rate} beats": beat(tone(hz, 30000), rate)
+                  for hz in (70, 2800) for rate in (2, 2.5, 3, 4, 5, 8, 13)}
+        sounds |= {
+            "bass and treble take turns": lambda t: tone(70 if t * 5 % 1 < .5 else 2800, 30000)(t),
+            "random bursts": lambda t: tone(200, 30000)(t) if bursts[int(t * 15)] else 0,
+            "random pitches": lambda t: tone(pitches[int(t * 12)], 30000)(t),
+            "random volume": lambda t: 30000 * chance.uniform(-1, 1) * bursts[int(t * 10)],
+        }
+        for name, sound in sounds.items():
+            with self.subTest(name):
+                self.setUp()
+                colors = self.play(sound, 15)
+                self.assertGreater(len(set(colors)), 10)
+                self.assertLess(most_flashes_in_a_second(colors, FPS), 3)
+
+
+# Writes a loud 100 Hz square wave in odd pieces, then does what the test asks.
+PLAY = """import os, sys, time
+open(sys.argv[1], "a").write(f"{os.getpid()}\\n")
+sound = (b"\\x10\\x27" * 40 + b"\\xf0\\xd8" * 40) * 5
+def play(times):
+    for _ in range(times):
+        os.write(1, sound[:333]); time.sleep(.02); os.write(1, sound[333:]); time.sleep(.02)
+"""
+
+
+class MusicTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.log = Path(folder.name) / "started"
+
+    def music(self, then):
+        animation = music(command=(sys.executable, "-c", PLAY + then, str(self.log)))
+        self.addCleanup(animation.stop)
+        return animation
+
+    def pids(self):
+        return [int(line) for line in self.log.read_text().split()] if self.log.exists() else []
+
+    def wait_for(self, ready):
+        """Run the main loop as the player does, until ready."""
+        late = time.monotonic() + 10
+        timer = GLib.timeout_add(20, lambda: True)
+        while not ready():
+            self.assertLess(time.monotonic(), late)
+            GLib.MainContext.default().iteration(True)
+        GLib.source_remove(timer)
+
+    def assert_gone(self, pid):
+        """Not running, and no zombie either."""
+        with self.assertRaises(ProcessLookupError):
+            os.kill(pid, 0)
+
+    def test_nothing_runs_until_it_starts(self):
+        animation = self.music("play(999)")
+        self.assertEqual((animation.id, animation.name, animation.render(0)), ("music", "Music", DARK))
+        animation.stop()
+        self.assertEqual(self.pids(), [])
+
+    def test_follows_the_sound_and_ends_at_once(self):
+        animation = self.music("play(999)")
+        for run in (1, 2):
+            animation.start()
+            self.wait_for(lambda: max(animation.render(0)[0]) > 150)
+            started = time.monotonic()
+            animation.stop()
+            self.assertLess(time.monotonic() - started, .1)
+            self.assertEqual(len(self.pids()), run)
+            self.assert_gone(self.pids()[-1])
+            self.wait_for(lambda: animation.render(0) == DARK)
+
+    def test_silence_goes_dark_and_costs_no_work(self):
+        animation = self.music("play(10); time.sleep(99)")
+        animation.start()
+        self.wait_for(lambda: animation.render(0) != DARK)
+        self.wait_for(lambda: animation.render(0) == DARK)
+        self.assertFalse(GLib.MainContext.default().iteration(False))
+        os.kill(self.pids()[0], 0)
+
+    def test_recorder_that_dies_is_reported_once_and_not_restarted(self):
+        animation = self.music("play(10)")
+        with self.assertLogs(level="WARNING") as logs:
+            animation.start()
+            self.wait_for(lambda: animation.render(0) != DARK)
+            self.wait_for(lambda: logs.records and animation.render(0) == DARK)
+            later = time.monotonic() + .3
+            self.wait_for(lambda: time.monotonic() > later)
+        self.assertEqual((len(logs.records), len(self.pids())), (1, 1))
+        self.assert_gone(self.pids()[0])
+        animation.stop()
+        animation.start()
+        self.wait_for(lambda: len(self.pids()) == 2)
+
+    def test_samples_cut_in_half_are_joined(self):
+        heard = array("h")
+        recorder = Recorder((sys.executable, "-c", PLAY + "play(1); time.sleep(99)", str(self.log)), heard.extend)
+        self.addCleanup(recorder.stop)
+        recorder.start()
+        self.wait_for(lambda: len(heard) >= 400)
+        self.assertEqual(heard, array("h", ([10000] * 40 + [-10000] * 40) * 5))
+
+    def test_missing_recorder_is_reported_and_stays_dark(self):
+        animation = music(command=("/nonexistent/pw-record",))
+        with self.assertLogs(level="WARNING") as logs:
+            animation.start()
+        self.assertEqual((len(logs.records), animation.render(0)), (1, DARK))
+        animation.stop()
+
+
+if __name__ == "__main__":
+    unittest.main()

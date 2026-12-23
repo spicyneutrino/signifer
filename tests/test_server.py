@@ -88,6 +88,19 @@ class ServerTest(unittest.TestCase):
                      ("SetChargeFullOnce", "(b)", False)):
             self.call(*call)
 
+    def test_history_and_own_animations_reach_the_window(self):
+        sleep = {"start": 1, "end": 2, "asleep_s": 3, "lost_pct": 0.5, "watts": 0.4}
+        self.settings.write_text(json.dumps({"sleeps": [sleep]}))
+        self.start()
+        history = json.loads(self.call("GetHistory")[0][0])
+        self.assertEqual((history["sleeps"], history["battery"][-1][1]), ([sleep], 64))
+        self.assertEqual(len(history["temperature"]), 1)
+        self.server._controller.remember_sleeps((sleep, sleep))
+        self.assertEqual(len(json.loads(self.settings.read_text())["sleeps"]), 2)
+        mine = [{"id": "my-a", "name": "A", "frames": [{"colors": [[1, 2, 3]] * 4, "hold_ms": 200, "fade_ms": 0}]}]
+        self.assertIsNone(self.call("SetAnimations", "(s)", json.dumps(mine))[1])
+        self.assertEqual(self.state()["own_animations"], mine)
+
     def test_restore_reaches_the_service(self):
         self.start()
         self.call("SetChargeFullOnce", "(b)", True)

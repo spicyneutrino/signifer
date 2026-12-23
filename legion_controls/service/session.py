@@ -1,4 +1,4 @@
-"""Watches for battery power, screen lock, inactivity and waking from sleep."""
+"""Watches for battery power, screen lock, inactivity, sleep and waking."""
 import logging
 from collections.abc import Callable
 
@@ -14,15 +14,16 @@ IDLE_MS = 120_000
 
 class Session:
     def __init__(self, session_bus: Gio.DBusConnection, system_bus: Gio.DBusConnection,
-                 on_condition: Callable[[str, bool], None], on_resume: Callable[[], None]):
+                 on_condition: Callable[[str, bool], None], on_resume: Callable[[], None],
+                 on_suspend: Callable[[], None] = lambda: None):
         self._session, self._system = session_bus, system_bus
-        self._on_condition, self._on_resume = on_condition, on_resume
+        self._on_condition, self._on_resume, self._on_suspend = on_condition, on_resume, on_suspend
         self._idle_watch = self._active_watch = None
 
     def start(self) -> None:
         self._subscribe(self._system, UPOWER, "PropertiesChanged", self._battery_changed, PROPERTIES)
         self._subscribe(self._system, LOGIND, "PrepareForSleep",
-                        lambda sleeping: None if sleeping else self._on_resume())
+                        lambda sleeping: self._on_suspend() if sleeping else self._on_resume())
         self._subscribe(self._session, LOCK, "ActiveChanged", self._locked)
         self._subscribe(self._session, IDLE, "WatchFired", self._watch_fired)
         # These run now and again whenever the service restarts.

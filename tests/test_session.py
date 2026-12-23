@@ -18,12 +18,13 @@ IDLE_XML = f"""<interface name="{IDLE}">
 class SessionTest(unittest.TestCase):
     def setUp(self):
         self.address = private_bus(self)
-        self.conditions, self.resumes = {}, 0
+        self.conditions, self.resumes, self.suspends = {}, 0, 0
 
     def start(self):
         def resumed(): self.resumes += 1
+        def suspended(): self.suspends += 1
         bus = connect(self.address)
-        self.session = Session(bus, bus, self.conditions.__setitem__, resumed)
+        self.session = Session(bus, bus, self.conditions.__setitem__, resumed, suspended)
         self.session.start()
 
     def wait(self, ready):
@@ -106,7 +107,7 @@ class SessionTest(unittest.TestCase):
         self.fire(bus, 50)
         self.wait_for(idle=True)
 
-    def test_resume_only_after_waking(self):
+    def test_suspend_before_sleep_and_resume_after_waking(self):
         self.start()
         self.wait_for(locked=False)
         bus = self.add_lock(False)
@@ -119,9 +120,10 @@ class SessionTest(unittest.TestCase):
         # The lock signal follows on the same connection, so the sleep signal has arrived by then.
         bus.emit_signal(None, "/org/gnome/ScreenSaver", LOCK, "ActiveChanged", GLib.Variant("(b)", (True,)))
         self.wait_for(locked=True)
-        self.assertEqual(self.resumes, 0)
+        self.assertEqual((self.suspends, self.resumes), (1, 0))
         sleeping(False)
         self.wait(lambda: self.resumes == 1)
+        self.assertEqual(self.suspends, 1)
 
 
 if __name__ == "__main__":

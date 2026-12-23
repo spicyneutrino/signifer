@@ -64,9 +64,13 @@ def active_scene(state: dict) -> tuple[dict | None, dict | None]:
 
 def new_id(name: str, state: dict) -> str:
     # A rule may still name a deleted scene. A new scene must not bring that rule back to life.
-    taken = {scene["id"] for scene in state["scenes"]} | {rule["scene"] for rule in state["rules"]}
+    return unique_id(name, {scene["id"] for scene in state["scenes"]} | {rule["scene"] for rule in state["rules"]},
+                     unnamed="scene")
+
+
+def unique_id(name: str, taken: set[str], unnamed: str, prefix="") -> str:
     plain = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
-    base = id = re.sub(r"[^a-z0-9]+", "-", plain)[:30].strip("-") or "scene"
+    base = id = prefix + (re.sub(r"[^a-z0-9]+", "-", plain)[:30].strip("-") or unnamed)
     number = 1
     while id in taken:
         number += 1
@@ -100,7 +104,16 @@ class EditDialog(Adw.Dialog):
             self._error.set_revealed(True)
             self._save_button.set_sensitive(True)
         else:
-            self.close()
+            self.force_close()
+
+    def _ask(self, heading, body, action, act):
+        """Ask before something that can't be undone."""
+        confirm = Adw.AlertDialog(heading=heading, body=body)
+        confirm.add_response("cancel", "Cancel")
+        confirm.add_response(action.lower(), action)
+        confirm.set_response_appearance(action.lower(), Adw.ResponseAppearance.DESTRUCTIVE)
+        confirm.connect(f"response::{action.lower()}", lambda *_: act())
+        confirm.present(self)
 
 
 class SceneDialog(EditDialog):
@@ -167,15 +180,9 @@ class SceneDialog(EditDialog):
 
     def _confirm_delete(self):
         used = [RULES[rule["trigger"]][0] for rule in self._window.state["rules"] if rule["scene"] == self._id]
-        confirm = Adw.AlertDialog(
-            heading="Delete This Scene?", body="This can't be undone." if not used else
-            f"These rules use it and will be turned off: {', '.join(used)}." if len(used) > 1 else
-            f"The rule “{used[0]}” uses it and will be turned off.")
-        confirm.add_response("cancel", "Cancel")
-        confirm.add_response("delete", "Delete")
-        confirm.set_response_appearance("delete", Adw.ResponseAppearance.DESTRUCTIVE)
-        confirm.connect("response::delete", lambda *_: self._delete())
-        confirm.present(self)
+        self._ask("Delete This Scene?", "This can't be undone." if not used else
+                  f"These rules use it and will be turned off: {', '.join(used)}." if len(used) > 1 else
+                  f"The rule “{used[0]}” uses it and will be turned off.", "Delete", self._delete)
 
     def _delete(self):
         state = self._window.state

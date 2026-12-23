@@ -8,6 +8,7 @@ from gi.repository import Gio, GLib
 from .. import bus
 from ..model import HardwareError
 from .controller import Controller
+from .history import History
 
 
 class Server:
@@ -20,7 +21,8 @@ class Server:
         games = make_games(lambda: self._controller.games_changed())
         self._controller = Controller(sensors, self._power, player, self._display, games, gpu_users,
                                       animations, settings, self._changed)
-        self._session = make_session(self._controller.set_condition, self._resumed)
+        self._history = History(sensors, self._power, self._controller.sleeps, self._controller.remember_sleeps)
+        self._session = make_session(self._controller.set_condition, self._resumed, self._history.sample)
         interface = Gio.DBusNodeInfo.new_for_xml(bus.XML).interfaces[0]
         connection.register_object(bus.PATH, interface, self._handle, None, None)
 
@@ -30,6 +32,7 @@ class Server:
             self._power.start()
             self._display.start()
             self._controller.start()
+            self._history.start()
             self._session.start()
         Gio.bus_own_name_on_connection(self._bus, bus.NAME, Gio.BusNameOwnerFlags.DO_NOT_QUEUE,
                                        ready, lambda *_: lost())
@@ -39,9 +42,12 @@ class Server:
         self._controller.stop(done)
 
     def _resumed(self):
+        def again():  # returns None, so it runs once
+            self._controller.reapply()
+            self._history.sample()
         self._controller.reapply()
         # The keyboard can take a moment to reconnect after sleep.
-        GLib.timeout_add_seconds(3, self._controller.reapply)  # returns None, so it runs once
+        GLib.timeout_add_seconds(3, again)
 
     def _changed(self):
         self._bus.emit_signal(None, bus.PATH, bus.NAME, "Changed", None)
@@ -58,6 +64,9 @@ class Server:
             match method:
                 case "GetState":
                     invocation.return_value(GLib.Variant("(s)", (json.dumps(self._controller.state()),)))
+                case "GetHistory":
+                    self._history.report(lambda history: invocation.return_value(
+                        GLib.Variant("(s)", (json.dumps(history),))))
                 case "SetProfile": self._controller.set_profile(*args, done)
                 case "SetChargeLimit": self._controller.set_charge_limit(*args, done)
                 case "SetLighting":

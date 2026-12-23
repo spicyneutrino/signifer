@@ -1,4 +1,4 @@
-"""Keyboard animations. Each is a pure function from seconds to four zone colors, left to right."""
+"""Keyboard animations. Except in live.py, each is a pure function from seconds to four zone colors, left to right."""
 import colorsys
 import math
 import random
@@ -16,6 +16,8 @@ class Animation:
     name: str
     fps: int
     render: Callable[[float], Colors]
+    start: Callable[[], None] = lambda: None  # called when it begins to run
+    stop: Callable[[], None] = lambda: None  # called when it no longer runs
 
 
 def own(animation: OwnAnimation) -> Animation:

@@ -139,6 +139,55 @@ class PlayerTest(unittest.TestCase):
         self.run_loop()
         self.assertEqual(self.reds(), [0, 10])
 
+    def live(self, name):
+        """An animation that writes down when it starts and stops."""
+        return Animation(name, name, 200, lambda t: color(round(t * 10)),
+                         lambda: self.calls.append(f"start {name}"), lambda: self.calls.append(f"stop {name}"))
+
+    def test_source_runs_only_while_its_animation_does(self):
+        self.calls = []
+        self.player.play(self.live("a"), 2)
+        self.player.play(self.live("b"), 2)
+        self.player.set_paused(True)
+        self.player.set_paused(True)
+        self.player.set_paused(False)
+        self.player.show(RED)
+        self.player.show(RED)
+        self.player.set_paused(True)
+        self.player.set_paused(False)
+        self.assertEqual(self.calls, ["start a", "stop a", "start b", "stop b", "start b", "stop b"])
+
+    def test_source_does_not_start_while_paused(self):
+        self.calls = []
+        self.player.set_paused(True)
+        self.player.play(self.live("a"), 2)
+        self.player.show(RED)
+        self.assertEqual(self.calls, [])
+        self.player.play(self.live("b"), 2)
+        self.player.set_paused(False)
+        self.assertEqual(self.calls, ["start b"])
+
+    def test_source_stops_once_when_the_keyboard_is_lost(self):
+        self.calls = []
+        self.player.play(self.live("a"), 2)
+        self.broken = True
+        self.now += 1
+        self.run_loop()
+        self.broken = False
+        self.player.set_paused(True)
+        self.player.set_paused(False)
+        self.player.show(RED)
+        self.assertEqual(self.calls, ["start a", "stop a"])
+
+    def test_source_keeps_running_when_a_new_lighting_is_refused(self):
+        self.calls = []
+        self.player.play(self.live("a"), 2)
+        self.broken = True
+        for request in (lambda: self.player.show(RED), lambda: self.player.play(self.live("b"), 2)):
+            with self.assertRaises(HardwareError):
+                request()
+        self.assertEqual(self.calls, ["start a"])
+
 
 if __name__ == "__main__":
     unittest.main()

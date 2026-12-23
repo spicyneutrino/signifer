@@ -194,6 +194,14 @@ class Controller:
             self._save()
         self._power.set_charge_limit(not enabled, finish)
 
+    @property
+    def sleeps(self) -> tuple[dict, ...]:
+        return self._settings.sleeps
+
+    def remember_sleeps(self, sleeps: tuple[dict, ...]) -> None:
+        self._settings.sleeps = sleeps
+        self._save()
+
     # Scenes and rules
 
     def set_scenes(self, data: object) -> None:
