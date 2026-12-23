@@ -10,8 +10,11 @@ from pathlib import Path
 
 from gi.repository import GLib
 
-from legion_controls.model import Builtin, Reading
-from legion_controls.service.live import RATE, Levels, Recorder, music, temperature
+from legion_controls.model import Animated, Builtin, HardwareError, Reading
+from legion_controls.service.keyboard import encode
+from legion_controls.service.lights import Lights
+from legion_controls.service.live import RATE, ZONES, Levels, Recorder, music, temperature
+from legion_controls.service.player import Player
 from tests.test_animations import most_flashes_in_a_second
 
 DARK = ((0, 0, 0),) * 4
@@ -217,10 +220,12 @@ class MusicTest(unittest.TestCase):
         with self.assertLogs(level="WARNING") as logs:
             animation.start()
             self.wait_for(lambda: animation.render(0) != DARK)
-            self.wait_for(lambda: logs.records and animation.render(0) == DARK)
+            self.wait_for(lambda: logs.records)
             later = time.monotonic() + .3
             self.wait_for(lambda: time.monotonic() > later)
         self.assertEqual((len(logs.records), len(self.pids())), (1, 1))
+        with self.assertRaisesRegex(HardwareError, "sound system"):
+            animation.render(0)
         self.assert_gone(self.pids()[0])
         animation.stop()
         animation.start()
@@ -234,12 +239,52 @@ class MusicTest(unittest.TestCase):
         self.wait_for(lambda: len(heard) >= 400)
         self.assertEqual(heard, array("h", ([10000] * 40 + [-10000] * 40) * 5))
 
-    def test_missing_recorder_is_reported_and_stays_dark(self):
+    def test_missing_recorder_is_reported(self):
         animation = music(command=("/nonexistent/pw-record",))
         with self.assertLogs(level="WARNING") as logs:
             animation.start()
-        self.assertEqual((len(logs.records), animation.render(0)), (1, DARK))
+        self.assertEqual(len(logs.records), 1)
+        with self.assertRaises(HardwareError):
+            animation.render(0)
         animation.stop()
+        self.assertEqual(animation.render(0), DARK)
+
+    def lights(self, animation):
+        """The real player and lights, with a keyboard that keeps what it was sent."""
+        self.sent = []
+        lights = Lights(Player(self.sent.append, lambda message: lights.failed(message)), {"music": animation})
+        return lights
+
+    def test_shows_its_colors_while_paused_on_battery(self):
+        still = encode(Builtin("static", tuple(color for _, _, color in ZONES)))
+        for before in (True, False):
+            with self.subTest(on_battery_before=before):
+                animation = self.music("play(999)")
+                lights = self.lights(animation)
+                if before:
+                    lights.set_condition("battery", True)
+                lights.set(Animated("music"))
+                lights.set_condition("battery", True)
+                self.assertEqual(self.sent[-1], still)
+                lights.resend()  # after sleep
+                self.assertEqual((self.sent[-1], animation.stop()), (still, None))
+
+    def test_keeps_going_while_nobody_types_but_not_when_locked(self):
+        lights = self.lights(self.music("play(999)"))
+        lights.set(Animated("music"))
+        lights.set_condition("idle", True)
+        self.assertEqual(lights.paused, [])
+        lights.set_condition("locked", True)
+        self.assertEqual(lights.paused, ["locked"])
+
+    def test_dead_recorder_shows_an_error_until_chosen_again(self):
+        lights = self.lights(self.music("play(5)"))
+        with self.assertLogs(level="WARNING"):
+            lights.set(Animated("music"))
+            self.wait_for(lambda: lights.error)
+        lights.set(Animated("music"))
+        self.assertIsNone(lights.error)
+        self.wait_for(lambda: len(self.pids()) == 2)
 
 
 if __name__ == "__main__":

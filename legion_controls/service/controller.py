@@ -139,7 +139,8 @@ class Controller:
     def set_animations(self, data: object) -> None:
         """Replace the user's own animations. Whatever used a deleted one keeps its first colors."""
         old, new = ({a.id: a for a in found} for found in (self._settings.animations, config.animations_from(data)))
-        deleted = {id: a.frames[0].colors for id, a in old.items() if id not in new}
+        deleted = {id: next((f.colors for f in a.frames if any(map(any, f.colors))), a.frames[0].colors)
+                   for id, a in old.items() if id not in new}  # not black, if it can be helped
 
         def kept(lighting):
             if isinstance(lighting, Animated) and lighting.id in deleted:

@@ -642,6 +642,16 @@ if os.environ.get(INSIDE):
             self.assertEqual(len(self.own()["my-lagoon"]["frames"]), 2)
             self.wait_for(lambda: not self.dialog() and self.button("Lagoon", Gtk.ToggleButton).get_active())
 
+        def test_editing_the_animation_that_is_playing_is_not_a_new_choice(self):
+            self.edit_sparks()
+            self.service.controller.set_lighting({"kind": "animated", "id": "my-sparks", "brightness": 2})
+            self.wait_for(lambda: (self.window.state["lighting"] or {}).get("id") == "my-sparks")
+            self.in_dialog("Name").set_text("Embers")
+            self.press("Save")
+            self.wait_for(lambda: not self.dialog())
+            spin(500)
+            self.assertEqual([method for method, _ in self.service.commands], ["SetAnimations"])
+
         def test_failed_animation_save_keeps_the_editor_and_plays_nothing(self):
             def refuse(_):
                 raise ValueError("The service refused")

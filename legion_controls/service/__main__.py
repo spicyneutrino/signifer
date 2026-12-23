@@ -34,10 +34,13 @@ def real(session_bus) -> Server:
 
 
 def fake(session_bus, folder: str) -> Server:
+    from . import live
     from .animations import ANIMATIONS
     from .fake import FakeDisplay, FakeGames, FakePlayer, FakePower, FakeSensors, FakeSession
-    return Server(session_bus, FakeSensors(), FakePower, FakePlayer, FakeSession,
-                  FakeDisplay, FakeGames, lambda: [], ANIMATIONS, Path(folder) / "config.json")
+    sensors = FakeSensors()
+    animations = ANIMATIONS | {a.id: a for a in (live.temperature(sensors), live.music())}
+    return Server(session_bus, sensors, FakePower, FakePlayer, FakeSession,
+                  FakeDisplay, FakeGames, lambda: [], animations, Path(folder) / "config.json")
 
 
 def main() -> int:

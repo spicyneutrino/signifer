@@ -10,12 +10,14 @@ Animations, cooling and rules keep working after you close the window.
 | Page | What it does |
 |---|---|
 | Home | Applies scenes, suggests fixes, and shows battery, power draw, temperature, fan and NVIDIA GPU |
-| Keyboard | Sets the four lighting zones, built-in effects and animations |
-| Battery | Turns the charge limit on or off, or charges to full once; shows level, health and cycles |
-| Performance | Switches power mode and refresh rate; Smart Cooling |
+| Keyboard | Sets the four lighting zones, built-in effects and animations. You can make your own |
+| Battery | Turns the charge limit on or off, or charges to full once; shows the last day, health, cycles and what each sleep used |
+| Performance | Switches power mode and refresh rate; Smart Cooling; shows the CPU temperature since you logged in |
 | Automation | Edits scenes, the rules that apply them, and keyboard alerts |
 
 Animations pause while the laptop is on battery, idle or locked. You can turn off the battery pause.
+Temperature follows the CPU. Music follows the sound the laptop plays, not the microphone, and needs
+`pw-record` from PipeWire.
 
 ## Supported laptop
 

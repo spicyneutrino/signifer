@@ -9,7 +9,7 @@ from array import array
 
 from gi.repository import GLib, GLibUnix
 
-from ..model import Colors
+from ..model import Colors, HardwareError
 from .animations import Animation
 
 READ_S = 2  # between temperature readings
@@ -49,12 +49,19 @@ def temperature(sensors, clock=time.monotonic) -> Animation:
         heat = 0 if shown is None else (shown - COLD_C) / (HOT_C - COLD_C)
         return (tuple(round(255 * c) for c in colorsys.hsv_to_rgb((1 - heat) * 2 / 3, 1, 1)),) * 4
 
-    return Animation("temperature", "Temperature", 10, render)
+    return Animation("temperature", "Temperature", 10, render, live=True)
 
 
 def music(clock=time.monotonic, command=RECORD) -> Animation:
-    recorder = Recorder(command, (levels := Levels(clock)).hear)
-    return Animation("music", "Music", 30, levels.render, recorder.start, recorder.stop)
+    levels = Levels(clock)
+    recorder = Recorder(command, levels.hear)
+
+    def render(seconds: float) -> Colors:
+        if recorder.failure:
+            raise HardwareError(recorder.failure)
+        return levels.render(seconds)
+    return Animation("music", "Music", 30, render, recorder.start, recorder.stop, live=True,
+                     still=tuple(color for _, _, color in ZONES))
 
 
 class Levels:
@@ -118,6 +125,7 @@ class Recorder:
         self._command, self._hear = command, hear
         self._process: subprocess.Popen | None = None
         self._watch = 0
+        self.failure: str | None = None  # until the next stop
         self._rest = b""  # half a sample
 
     def start(self) -> None:
@@ -126,6 +134,7 @@ class Recorder:
                                              stdout=subprocess.PIPE, bufsize=0)
         except OSError as error:
             logging.warning("cannot listen to the music: %s", error)
+            self.failure = "Music lighting cannot hear what the laptop plays"
             return
         self._rest = b""
         fd = self._process.stdout.fileno()
@@ -134,6 +143,7 @@ class Recorder:
                                            GLib.IOCondition.IN | GLib.IOCondition.HUP, self._read)
 
     def stop(self) -> None:
+        self.failure = None
         if self._process is None:
             return
         GLib.source_remove(self._watch)
@@ -153,6 +163,7 @@ class Recorder:
         if not data:
             self._end()
             logging.warning("the music recorder stopped by itself")
+            self.failure = "Music lighting stopped, because the sound system closed the connection"
             return GLib.SOURCE_REMOVE
         data = self._rest + data
         whole = len(data) // 2 * 2

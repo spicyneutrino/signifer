@@ -4,7 +4,7 @@ from collections.abc import Callable
 
 from gi.repository import GLib
 
-from ..model import Builtin, HardwareError
+from ..model import Builtin, Colors, HardwareError
 from .animations import Animation
 from .keyboard import encode
 
@@ -29,7 +29,8 @@ class Player:
         self._animation = None
 
     def play(self, animation: Animation, brightness: int) -> None:
-        self.show(Builtin("static", animation.render(0), brightness=brightness))
+        colors = animation.still if self._paused and animation.still else animation.render(0)
+        self.show(Builtin("static", colors, brightness=brightness))
         self._animation, self._brightness, self._elapsed = animation, brightness, 0.0
         if not self._paused:
             self._start()
@@ -43,6 +44,8 @@ class Player:
         if paused:
             self._elapsed = self._now()
             self._stop()
+            if self._animation.still:
+                self._draw(lambda: self._animation.still)
         else:
             self._start()
 
@@ -61,10 +64,13 @@ class Player:
             self._animation.stop()
 
     def _tick(self) -> bool:
-        message = encode(Builtin("static", self._animation.render(self._now()), brightness=self._brightness))
-        if message == self._last:
-            return GLib.SOURCE_CONTINUE
+        return self._draw(lambda: self._animation.render(self._now()))
+
+    def _draw(self, colors: Callable[[], Colors]) -> bool:
         try:
+            message = encode(Builtin("static", colors(), brightness=self._brightness))
+            if message == self._last:
+                return GLib.SOURCE_CONTINUE
             self._send(message)
         except HardwareError as error:
             self._stop()

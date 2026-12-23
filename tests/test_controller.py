@@ -451,6 +451,13 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual((state["lighting"], state["scenes"][1]["lighting"]), (still, still))
         c.set_scenes(state["scenes"])  # still accepted
 
+    def test_deleted_animation_that_starts_dark_leaves_a_lit_keyboard(self):
+        c, (first, second) = self.started(), MINE["frames"]
+        c.set_animations([{**MINE, "frames": [{**first, "colors": [[0, 0, 0]] * 4}, second]}])
+        c.set_lighting({"kind": "animated", "id": "my-pulse", "brightness": 1})
+        c.set_animations([])
+        self.assertEqual(c.state()["lighting"]["colors"], ((101, 102, 103),) * 4)
+
     def test_bad_animations_are_rejected(self):
         c, frame = self.started(), MINE["frames"][0]
         for bad in (None, [1], [{}], [MINE, MINE], [{**MINE, "id": "aurora"}], [{**MINE, "frames": []}],
