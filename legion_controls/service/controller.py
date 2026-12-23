@@ -1,6 +1,7 @@
 """Connects the user's choices, the automation and the hardware. Knows nothing about D-Bus or /sys."""
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import asdict, replace
 from datetime import datetime
 from pathlib import Path
@@ -34,12 +35,14 @@ class Controller:
         try:
             settings = config.load(settings_path)
         except ValueError as error:
-            settings = config.Settings()
+            settings = getattr(error, "settings", config.Settings())
             kept = config.set_aside(settings_path)
             self.errors["config"] = f"Settings were damaged and are now in {kept}: {error}"
         except OSError as error:
             settings = config.Settings()
             self.errors["config"] = f"Settings could not be read: {error}"
+            with suppress(OSError):  # or the next save would replace them
+                self.errors["config"] += f". They are now in {config.set_aside(settings_path)}"
         self._settings = settings
         self._saved: str | None = None  # what the file holds
         self._animations = animations | {a.id: gallery.own(a) for a in settings.animations}  # shared with Lights
@@ -129,6 +132,8 @@ class Controller:
         self._change("charge_limit", enabled, self._claiming("charge_limit", enabled, done))
 
     def set_refresh(self, hz: int, done: Done) -> None:
+        if not 1 <= hz <= 1000:
+            raise ValueError("refresh rate must be a whole number from 1 to 1000")
         self._change("refresh_hz", hz, self._claiming("refresh_hz", hz, done))
 
     def set_lighting(self, data: object) -> None:
@@ -205,8 +210,13 @@ class Controller:
 
     def set_advanced(self, data: object, done: Done) -> None:
         """Never part of a scene or a rule, because each change asks for a password."""
+        if self._cooling.held_off:
+            return done("Another change is still waiting for a password")
+
         def finish(error):
             self._cooling.held_off = False
+            self._mode_due = True  # the charger may have gone while the password was asked
+            self._end_unplugged_mode()
             if not error and data == {"reset": True} and self._cooling.base:
                 # The helper leaves Balanced behind. The user's own mode needs no password.
                 return self._change("profile", self._cooling.base, done)
@@ -313,8 +323,8 @@ class Controller:
         finish(problem)
 
     def _has_mode(self, profile: str, by_user: bool) -> bool:
-        if "profile" in self._pending:
-            return self._pending["profile"] == profile
+        if coming := self._pending.get("profile") or self._cooling.coming:
+            return coming == profile
         # A missed Fn+Q leaves the firmware in another mode. Cooling does so on purpose.
         firmware = self._sensors.read().firmware_profile
         if firmware in MODES and not by_user:
@@ -323,10 +333,16 @@ class Controller:
             firmware is None or FIRMWARE.get(firmware) == profile or bool(self._cooling.state()["level"]))
 
     def _claiming(self, name: str, value: object, done: Done) -> Done:
-        """done, for a value the user chose: once in place, it stays when a rule ends."""
+        """done, for a value the user chose: it stays when a rule ends, unless it could not be set."""
+        before = self._automation.held
+        self._claim(**{name: value})  # now, because a rule can start or end before it is in place
+
         def finish(error):
-            if not error:
-                self._claim(**{name: value})
+            held = self._automation.held
+            if error and before and held and getattr(held[1], name) == value:  # not after a newer choice
+                self._automation.held = tuple(replace(scene, **{name: getattr(old, name)})
+                                              for scene, old in zip(held, before))
+                self._keep_held()
             done(error)
         return finish
 
@@ -343,8 +359,9 @@ class Controller:
 
     def _current(self) -> Scene:
         """What the user has now, counting changes that are still on their way."""
-        values = {"profile": self._power.lasting_profile or self._cooling.base, "refresh_hz": self._display.refresh_hz,
-                  "charge_limit": self._charge_limit(), "lighting": self._settings.lighting}
+        values = {"profile": self._cooling.coming or self._power.lasting_profile or self._cooling.base,
+                  "refresh_hz": self._display.refresh_hz, "charge_limit": self._charge_limit(),
+                  "lighting": self._settings.lighting}
         return Scene("now", "Now", **(values | self._pending))
 
     # Events
@@ -397,7 +414,9 @@ class Controller:
         on_ac = reading.on_ac if self._on_battery is None else not self._on_battery
         before = self._active_rule, self._lights.error
         # Automation compares these with what is set, so they need the same colors.
-        scenes = [replace(scene, lighting=self._with_colors(scene.lighting)) for scene in self._settings.scenes]
+        # A rule takes them from the user's own lighting, not from what another rule shows.
+        own = self._automation.held and self._automation.held[1].lighting
+        scenes = [replace(scene, lighting=self._with_colors(scene.lighting, own)) for scene in self._settings.scenes]
         self._active_rule = self._automation.update(self._settings.rules, scenes, {
             "on_ac": on_ac, "battery_pct": reading.battery_pct, "game": self._games.running,
             "time": datetime.now().strftime("%H:%M")})
@@ -418,7 +437,9 @@ class Controller:
         if self._mode_due and self._on_battery and self._cooling.base:
             self._mode_due = False
             if self._sensors.read().firmware_profile in MODES:
-                self._change("profile", self._cooling.base, lambda _error: None)
+                def finish(error):
+                    self._mode_due = bool(error)  # tried again when something changes
+                self._change("profile", self._cooling.base, finish)
 
     def _end_full_charge(self):
         """Put the limit back."""
@@ -454,10 +475,10 @@ class Controller:
         if isinstance(lighting, Animated) and lighting.id not in self._animations:
             raise ValueError(f"unknown animation {lighting.id!r}")
 
-    def _with_colors(self, lighting):
+    def _with_colors(self, lighting, ground=None):
         """Auto Ripple gets the colors that are on the keyboard when it is chosen, and keeps them."""
         if isinstance(lighting, Animated) and lighting.id == AUTO and not lighting.colors:
-            return replace(lighting, colors=self._lights.colors())
+            return replace(lighting, colors=self._lights.colors(ground or self._settings.lighting))
         return lighting
 
     def _set_lighting(self, lighting):

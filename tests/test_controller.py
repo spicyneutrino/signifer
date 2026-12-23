@@ -21,7 +21,7 @@ MINE = {"id": "my-pulse", "name": "Pulse", "frames": [
     {"colors": [[101, 102, 103]] * 4, "hold_ms": 0, "fade_ms": 200}]}
 
 
-class ControllerTest(unittest.TestCase):
+class ControllerCase(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -44,9 +44,20 @@ class ControllerTest(unittest.TestCase):
         return controller
 
     def read(self, **values):
-        reading = replace(FakeSensors().read(), on_ac=True, **values)
+        reading = replace(FakeSensors().read(), **{"on_ac": True} | values)
         self.sensors.read = lambda: reading
 
+    def with_typing(self):
+        keys = Keys("/nonexistent")
+        self.enterContext(patch.dict(ANIMATIONS, {a.id: a for a in typing(keys)}))
+        return keys
+
+    def game(self, running):
+        self.games.running = running
+        self.games.changed()
+
+
+class ControllerTest(ControllerCase):
     def test_first_start_leaves_keyboard_alone(self):
         self.make().reapply()
         self.assertEqual(self.player.shown, [])
@@ -140,11 +151,6 @@ class ControllerTest(unittest.TestCase):
     def auto(self, c):
         c.set_lighting({"kind": "animated", "id": "ripple-auto"})
         return c.state()["lighting"]["colors"]
-
-    def with_typing(self):
-        keys = Keys("/nonexistent")
-        self.enterContext(patch.dict(ANIMATIONS, {a.id: a for a in typing(keys)}))
-        return keys
 
     def test_auto_ripple_takes_the_colors_that_are_on(self):
         keys, black, red = self.with_typing(), ((0, 0, 0),) * 4, ((255, 0, 0),) * 4

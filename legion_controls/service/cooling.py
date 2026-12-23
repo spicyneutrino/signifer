@@ -62,6 +62,13 @@ class Cooling:
         """The mode the user chose, whatever cooling is doing."""
         return self._want if self._level or self._power.tuned in COOLING else self._power.profile
 
+    @property
+    def coming(self) -> str | None:
+        """The mode on its way, even after `choose` has given up waiting for it."""
+        if self._choice:
+            return self._choice[0]
+        return None if self._switching in COOLING else self._switching
+
     def state(self) -> dict:
         active = self._power.tuned if self._power.tuned in COOLING else None
         return {"available": self._power.cooling_available, "enabled": self._enabled,
@@ -278,7 +285,7 @@ class Cooling:
         self._level = None
         if target in COOLING:
             self._failure = NOT_COOLED
-        elif not self._remembered and self._want == target:
+        elif not self._remembered and self._want == target and not self._choice:
             self._want = self._power.profile
             if not done:
                 self._failure = NOT_ADOPTED
