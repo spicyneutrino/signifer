@@ -71,7 +71,7 @@ class PackagingTest(unittest.TestCase):
         shutil.copytree(self.source / "packaging/typing", folder)
         socket = folder / "legion-controls-typing.socket"
         socket.write_text(socket.read_text().replace("@USER@", "1000"))
-        unit = folder / "legion-controls-typing@.service"
+        unit = folder / "legion-controls-typing.service"
         unit.write_text(unit.read_text().replace("/usr/local/libexec/legion-controls-typing", "/usr/bin/true"))
         result = subprocess.run(["systemd-analyze", "verify", socket, unit], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0)

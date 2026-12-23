@@ -1,11 +1,13 @@
 #!/usr/bin/python3 -I
 """Tells Legion Controls where on the built-in keyboard you type, never what.
 
-systemd runs this for each connection, without root and without network or file access. It answers with
-one byte: which quarter of the keyboard, and how fast you type in four steps. It sends at most one byte
-in GAP_S, so most key presses are never reported. It takes no input and keeps no keys."""
+systemd starts this when something connects, without root and without network or file access. It answers
+with one byte: which quarter of the keyboard, and how fast you type in four steps. It sends at most one
+byte in GAP_S, the same to everyone, so most key presses are never reported. It takes no input and keeps
+no keys."""
 import os
 import select
+import socket
 import struct
 import sys
 import time
@@ -13,6 +15,7 @@ from collections import deque
 from pathlib import Path
 
 GAP_S = .6
+MOST_CLIENTS = 4
 SPEEDS = (3, 5, 8)  # presses in the last second for steps 1, 2 and 3
 BUILT_IN = {("0003", "048d", "c992"), ("0003", "048d", "c994"), ("0011", "0001", "0001")}  # bus, vendor, product
 EVENT = struct.Struct("llHHi")  # struct input_event: time, type, code, value
@@ -32,35 +35,57 @@ def keyboards(root: Path):
             yield root / "dev/input" / ids.parent.parent.name
 
 
-def follow(out: int, root: Path = Path("/"), clock=time.monotonic) -> None:
-    """Returns when the other side hangs up or a keyboard goes away."""
-    os.set_blocking(out, False)
+def follow(listener: socket.socket, root: Path = Path("/"), clock=time.monotonic) -> None:
+    """Returns when the last listener hangs up or a keyboard goes away."""
+    listener.setblocking(False)
     files = [os.open(path, os.O_RDONLY | os.O_NONBLOCK) for path in keyboards(root)]
-    poll = select.poll()
-    poll.register(out, 0)  # only to hear about the end
-    for fd in files:
+    poll, clients = select.poll(), {}
+    for fd in (listener.fileno(), *files):
         poll.register(fd, select.POLLIN)
-    recent, sent = deque(maxlen=SPEEDS[-1]), -GAP_S
-    while files:
-        for fd, what in poll.poll():
-            if fd == out or what & ~select.POLLIN:
-                return
-            for _, _, kind, code, value in EVENT.iter_unpack(os.read(fd, 64 * EVENT.size)):
-                if kind != KEY or value != PRESSED or code not in ZONE:
-                    continue
-                now = clock()
-                recent.append(now)
-                if now - sent >= GAP_S:
-                    sent = now
-                    pressed = sum(now - when < 1 for when in recent)
-                    try:
-                        os.write(out, bytes([ZONE[code] + 4 * sum(pressed >= speed for speed in SPEEDS)]))
-                    except BlockingIOError:
-                        pass  # nobody is listening right now
+    # One limit for everyone, and silence at first, so connecting again or twice reveals nothing more.
+    recent, sent = deque(maxlen=SPEEDS[-1]), clock()
+    try:
+        while files:
+            for fd, what in poll.poll():
+                if fd == listener.fileno():
+                    client = listener.accept()[0]
+                    if len(clients) < MOST_CLIENTS:
+                        client.setblocking(False)
+                        clients[client.fileno()] = client
+                        poll.register(client, 0)  # only to hear about the end
+                    else:
+                        client.close()
+                elif fd in clients:
+                    poll.unregister(fd)
+                    clients.pop(fd).close()
+                    if not clients:
+                        return
+                elif what & ~select.POLLIN:
+                    return
+                else:
+                    for _, _, kind, code, value in EVENT.iter_unpack(os.read(fd, 64 * EVENT.size)):
+                        if kind != KEY or value != PRESSED or code not in ZONE:
+                            continue
+                        now = clock()
+                        recent.append(now)
+                        if now - sent >= GAP_S:
+                            sent = now
+                            pressed = sum(now - when < 1 for when in recent)
+                            report = bytes([ZONE[code] + 4 * sum(pressed >= speed for speed in SPEEDS)])
+                            for client in clients.values():
+                                try:
+                                    client.send(report)
+                                except OSError:
+                                    pass  # it is not listening, or has just left
+    finally:
+        for client in clients.values():
+            client.close()
+        for fd in files:
+            os.close(fd)
 
 
 if __name__ == "__main__":
     try:
-        follow(sys.stdout.fileno())
+        follow(socket.socket(fileno=3))  # from systemd
     except OSError as error:  # its own text could never hold a key
         sys.exit(f"stopped: {error.strerror}")

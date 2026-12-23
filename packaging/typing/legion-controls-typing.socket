@@ -5,8 +5,7 @@ Description=Legion Controls: where you type, for lighting
 ListenStream=/run/legion-controls-typing.sock
 SocketUser=@USER@
 SocketMode=0600
-Accept=yes
-MaxConnections=2
+RemoveOnStop=yes
 
 [Install]
 WantedBy=sockets.target
