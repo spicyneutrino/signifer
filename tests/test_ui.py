@@ -474,11 +474,11 @@ if os.environ.get(INSIDE):
 
         def test_columns_go_below_each_other_in_a_narrow_window(self):
             self.open("performance")
-            spin(1500)  # the frame clock is slow without a viewer
             page = self.window._pages["performance"][0]
 
             def places():
                 return [part.compute_bounds(page)[1] for part in (page._modes_group, page._history_group)]
+            self.wait_for(lambda: places()[0].get_width())  # the frame clock is slow without a viewer
             modes, history = places()
             self.assertGreater(history.get_x(), modes.get_x() + modes.get_width())
             self.window.set_default_size(400, 700)
@@ -529,7 +529,7 @@ if os.environ.get(INSIDE):
             dialog = self.play("snake")
             self.assertFalse(dialog._key_pressed(None, Gdk.KEY_Tab, 23, 0))
             dialog._key_pressed(None, Gdk.KEY_Up, 111, 0)
-            self.wait_for(lambda: dialog._game.body[0][1] != 2)
+            self.wait_for(lambda: dialog._game.body[0][0] != 2)
             self.window.is_active = lambda: False
             spin(100)
             body = list(dialog._game.body)

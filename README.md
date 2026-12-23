@@ -23,9 +23,9 @@ The pictures show simulated hardware.
 | Power | Switches power mode and refresh rate; Smart Cooling; shows the CPU temperature since you logged in |
 | Scenes | Edits scenes, the rules that apply them, and keyboard alerts |
 
-The main menu has two games. In **Light Chase** you play on the real keyboard: press any key in the part that lights
-up before the light fades. **Snake** is on the screen, and the keyboard glows where the snake and its food are. Your
-lighting comes back when you close the game.
+The main menu has two games. In **Snake** the snake moves from key to key on the picture of the keyboard. The real
+one has only four lights, so each shows a mix of what is on its keys. **Light Chase** is on the real keyboard alone:
+press any key in the part that lights up before the light fades. Your lighting comes back when you close the game.
 
 Animations pause while the laptop is on battery, idle or locked. You can turn off the battery pause.
 Noticing idle needs GNOME, and noticing the lock needs GNOME or KDE.
