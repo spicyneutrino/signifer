@@ -1,0 +1,87 @@
+"""Decides what the keyboard shows: an alert if there is one, otherwise the user's choice."""
+from ..model import Animated, Builtin, HardwareError, Lighting, Off
+
+BLACK = ((0, 0, 0),) * 4
+# The keyboard cannot be read, so this follows an alert when the user never chose a lighting.
+PLAIN = Builtin("static", ((255, 255, 255),) * 4, brightness=1)
+
+
+class Lights:
+    def __init__(self, player, animations: dict, lighting: Lighting | None = None,
+                 pause_on_battery: bool = True):
+        self._player, self._animations = player, animations
+        self.lighting = lighting  # the user's choice; None means never chosen
+        self.error: str | None = None
+        self._pause_on_battery = pause_on_battery
+        self._conditions: set[str] = set()
+        self._alert: Builtin | None = None
+        self._showing: Lighting | None = None  # what the keyboard last accepted
+        self._unsent = False  # the keyboard refused what it should be showing
+        self._fallback: Builtin | None = None
+
+    @property
+    def paused(self) -> list[str]:
+        if not isinstance(self._showing, Animated):
+            return []
+        return sorted(c for c in self._conditions if c != "battery" or self._pause_on_battery)
+
+    def set(self, lighting: Lighting) -> None:
+        """The new choice. During an alert it waits. Raises HardwareError and keeps the old one."""
+        if self._alert is None or self._unsent:
+            self._show(lighting)
+            self._unsent = self._alert is not None
+        else:
+            self._check(lighting)
+        self.lighting = lighting
+
+    def set_alert(self, alert: Builtin | None) -> None:
+        """Safe to call often: sends only a change, or one the keyboard refused before."""
+        if alert != self._alert or self._unsent:
+            self._alert = alert
+            self.resend()
+
+    def set_condition(self, name: str, active: bool) -> None:
+        """name is "battery", "idle" or "locked"."""
+        (self._conditions.add if active else self._conditions.discard)(name)
+        self._player.set_paused(bool(self.paused))
+
+    def set_pause_on_battery(self, enabled: bool) -> None:
+        self._pause_on_battery = enabled
+        self._player.set_paused(bool(self.paused))
+
+    def resend(self) -> None:
+        """Show what belongs on the keyboard, at startup and after sleep. Failures go to error."""
+        lighting = self._alert or self.lighting or self._fallback
+        self._unsent = False
+        if lighting is None:
+            self.error = None
+            return
+        try:
+            self._show(lighting)
+        except HardwareError as error:
+            self.error = str(error)
+            self._unsent = True
+        else:
+            if self._alert:
+                self._fallback = PLAIN
+
+    def failed(self, message: str) -> None:
+        """The player lost the keyboard in the middle of an animation."""
+        self.error = message
+
+    def _check(self, lighting: Lighting) -> None:
+        if isinstance(lighting, Animated) and lighting.id not in self._animations:
+            raise HardwareError(f"The saved animation {lighting.id!r} no longer exists")
+
+    def _show(self, lighting: Lighting) -> None:
+        self._check(lighting)
+        match lighting:
+            case Off():
+                self._player.show(Builtin("static", BLACK))
+            case Builtin():
+                self._player.show(lighting)
+            case Animated(id, brightness):
+                self._player.play(self._animations[id], brightness)
+        self.error = None
+        self._showing = lighting
+        self._player.set_paused(bool(self.paused))
