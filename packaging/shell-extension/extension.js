@@ -13,7 +13,8 @@ const APP = 'io.github.spicyneutrino.Signifer.desktop';
 const NAME = 'io.github.spicyneutrino.Signifer.Service';
 const PATH = '/io/github/spicyneutrino/Signifer/Service';
 const ICON = 'media-playlist-repeat-symbolic';  // the window's icon for scenes
-const TIMEOUT_MS = 35_000;  // as in signifer/bus.py
+const TIMEOUT_MS = 35_000;  // both as in signifer/bus.py
+const PASSWORD_MS = 600_000;  // a scene with limits asks for one
 
 const ScenesToggle = GObject.registerClass(
 class SigniferScenesToggle extends QuickMenuToggle {
@@ -44,7 +45,7 @@ class SigniferScenesToggle extends QuickMenuToggle {
     }
 
     _refresh() {
-        this._call('GetState', null, (reply, error) => {
+        this._call('GetState', null, TIMEOUT_MS, (reply, error) => {
             const scenes = error ? null : JSON.parse(reply[0]).scenes;
             const shown = JSON.stringify(scenes);
             if (shown === this._shown)
@@ -61,7 +62,7 @@ class SigniferScenesToggle extends QuickMenuToggle {
     }
 
     _apply(id, name) {
-        this._call('ApplyScene', new GLib.Variant('(s)', [id]), (_reply, error) => {
+        this._call('ApplyScene', new GLib.Variant('(s)', [id]), PASSWORD_MS, (_reply, error) => {
             if (error) {
                 const ours = Gio.DBusError.get_remote_error(error) === `${NAME}.Error`;
                 Gio.DBusError.strip_remote_error(error);
@@ -71,10 +72,10 @@ class SigniferScenesToggle extends QuickMenuToggle {
         });
     }
 
-    _call(method, args, done) {
+    _call(method, args, timeout, done) {
         // Opening the menu must not start a service the user stopped.
         Gio.DBus.session.call(NAME, PATH, NAME, method, args, null, Gio.DBusCallFlags.NO_AUTO_START,
-            TIMEOUT_MS, this._cancellable, (bus, result) => {
+            timeout, this._cancellable, (bus, result) => {
                 let reply, error;
                 try {
                     reply = bus.call_finish(result).deepUnpack();
