@@ -5,7 +5,7 @@ from gi.repository import Adw, Graphene, Gsk, Gtk
 
 DAY_S = 24 * 3600
 GAP_S = 30 * 60  # a longer time without readings breaks the line
-UNREADABLE = "The history can't be read right now"
+UNREADABLE = "The history can’t be read right now"
 
 
 def segments(points: list, steady: float = -1) -> list[list]:
@@ -35,7 +35,7 @@ class Chart(Gtk.Widget):
         self._unit, self._marks, self._steady = unit, marks, steady
         self._points, self._now = [], 0
         style = Adw.StyleManager.get_default()
-        for name in ("accent-color", "dark"):
+        for name in ("accent-color", "dark", "high-contrast"):
             style.connect(f"notify::{name}", lambda *_: self.queue_draw())
 
     def show_points(self, points, now):
@@ -46,8 +46,9 @@ class Chart(Gtk.Widget):
         style = Adw.StyleManager.get_default()
         accent = style.get_accent_color().to_standalone_rgba(style.get_dark())
         text, grid = self.get_color(), self.get_color()
-        text.alpha *= 0.7
-        grid.alpha *= 0.15
+        strong = style.get_high_contrast()
+        text.alpha *= 1 if strong else 0.7
+        grid.alpha *= 0.5 if strong else 0.15
         labels = [self.create_pango_layout(f"{mark}{self._unit}") for mark in self._marks]
         text_height = labels[0].get_pixel_size()[1]
         left = max(label.get_pixel_size()[0] for label in labels) + 8

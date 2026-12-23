@@ -41,14 +41,14 @@ def insights(state: dict, hot: bool) -> dict[str, tuple]:
     # Smart Cooling runs the laptop in another mode on purpose.
     if selected and actual and selected != actual and not cooling["level"] and actual not in ADVANCED:
         found["mismatch"] = ("The selected mode is not active",
-                             f"{mode_name(selected)} is selected, but the laptop is using {mode_name(actual)}.",
+                             f"{mode_name(selected)} is selected, but the laptop is using {mode_name(actual)}",
                              "Apply Again", selected)
     if hot and cooling["available"] and not cooling["enabled"]:
         found["cooling"] = ("The CPU is running hot",
-                            "Smart Cooling can ease off until it cools down, then return to your mode.",
+                            "Smart Cooling can ease off until it cools down, then return to your mode",
                             "Turn On", True)
     if selected == "performance" and on_battery:
-        found["profile"] = ("Performance is on while on battery", "This drains the battery faster.",
+        found["profile"] = ("Performance is on while on battery", "This drains the battery faster",
                             "Use Balanced", "balanced")
     if on_battery and reading["gpu_awake"] and state["gpu_users"]:
         found["gpu"] = ("NVIDIA graphics are awake on battery", "This uses extra power. "
@@ -56,7 +56,7 @@ def insights(state: dict, hot: bool) -> dict[str, tuple]:
     lower = min((hz for hz in state["refresh_rates"] if hz >= SMOOTH_HZ), default=None)
     if on_battery and lower and (state["refresh_hz"] or 0) > lower:
         found["refresh"] = (f"The screen runs at {state['refresh_hz']} Hz on battery",
-                            f"{lower} Hz uses less power.", f"Use {lower} Hz", lower)
+                            f"{lower} Hz uses less power", f"Use {lower} Hz", lower)
     return found
 
 
@@ -122,13 +122,13 @@ class HomePage(Page):
         self._rule.add_prefix(Gtk.Image(icon_name="media-playlist-repeat-symbolic", css_classes=["accent"]))
         self._rule_group = group(self._rule)
 
-        self._battery = ValueCard("Battery", "battery-symbolic")
+        self._battery = ValueCard("Level", "battery-symbolic")
         self._power = ValueCard("Power draw", "ac-adapter-symbolic")
         self._cpu = ValueCard("CPU temperature", "power-profile-performance-symbolic")
         self._fan = ValueCard("Fan", "weather-windy-symbolic")
         self._gpu = ValueCard("NVIDIA graphics", "video-display-symbolic")
         super().__init__(self._insight_group, self._rule_group, self._scenes_group,
-                         readings(self._battery, self._power, title="Power"),
+                         readings(self._battery, self._power, title="Battery"),
                          readings(self._cpu, self._fan, self._gpu, title="System"))
 
     def update(self, state):
@@ -155,7 +155,7 @@ class HomePage(Page):
         rule, scene = active_scene(state)
         if scene:
             self._rule.set_title(f"{scene['name']} is on because {WHEN[rule['trigger']].format(**rule)}")
-            self._rule.set_subtitle("Your own settings come back afterwards.")
+            self._rule.set_subtitle("Your own settings come back afterwards")
         self._rule_group.set_visible(bool(scene))
 
         scenes, names = {scene["id"]: possible(scene, state) for scene in state["scenes"]}, animation_names(state)

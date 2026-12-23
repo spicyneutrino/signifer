@@ -9,9 +9,9 @@ Animations, cooling and rules keep working after you close the window.
 
 ![The Keyboard page, with the four zones lit in green, teal, blue and purple by the Aurora animation](assets/screenshots/keyboard.png)
 
-| Home | Automation |
+| Home | Scenes |
 |---|---|
-| ![The Home page, with a suggestion, four scenes, and battery, temperature and fan readings](assets/screenshots/home.png) | ![The Automation page, with the list of scenes and the rules that apply them](assets/screenshots/automation.png) |
+| ![The Home page, with a suggestion, four scenes, and battery, temperature and fan readings](assets/screenshots/home.png) | ![The Scenes page, with the list of scenes and the rules that apply them](assets/screenshots/scenes.png) |
 
 The pictures show simulated hardware.
 
@@ -20,8 +20,8 @@ The pictures show simulated hardware.
 | Home | Applies scenes, suggests fixes, and shows battery, power draw, temperature, fan and NVIDIA GPU |
 | Keyboard | Sets the four lighting zones, built-in effects and animations. You can make your own |
 | Battery | Turns the charge limit on or off, or charges to full once; shows the time left or until charged, the last day, health, cycles and what each sleep used |
-| Performance | Switches power mode and refresh rate; Smart Cooling; shows the CPU temperature since you logged in |
-| Automation | Edits scenes, the rules that apply them, and keyboard alerts |
+| Power | Switches power mode and refresh rate; Smart Cooling; shows the CPU temperature since you logged in |
+| Scenes | Edits scenes, the rules that apply them, and keyboard alerts |
 
 Animations pause while the laptop is on battery, idle or locked. You can turn off the battery pause.
 Noticing idle needs GNOME, and noticing the lock needs GNOME or KDE.
@@ -77,7 +77,7 @@ Files go in `~/.local/share` and `~/.local/bin`, and the service starts each tim
 
 ### Keyboard shortcuts and scripts
 
-In the window, Alt+1 to Alt+5 open the pages, Ctrl+W closes the open dialog or the window, and Ctrl+Q quits.
+In the window, Ctrl+1 to Ctrl+5 open the pages, Ctrl+W closes the open dialog or the window, and Ctrl+Q quits.
 
 The `signifer` command does some of what the window does:
 
@@ -115,7 +115,7 @@ files to `/etc/tuned/profiles`. Any program running as you could change files in
 them again before you run it later: `git status packaging` lists changes. The window shows the
 command for the installed copy in `~/.local/share/signifer`, which `git status` does not check.
 
-Then turn it on in the Performance page. It pauses for 10 minutes when you change the mode yourself.
+Then turn it on in the Power page. It pauses for 10 minutes when you change the mode yourself.
 The laptop's own temperature protection always stays in charge.
 
 ### Advanced settings

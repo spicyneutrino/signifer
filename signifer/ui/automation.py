@@ -6,7 +6,7 @@ from gi.repository import Adw, Gtk
 
 from ..model import AUTO, TRIGGERS
 from .keyboard import EFFECTS
-from .pages import PROFILES, Choice, Page, group, match_rows, mode_name
+from .pages import PROFILES, Choice, Page, add_button, group, match_rows, mode_name
 
 SETTINGS = ("profile", "refresh_hz", "lighting", "charge_limit")  # what a scene can name
 LEAVE = ("Leave as is", None)
@@ -19,9 +19,9 @@ RULES = {"game": ("A game is running", "Steam games, and games that use GameMode
 WHEN = {"game": "a game is running", "battery_below": "the battery went below {percent}%",
         "time": "it is between {start} and {end}", "battery": "the laptop is on battery",
         "ac": "the charger is connected"}
-ALERTS = {"low_battery": ("Low battery", "Breathing red at 15% or less, until above 20% or plugged in"),
-          "hot": ("Very hot", "Orange when the CPU stays at 95 °C or more, until it cools down"),
-          "charged": ("Charging finished", "Breathing green for 10 seconds")}
+ALERTS = {"low_battery": ("Low Battery", "Breathing red at 15% or less, until above 20% or plugged in"),
+          "hot": ("Very Hot", "Orange when the CPU stays at 95 °C or more, until it cools down"),
+          "charged": ("Charging Finished", "Breathing green for 10 seconds")}
 
 
 def animation_names(state: dict) -> dict[str, str]:
@@ -43,7 +43,7 @@ def summary(scene: dict, names: dict) -> str:
     if scene["profile"]:
         parts.append(mode_name(scene["profile"]))
     if scene["refresh_hz"]:
-        parts.append(f"{scene['refresh_hz']} Hz")
+        parts.append(f"{scene['refresh_hz']}\u00a0Hz")
     if scene["lighting"]:
         parts.append(lighting_name(scene["lighting"], names))
     if scene["charge_limit"] is not None:
@@ -94,9 +94,9 @@ class EditDialog(Adw.Dialog):
     def __init__(self, window, title, height):
         super().__init__(title=title, content_width=460, content_height=height)
         self._window = window
-        cancel = Gtk.Button(label="Cancel")
+        cancel = Gtk.Button(label="_Cancel", use_underline=True)
         cancel.connect("clicked", lambda _: self.close())
-        self._save_button = Gtk.Button(label="Save", css_classes=["suggested-action"])
+        self._save_button = Gtk.Button(label="_Save", use_underline=True, css_classes=["suggested-action"])
         self._save_button.connect("clicked", lambda _: self._save())
         header = Adw.HeaderBar(show_start_title_buttons=False, show_end_title_buttons=False)
         header.pack_start(cancel)
@@ -119,8 +119,8 @@ class EditDialog(Adw.Dialog):
     def _ask(self, heading, body, action, act):
         """Ask before something that can't be undone."""
         confirm = Adw.AlertDialog(heading=heading, body=body)
-        confirm.add_response("cancel", "Cancel")
-        confirm.add_response(action.lower(), action)
+        confirm.add_response("cancel", "_Cancel")
+        confirm.add_response(action.lower(), f"_{action}")
         confirm.set_response_appearance(action.lower(), Adw.ResponseAppearance.DESTRUCTIVE)
         confirm.connect(f"response::{action.lower()}", lambda *_: act())
         confirm.present(self)
@@ -147,10 +147,12 @@ class SceneDialog(EditDialog):
             if any(rule["scene"] == self._id for rule in window.state["rules"]):
                 groups[0].set_description("A rule uses this scene. If the rule is active now, "
                                           "changes apply the next time it starts.")
-            delete = Adw.ButtonRow(title="Delete Scene")
+            delete = Adw.ButtonRow(title="Delete Scene…")
             delete.add_css_class("destructive-action")
             delete.connect("activated", lambda _: self._confirm_delete())
             groups.append(group(delete))
+        else:
+            self._name.connect("map", lambda row: row.grab_focus())
         self._view.set_content(Page(*groups))
         self._check()
 
@@ -195,9 +197,9 @@ class SceneDialog(EditDialog):
 
     def _confirm_delete(self):
         used = [RULES[rule["trigger"]][0] for rule in self._window.state["rules"] if rule["scene"] == self._id]
-        self._ask("Delete This Scene?", "This can't be undone." if not used else
-                  f"These rules use it and will be turned off: {', '.join(used)}." if len(used) > 1 else
-                  f"The rule “{used[0]}” uses it and will be turned off.", "Delete", self._delete)
+        self._ask("Delete This Scene?", "This can’t be undone" if not used else
+                  f"These rules use it and will be turned off: {', '.join(used)}" if len(used) > 1 else
+                  f"The rule “{used[0]}” uses it and will be turned off", "Delete", self._delete)
 
     def _delete(self):
         state = self._window.state
@@ -258,7 +260,7 @@ class RuleDialog(EditDialog):
             self._details = [self._start, self._end]
         known = rule.get("scene") if rule.get("scene") in dict(map(reversed, scenes)) else None
         self._scene.offer([("None, rule is off", None), *scenes], known)
-        self._view.set_content(Page(group(self._scene, *self._details, description=f"{detail}.")))
+        self._view.set_content(Page(group(self._scene, *self._details, description=detail)))
         self._check()
 
     def _check(self, *_):
@@ -288,12 +290,10 @@ class RuleDialog(EditDialog):
 class AutomationPage(Page):
     def __init__(self, window):
         self._window = window
-        add = Gtk.Button(child=Adw.ButtonContent(icon_name="list-add-symbolic", label="New Scene"),
-                         css_classes=["flat"], valign=Gtk.Align.CENTER)
-        add.connect("clicked", lambda _: SceneDialog(window).present(window))
+        add = add_button("New Scene", lambda: SceneDialog(window).present(window))
         self._scenes = {}
         self._scenes_group = group(title="Scenes", header_suffix=add, description=(
-            "Apply them from Home, or with a rule."))
+            "Apply them from Home, or with a rule"))
 
         self._rules = {}
         for trigger in TRIGGERS:
@@ -312,7 +312,7 @@ class AutomationPage(Page):
                 [name for name, row in self._alerts.items() if row.get_active()]))
         self._alerts_group = group(
             *self._alerts.values(), title="Keyboard Alerts",
-            description="An alert replaces the keyboard lighting for a while, then your lighting comes back.")
+            description="An alert replaces the keyboard lighting for a while, then your lighting comes back")
         super().__init__(self._scenes_group, self._rules_group, self._alerts_group)
 
     def update(self, state):
@@ -330,7 +330,7 @@ class AutomationPage(Page):
         self._rules_group.set_sensitive(bool(scenes or rules))
         self._rules_group.set_description(
             "A rule applies a scene while something is true, then puts your settings back. "
-            "If several are true, the highest one in this list wins." if scenes else "Add a scene first.")
+            "If several are true, the highest one in this list wins." if scenes else "Add a scene first")
         self._alerts_group.set_visible(state["keyboard"])
         for name, row in self._alerts.items():
             row.set_active(name in state["alerts"])

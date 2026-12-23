@@ -19,8 +19,9 @@ class App(Adw.Application):
         GLib.set_application_name("Signifer")
         self.set_accels_for_action("window.close", ["<Control>q"])
         self.set_accels_for_action("win.close-top", ["<Control>w"])
+        self.set_accels_for_action("win.shortcuts", ["<Control>question"])
         for number, page in enumerate(PAGES, 1):
-            self.set_accels_for_action(f"win.page::{page}", [f"<Alt>{number}"])
+            self.set_accels_for_action(f"win.page::{page}", [f"<Control>{number}"])
 
     def do_activate(self):
         (self.get_active_window() or Window(self)).present()

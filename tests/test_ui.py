@@ -190,7 +190,7 @@ if os.environ.get(INSIDE):
                 child = child.get_next_sibling()
 
         def sees(self, text):
-            return any(text in label.get_label() for label in self.widgets(Gtk.Label))
+            return any(text in label.get_label().replace("\u00a0", " ") for label in self.widgets(Gtk.Label))
 
         def open(self, page):
             self.window.views.set_visible_child_name(page)
@@ -200,7 +200,7 @@ if os.environ.get(INSIDE):
 
         def button(self, text, kind=Gtk.Button):
             return next(b for b in self.widgets(kind)
-                        if any(l.get_label() == text for l in self.widgets(Gtk.Label, b)))
+                        if text == b.get_tooltip_text() or any(l.get_label() == text for l in self.widgets(Gtk.Label, b)))
 
         def mode(self, title):
             return next(self.widgets(Gtk.CheckButton, self.row(title)))
@@ -213,10 +213,10 @@ if os.environ.get(INSIDE):
             self.open("performance")
             self.wait_for(lambda: self.mode("Performance").get_active())
             self.open("battery")
-            self.assertFalse(self.row("Limit charging").get_active())
+            self.assertFalse(self.row("Limit Charging").get_active())
             self.open("keyboard")
             self.assertTrue(self.button("Breathing", Gtk.ToggleButton).get_active())
-            self.assertFalse(self.row("Use one color").get_active())
+            self.assertFalse(self.row("Use One Color").get_active())
             self.service.controller.set_lighting({"kind": "animated", "id": "aurora", "brightness": 1})
             self.wait_for(lambda: self.button("Aurora", Gtk.ToggleButton).get_active())
             self.service.controller.set_lighting({"kind": "off"})
@@ -227,10 +227,10 @@ if os.environ.get(INSIDE):
         def test_failed_command_explains_and_restores(self):
             self.service.power.set_charge_limit = lambda _, done: done("The battery refused")
             self.open("battery")
-            self.row("Limit charging").set_active(False)
+            self.row("Limit Charging").set_active(False)
             self.wait_for(lambda: self.sees("The battery refused"))
             self.assertFalse(self.sees("GDBus"))
-            self.wait_for(lambda: self.row("Limit charging").get_active())
+            self.wait_for(lambda: self.row("Limit Charging").get_active())
             self.assertEqual(self.service.commands, [("SetChargeLimit", False)])
 
         def test_failed_lighting_restores_previous_choice(self):
@@ -313,7 +313,7 @@ if os.environ.get(INSIDE):
                 self.open(page)
                 self.assertTrue(self.sees("Unavailable"), page)
             self.open("battery")
-            self.assertFalse(self.row("Limit charging").is_sensitive())
+            self.assertFalse(self.row("Limit Charging").is_sensitive())
             self.assertEqual(self.service.commands, [])
 
         def test_nothing_that_cannot_work_is_offered(self):
@@ -338,7 +338,7 @@ if os.environ.get(INSIDE):
             for title, works in (("Performance", False), ("Balanced", True), ("Smart Cooling", False),
                                  ("Refresh rate", False)):
                 self.assertEqual(self.row(title).is_sensitive(), works, title)
-            self.row("Advanced settings").emit("activated")
+            self.row("Advanced Settings").emit("activated")
             self.wait_for(lambda: self.sees("only work on the Legion 5 16IRX9"))
             self.assertFalse(self.sees("setup-advanced.sh") or self.in_dialog("Max Power").is_sensitive())
             self.window.get_visible_dialog().close()
@@ -421,7 +421,7 @@ if os.environ.get(INSIDE):
             return next(r for r in self.widgets(Adw.PreferencesRow, self.dialog()) if r.get_title() == title)
 
         def press(self, text):
-            next(b for b in self.widgets(Gtk.Button, self.dialog()) if b.get_label() == text).emit("clicked")
+            next(b for b in self.widgets(Gtk.Button, self.dialog()) if (b.get_label() or "").strip("_") == text).emit("clicked")
 
         def edit(self, title):
             self.open("automation")
@@ -460,13 +460,20 @@ if os.environ.get(INSIDE):
 
         def test_shortcuts_open_pages_but_not_behind_a_dialog(self):
             for number, page in enumerate(self.window._pages, 1):
-                self.assertEqual(app.get_actions_for_accel(f"<Alt>{number}"), [f"win.page::{page}"])
+                self.assertEqual(app.get_actions_for_accel(f"<Control>{number}"), [f"win.page::{page}"])
             self.press_keys("win.page", GLib.Variant("s", "automation"))
             self.assertEqual(self.window.views.get_visible_child_name(), "automation")
             self.button("New Scene").emit("clicked")
             self.wait_for(self.dialog)
             self.press_keys("win.page", GLib.Variant("s", "home"))
             self.assertEqual(self.window.views.get_visible_child_name(), "automation")
+
+        def test_main_menu_items_open_their_dialogs(self):
+            for action in ("win.about", "win.shortcuts")[:1 + hasattr(Adw, "ShortcutsDialog")]:
+                self.press_keys(action)
+                self.wait_for(self.window.get_visible_dialog)
+                self.press_keys("win.close-top")
+                self.wait_for(lambda: not self.window.get_visible_dialog())
 
         def test_ctrl_w_closes_the_dialog_before_the_window(self):
             self.assertEqual(app.get_actions_for_accel("<Control>w"), ["win.close-top"])
@@ -520,7 +527,7 @@ if os.environ.get(INSIDE):
             self.open("automation")
             self.button("New Scene").emit("clicked")
             self.wait_for(self.dialog)
-            save = next(b for b in self.widgets(Gtk.Button, self.dialog()) if b.get_label() == "Save")
+            save = next(b for b in self.widgets(Gtk.Button, self.dialog()) if (b.get_label() or "").strip("_") == "Save")
             self.in_dialog("Name").set_text("Wörk")
             self.assertFalse(save.get_sensitive())
             self.in_dialog("Use Current Settings").emit("activated")
@@ -572,8 +579,8 @@ if os.environ.get(INSIDE):
         def test_deleting_a_used_scene_says_so_and_removes_the_rule(self):
             self.set_rules({"trigger": "game", "scene": "gaming"}, {"trigger": "ac", "scene": "work"})
             self.edit("Gaming")
-            self.in_dialog("Delete Scene").emit("activated")
-            self.wait_for(lambda: self.sees("The rule “A game is running” uses it and will be turned off."))
+            self.in_dialog("Delete Scene…").emit("activated")
+            self.wait_for(lambda: self.sees("The rule “A game is running” uses it and will be turned off"))
             self.window.get_visible_dialog().emit("response::delete", "delete")
             self.wait_for(lambda: "gaming" not in self.scenes())
             self.assertEqual(list(self.rules()), ["ac"])
@@ -582,8 +589,8 @@ if os.environ.get(INSIDE):
         def test_two_quick_list_choices_both_count(self):
             self.open("automation")
             self.wait_for(lambda: self.sees("Keyboard Alerts"))
-            self.row("Low battery").set_active(True)
-            self.row("Very hot").set_active(True)
+            self.row("Low Battery").set_active(True)
+            self.row("Very Hot").set_active(True)
             spin(300)
             self.assertEqual(self.service.controller.state()["alerts"], ["low_battery", "hot"])
             self.assertEqual(len(self.service.commands), 2)
@@ -637,15 +644,15 @@ if os.environ.get(INSIDE):
 
         def test_charge_to_full_once_needs_the_limit(self):
             self.open("battery")
-            self.wait_for(lambda: self.sees("Charge to full once"))
-            self.row("Charge to full once").set_active(True)
+            self.wait_for(lambda: self.sees("Charge to Full Once"))
+            self.row("Charge to Full Once").set_active(True)
             self.wait_for(lambda: self.sees("Comes back after this full charge"))
-            self.assertTrue(self.row("Limit charging").get_active())
+            self.assertTrue(self.row("Limit Charging").get_active())
             self.assertFalse(self.service.power.charge_limit)
-            self.row("Charge to full once").set_active(False)
+            self.row("Charge to Full Once").set_active(False)
             self.wait_for(lambda: self.service.power.charge_limit)
             self.service.power.set_charge_limit(False, print_error)
-            self.wait_for(lambda: not self.sees("Charge to full once"))
+            self.wait_for(lambda: not self.sees("Charge to Full Once"))
 
         def test_home_shows_two_insights_at_most(self):
             self.service.sensors.read = lambda: replace(
@@ -697,7 +704,7 @@ if os.environ.get(INSIDE):
 
         def answer(self, text):
             found = lambda: [b for b in self.widgets(Gtk.Button, self.window.get_visible_dialog())
-                             if b.get_label() == text]
+                             if (b.get_label() or "").strip("_") == text]
             self.wait_for(found)
             found()[0].emit("clicked")
 
@@ -723,7 +730,7 @@ if os.environ.get(INSIDE):
             self.wait_for(lambda: self.button("Breathing", Gtk.ToggleButton).get_active())
             self.button("New Animation").emit("clicked")
             self.wait_for(self.dialog)
-            save = next(b for b in self.widgets(Gtk.Button, self.dialog()) if b.get_label() == "Save")
+            save = next(b for b in self.widgets(Gtk.Button, self.dialog()) if (b.get_label() or "").strip("_") == "Save")
             self.assertFalse(save.get_sensitive())
             self.assertEqual(len(self.frames()), 2)
             self.in_dialog("Name").set_text("Lagoon")
@@ -746,14 +753,14 @@ if os.environ.get(INSIDE):
 
         def open_advanced(self):
             self.open("performance")
-            self.wait_for(lambda: self.sees("Advanced settings"))
-            self.row("Advanced settings").emit("activated")
+            self.wait_for(lambda: self.sees("Advanced Settings"))
+            self.row("Advanced Settings").emit("activated")
             self.wait_for(lambda: self.dialog() and self.in_dialog("Max Power").is_sensitive())
 
         def test_advanced_changes_are_sent_and_shown(self):
             self.open_advanced()
             self.assertEqual(self.service.commands, [])
-            self.assertFalse(self.in_dialog("Fast charging").is_sensitive())  # the charge limit is on
+            self.assertFalse(self.in_dialog("Fast Charging").is_sensitive())  # the charge limit is on
             lasting = self.in_dialog("CPU power, lasting (watts)")
             lasting.set_value(200)
             self.assertEqual(lasting.get_value(), 115)
@@ -773,13 +780,13 @@ if os.environ.get(INSIDE):
             self.open_advanced()
             lasting = self.in_dialog("CPU power, lasting (watts)")
             lasting.set_value(100)
-            self.in_dialog("Fn lock").set_active(False)
-            self.wait_for(lambda: self.service.commands and self.in_dialog("Fn lock").is_sensitive())
+            self.in_dialog("Fn Lock").set_active(False)
+            self.wait_for(lambda: self.service.commands and self.in_dialog("Fn Lock").is_sensitive())
             self.service.controller._advanced.change = lambda _data, done: done("Nothing changed")
             self.in_dialog("Custom Limits").set_active(True)
             self.wait_for(lambda: self.in_dialog("Custom Limits").is_sensitive())
             self.service.controller._advanced.values |= {"fn_lock": True, "mode": "max-power"}  # not by this window
-            self.wait_for(lambda: self.in_dialog("Max Power").get_active() and self.in_dialog("Fn lock").get_active())
+            self.wait_for(lambda: self.in_dialog("Max Power").get_active() and self.in_dialog("Fn Lock").get_active())
             self.assertEqual((lasting.get_value(), len(self.service.commands)), (100, 2))
 
         def test_cancelled_password_puts_the_switch_back(self):
@@ -793,8 +800,8 @@ if os.environ.get(INSIDE):
         def test_advanced_needs_setup(self):
             self.service.controller._advanced.values["available"] = False
             self.open("performance")
-            self.wait_for(lambda: self.sees("Advanced settings"))
-            self.row("Advanced settings").emit("activated")
+            self.wait_for(lambda: self.sees("Advanced Settings"))
+            self.row("Advanced Settings").emit("activated")
             self.wait_for(lambda: self.sees("setup-advanced.sh"))
             self.assertFalse(self.in_dialog("Max Power").is_sensitive())
 
@@ -870,9 +877,9 @@ if os.environ.get(INSIDE):
             self.service.controller.set_scenes([{**scenes[0], "lighting": lighting}, *scenes[1:]])
             self.service.controller.set_lighting(lighting)
             self.edit_sparks()
-            self.in_dialog("Delete Animation").emit("activated")
+            self.in_dialog("Delete Animation…").emit("activated")
             self.wait_for(lambda: self.sees(
-                "The scene “Travel” uses it and will show its first colors instead."))
+                "The scene “Travel” uses it and will show its first colors instead"))
             self.answer("Delete")
             self.wait_for(lambda: not self.own())
             self.wait_for(lambda: not self.window.get_visible_dialog() and not self.sees("Sparks"))
@@ -929,16 +936,16 @@ if os.environ.get(INSIDE):
             spin(400)
             self.assertTrue(self.mode("Performance").get_active())
             self.open("battery")
-            self.row("Limit charging").set_active(False)
+            self.row("Limit Charging").set_active(False)
             self.wait_for(lambda: len(waiting) == 2)
             waiting.pop(0)()
             self.service.changed()
             spin(400)
-            self.assertFalse(self.row("Limit charging").get_active())
+            self.assertFalse(self.row("Limit Charging").get_active())
             waiting.pop()()
             self.service.power.set_profile = lambda *_: self.fail("sent twice")
             spin(400)
-            self.assertFalse(self.row("Limit charging").get_active())
+            self.assertFalse(self.row("Limit Charging").get_active())
             self.service.controller.set_lighting(RED)
             self.service.power.profile = self.service.power.tuned = "power-saver"  # and it follows again
             self.service.changed()
@@ -961,7 +968,7 @@ if os.environ.get(INSIDE):
             tiles = page._animation_tiles
             self.assertIs(tiles["paint"].cell.get_parent(), page._live)
             self.assertIs(tiles["aurora"].cell.get_parent(), page._animations)
-            self.assertIn("never which key", tiles["paint"].get_tooltip_text())
+            self.assertIn("never which key", tiles["paint"].cell.get_tooltip_text())
             del self.service.controller._animations["paint"]
             self.service.changed()
             self.wait_for(lambda: "paint" not in page._animation_tiles)
@@ -1013,7 +1020,7 @@ if os.environ.get(INSIDE):
         def test_missing_history_is_explained(self):
             self.service.history = None
             self.open("battery")
-            self.wait_for(lambda: self.sees("The history can't be read right now"))
+            self.wait_for(lambda: self.sees("The history can’t be read right now"))
             self.assertFalse(self.sees("No sleep on battery"))
             self.assertTrue(self.sees("64%"))
             self.service.history = NO_HISTORY

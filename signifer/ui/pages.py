@@ -1,4 +1,4 @@
-"""Battery, Performance, and the pieces every page is built from."""
+"""Battery, Power, and the pieces every page is built from."""
 import time
 
 from gi.repository import Adw, Gtk, Pango
@@ -151,6 +151,13 @@ def group(*rows, **properties) -> Adw.PreferencesGroup:
     return result
 
 
+def add_button(name, act) -> Gtk.Button:
+    button = Gtk.Button(icon_name="list-add-symbolic", tooltip_text=name, css_classes=["flat"], valign=Gtk.Align.CENTER)
+    button.update_property([Gtk.AccessibleProperty.LABEL], [name])
+    button.connect("clicked", lambda _: act())
+    return button
+
+
 def setup_row(window, command: str) -> Adw.ActionRow:
     row = Adw.ActionRow(title="To set it up, run this once in a terminal", subtitle=command, subtitle_selectable=True)
     copy = Gtk.Button(icon_name="edit-copy-symbolic", tooltip_text="Copy Command",
@@ -208,9 +215,9 @@ class Page(Adw.Bin):
 
 class BatteryPage(Page):
     def __init__(self, window):
-        self._limit = Adw.SwitchRow(title="Limit charging")
+        self._limit = Adw.SwitchRow(title="Limit Charging")
         self._limit.connect("notify::active", lambda row, _: window.set_charge_limit(row.get_active()))
-        self._full_once = Adw.SwitchRow(title="Charge to full once",
+        self._full_once = Adw.SwitchRow(title="Charge to Full Once",
                                         subtitle="Turns itself off when the battery is full or you unplug")
         self._full_once.connect("notify::active", lambda row, _: window.set_charge_full_once(row.get_active()))
         self._level = ValueCard("Level")
@@ -293,13 +300,13 @@ class PerformancePage(Page):
         self._fan = ValueCard("Fan")
         self._history = History("CPU temperature", " °C", (20, 60, 100), ("highest", max))
         self._history_group = group(self._history, title="CPU Temperature")
-        advanced = Adw.ActionRow(title="Advanced settings", activatable=True,
+        advanced = Adw.ActionRow(title="Advanced Settings", activatable=True,
                                  subtitle="More power, limits, fast charging and firmware switches")
         advanced.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
         advanced.connect("activated", lambda _: window.show_advanced())
         super().__init__(self._modes_group, group(
             self._cooling, self._setup, title="Cooling", description=(
-                "When the CPU stays hot, the laptop eases off for a while, then returns to your mode.")),
+                "When the CPU stays hot, the laptop eases off for a while, then returns to your mode")),
             group(self._refresh, title="Screen"), readings(self._firmware, self._cpu, self._fan, title="Now"),
             self._history_group, group(advanced))
 
@@ -321,7 +328,7 @@ class PerformancePage(Page):
         rates = sorted({*state["refresh_rates"], hz} - {None})
         self._refresh.offer([(f"{rate} Hz", rate) for rate in rates] if hz else [("Unavailable", None)], hz)
         self._refresh.set_sensitive(hz is not None)
-        self._refresh.set_subtitle("" if hz else "Needs GNOME, and the laptop's own screen turned on")
+        self._refresh.set_subtitle("" if hz else "Needs GNOME, and the laptop’s own screen turned on")
         firmware = firmware_mode(state)
         self._firmware.show_value("Unavailable" if firmware is None else mode_name(firmware))
         self._cpu.show_value(show(reading["cpu_c"], "{:.0f} °C"))

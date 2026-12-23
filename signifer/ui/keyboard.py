@@ -2,7 +2,7 @@
 from gi.repository import Adw, Gdk, GLib, Graphene, Gsk, Gtk, Pango
 
 from ..model import MY_COLORS
-from .pages import Page, group, match_rows
+from .pages import Page, add_button, group, match_rows
 
 MINE = "ripple-own"  # the animation with the user's own two colors
 ZONES = ("Left", "Center left", "Center right", "Number pad")
@@ -217,7 +217,7 @@ class KeyboardPage(Page):
         self._on = Adw.SwitchRow(title="Backlight")
         self._on.connect("notify::active", lambda row, _: window.set_lighting(
             self._last if row.get_active() else {"kind": "off"}))
-        self._one_color = Adw.SwitchRow(title="Use one color", active=True)
+        self._one_color = Adw.SwitchRow(title="Use One Color", active=True)
         self._one_color.connect("notify::active", self._one_color_changed)
         self._brightness = Adw.ToggleGroup(valign=Gtk.Align.CENTER)
         for name, label in (("1", "Low"), ("2", "High")):
@@ -264,13 +264,11 @@ class KeyboardPage(Page):
                 self._effects, name, picture, lambda e=effect: {**self._builtin, "effect": e})
         self._animations = self._gallery()
         self._animation_tiles = {}
-        new = Gtk.Button(child=Adw.ButtonContent(icon_name="list-add-symbolic", label="New Animation"),
-                         css_classes=["flat"], valign=Gtk.Align.CENTER)
-        new.connect("clicked", lambda _: window.edit_animation())
+        new = add_button("New Animation", window.edit_animation)
         self._animations_group = group(self._animations, title="Animations", header_suffix=new)
         self._live = self._gallery()
 
-        self._pause = Adw.SwitchRow(title="Pause animations on battery",
+        self._pause = Adw.SwitchRow(title="Pause Animations on Battery",
                                     subtitle="The colors hold still until you plug in")
         self._pause.connect("notify::active", lambda row, _: window.set_pause_on_battery(row.get_active()))
         self._controls = (
@@ -357,7 +355,7 @@ class KeyboardPage(Page):
             "kind": "animated", "id": id, "brightness": self._last["brightness"],
             **({"colors": self._pair} if id == MINE else {})})
         if id in FOLLOWS:
-            tile.set_tooltip_text(FOLLOWS[id])
+            tile.cell.set_tooltip_text(FOLLOWS[id])
             tile.cell.update_property([Gtk.AccessibleProperty.DESCRIPTION], [FOLLOWS[id]])
         tile.swatch, tile.edit = swatch, None
         if own:
