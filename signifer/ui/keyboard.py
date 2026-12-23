@@ -392,6 +392,10 @@ class KeyboardPage(Page):
         effect = lighting.get("effect")
         names = {a["id"]: a["name"] for a in state["animations"]}
         own = self._own = {a["id"]: a for a in state["own_animations"]}
+        if self._showing_white and state["lighting"] != self._white_over:
+            GLib.source_remove(self._showing_white)
+            self._showing_white = 0
+            self._window.show_game(None, lambda *_: None)
         self._last = state["last_lit"] or self._first
         if self._last["kind"] == "builtin":
             self._builtin = self._last
@@ -560,8 +564,9 @@ class KeyboardPage(Page):
         balance = {"on": self._match.get_enable_expansion(),
                    **{name: round(scale.get_value()) for name, scale in self._balance.items()}}
         self._window.set_balance(balance)
-        if control is not self._match:
-            self._white_left = WHITE_S
+        lighting = self._window.state["lighting"]
+        if control is not self._match and lighting:  # a keyboard that was never set stays alone
+            self._white_left, self._white_over = WHITE_S, lighting
             if not self._showing_white:
                 self._show_white()
                 self._showing_white = GLib.timeout_add_seconds(1, self._show_white)
@@ -569,7 +574,8 @@ class KeyboardPage(Page):
     def _show_white(self):
         """The service ends it by itself when this stops asking."""
         self._white_left -= 1
-        if self._white_left < 0 or not self.get_mapped():
+        # A dialog can be a game, which has the keyboard then.
+        if self._white_left < 0 or not self.get_mapped() or self._window.get_visible_dialog():
             self._showing_white = 0
             return GLib.SOURCE_REMOVE
         self._window.show_game([[255, 255, 255]] * 4, lambda *_: None)

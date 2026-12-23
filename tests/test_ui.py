@@ -230,15 +230,26 @@ if os.environ.get(INSIDE):
             self.assertEqual(self.service.commands, [])
 
         def test_matching_shows_white_while_it_is_adjusted(self):
+            white, c = ("ShowGame", [[255, 255, 255]] * 4), self.service.controller
             self.open("keyboard")
             page = self.window._pages["keyboard"][0]
-            spin(300)
-            self.assertEqual(self.service.commands, [])
             page._match.set_expanded(True)
             self.wait_for(lambda: self.sees("White Warmth"))
-            page._balance["warmth"].set_value(4)
-            self.wait_for(lambda: self.service.controller.state()["balance"]["warmth"] == 4)
-            self.wait_for(lambda: ("ShowGame", [[255, 255, 255]] * 4) in self.service.commands)
+            for value in (2, 3, 4):
+                page._balance["warmth"].set_value(value)
+            self.wait_for(lambda: c.state()["balance"]["warmth"] == 4)
+            # Nothing was lit yet, so it stays so, and only the last value was sent.
+            self.assertEqual(self.service.commands, [("SetBalance", {"on": True, "warmth": 4, "tint": 0})])
+            c.set_lighting(RED)
+            self.wait_for(lambda: self.window.state["lighting"])
+            page._balance["warmth"].set_value(5)
+            self.wait_for(lambda: white in self.service.commands)
+            self.row("Backlight").set_active(False)
+            self.wait_for(lambda: ("ShowGame", None) in self.service.commands)
+            self.assertFalse(page._showing_white)
+            self.wait_for(lambda: c.state()["lighting"] == {"kind": "off"})
+            page._balance["tint"].set_value(1)
+            self.assertTrue(page._showing_white)
             self.open("home")
             self.wait_for(lambda: not page._showing_white)
             page._match.set_enable_expansion(False)

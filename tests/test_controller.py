@@ -83,6 +83,13 @@ class ControllerTest(ControllerCase):
         self.assertEqual(self.make().state()["balance"], {"on": True, "warmth": 3, "tint": -2})
         self.assertEqual(self.player.balance, Balance(True, 3, -2))
 
+    def test_refused_balance_offers_another_try(self):
+        c = self.make()
+        with patch.object(self.player, "set_balance", side_effect=HardwareError("gone")), \
+                self.assertRaises(HardwareError):
+            c.set_balance({"warmth": 1})
+        self.assertEqual(c.state()["errors"], {"keyboard": "gone"})
+
     def test_builtin_effect_never_reports_paused(self):
         c = self.make()
         c.set_condition("battery", True)

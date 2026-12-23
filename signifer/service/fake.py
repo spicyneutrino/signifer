@@ -55,7 +55,7 @@ class FakePlayer:
 
     def set_balance(self, balance): self.balance = balance
 
-    def show(self, lighting, moving=False):
+    def show(self, lighting):
         self.shown.append(lighting)
         self._render = lambda _seconds: lighting.colors if lighting.effect == "static" else None
 

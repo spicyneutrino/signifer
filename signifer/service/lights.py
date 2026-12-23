@@ -17,7 +17,6 @@ class Lights:
         self._conditions: set[str] = set()
         self._alert: Builtin | None = None
         self._game: Builtin | None = None
-        self._playing = False  # the keyboard shows the game, so its next picture goes on from that
         self._showing: Lighting | None = None  # what the keyboard last accepted
         self._unsent = False  # the keyboard refused what it should be showing
         self._fallback: Builtin | None = None
@@ -121,9 +120,9 @@ class Lights:
                 # The keyboard picks these colors itself, and cannot make them darker.
                 self._player.play(imitate(lighting.effect, colors, speed), brightness)
             case Builtin():
-                self._player.show(lighting, moving=self._playing and lighting is self._game)
+                self._player.show(lighting)
             case Animated():
                 self._player.play(self._animation(lighting), lighting.brightness)
         self.error = None
-        self._showing, self._playing = lighting, lighting is self._game
+        self._showing = lighting
         self._player.set_paused(bool(self.paused))

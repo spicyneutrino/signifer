@@ -7,6 +7,7 @@ import time
 from collections import deque
 from collections.abc import Callable
 from dataclasses import replace
+from functools import partial
 
 from gi.repository import GLib, GLibUnix
 
@@ -79,8 +80,8 @@ class Keys:
 class Waves:
     """Waves that spread from the zones where keys were pressed."""
 
-    def __init__(self, clock):
-        self._clock = clock
+    def __init__(self, clock, rise_s=.08):
+        self._clock, self._rise_s = clock, rise_s
         self._waves = deque(maxlen=6)  # (when it started, zone, its number)
         self._count = 0
 
@@ -93,7 +94,7 @@ class Waves:
     def levels(self, zone: int):
         """How strongly each wave shows in a zone, 0 to 1, with its number."""
         now = self._clock()
-        return [(ripple(now - start, abs(zone - origin)), number) for start, origin, number in self._waves]
+        return [(ripple(now - start, abs(zone - origin), self._rise_s), number) for start, origin, number in self._waves]
 
 
 def _hue(number: int) -> tuple:
@@ -101,42 +102,49 @@ def _hue(number: int) -> tuple:
     return tuple(255 * c for c in colorsys.hsv_to_rgb(number * .382 % 1, 1, 1))
 
 
-def _light(grounds):
+# Each of these takes a change for the colors it mixes, as in Animation.mixed.
+
+def _light(grounds, change):
     """Waves of light, each in its own color, over dark zones."""
+    grounds = tuple(map(change, grounds))
+
     def zone(waves, z):
-        lit = [[level * c for c in _hue(number)] for level, number in waves.levels(z)]
+        lit = [[level * c for c in change(_hue(number))] for level, number in waves.levels(z)]
         return [max(channel) for channel in zip(*lit, grounds[z])]
     return lambda waves, _now: colors(zone(waves, z) for z in range(4))
 
 
-def _on(grounds, wave):
+def _on(grounds, wave, change):
     """Waves of one color over the zones."""
+    grounds, wave = tuple(map(change, grounds)), change(wave)
     return lambda waves, _now: colors(
         mix(grounds[z], wave, max((v for v, _ in waves.levels(z)), default=0)) for z in range(4))
 
 
-def _on_opposite(waves, now):
+def _on_opposite(change):
     # The background drifts through every color in two minutes, and waves have the opposite one.
-    ground, wave = ([255 * c for c in colorsys.hsv_to_rgb((now / 120 + shift) % 1, 1, 1)] for shift in (0, .5))
-    return _on((ground,) * 4, wave)(waves, now)
+    def draw(waves, now):
+        ground, wave = (tuple(255 * c for c in colorsys.hsv_to_rgb((now / 120 + shift) % 1, 1, 1))
+                        for shift in (0, .5))
+        return _on((ground,) * 4, wave, change)(waves, now)
+    return draw
 
 
 class Paint:
     """Each wave leaves its color behind."""
 
-    def __init__(self, clock):
-        self._clock, self._waves = clock, Waves(clock)
-        self._colors = [[c * .5 for c in _hue(0)]] * 4
+    def __init__(self, clock, waves, change=tuple):
+        self._clock, self._waves, self._change = clock, waves, change
+        self._colors = [[c * .5 for c in change(_hue(0))]] * 4
         self._drawn_at = clock()
-        self.press = self._waves.press
 
-    def render(self) -> Colors:
+    def render(self, _seconds=0) -> Colors:
         now = self._clock()
         passed, self._drawn_at = now - self._drawn_at, now
         for z in range(4):
             arrived = [number for level, number in self._waves.levels(z) if level]
             if arrived:
-                self._colors[z] = mix(self._colors[z], _hue(max(arrived)), 1 - math.exp(-passed / .15))
+                self._colors[z] = mix(self._colors[z], self._change(_hue(max(arrived))), 1 - math.exp(-passed / .15))
         return colors(self._colors)
 
 
@@ -218,23 +226,32 @@ def typing(keys: Keys, clock=time.monotonic) -> tuple[Animation, ...]:
             return draw()
         return Animation(id, name, 30, render, lambda: keys.start(press), keys.stop, still=still)
 
-    def waves(id, name, draw, recolor=None):
-        found = Waves(clock)
-        calm = draw(found, clock())  # so that a pause never holds half a wave
-        return replace(animation(id, name, found.press, lambda: draw(found, clock()), calm), recolor=recolor)
+    def waves(id, name, make, recolor=None, **rise):
+        found = Waves(clock, **rise)
+
+        def mixed(change):
+            draw = make(change)
+            return lambda _seconds: draw(found, clock())
+        render = mixed(tuple)
+        calm = render(0)  # so that a pause never holds half a wave
+        return replace(animation(id, name, found.press, lambda: render(0), calm), recolor=recolor, mixed=mixed)
 
     def mine(pair=MY_COLORS):
-        return waves("ripple-own", "My Ripple", _on((pair[0],) * 4, pair[1]), mine)
+        return waves("ripple-own", "My Ripple", partial(_on, (pair[0],) * 4, pair[1]), mine)
 
     def auto(grounds=DARK):
         # One choice for all zones: light and dark waves together could flash too often.
         bright = max(map(max, grounds)) >= LIT
-        return waves(AUTO, "Auto Ripple", _on(grounds, (0, 0, 0)) if bright else _light(grounds), auto)
-    paint, heat, bounce, wake = Paint(clock), Heat(clock), Bounce(clock), Wake(clock)
-    return (auto(), waves("ripple-light", "Light Ripple", _light(DARK)),
-            waves("ripple-dark", "Dark Ripple", _on(((255, 235, 210),) * 4, (0, 0, 0))),
+        if bright:  # over four colors, a quicker rise could flash more often
+            return waves(AUTO, "Auto Ripple", partial(_on, grounds, (0, 0, 0)), auto, rise_s=.16)
+        return waves(AUTO, "Auto Ripple", partial(_light, grounds), auto)
+    painted = Waves(clock)
+    paint, heat, bounce, wake = Paint(clock, painted), Heat(clock), Bounce(clock), Wake(clock)
+    return (auto(), waves("ripple-light", "Light Ripple", partial(_light, DARK)),
+            waves("ripple-dark", "Dark Ripple", partial(_on, ((255, 235, 210),) * 4, (0, 0, 0))),
             waves("ripple-color", "Color Ripple", _on_opposite), mine(),
-            animation("paint", "Paint", paint.press, paint.render),
+            replace(animation("paint", "Paint", painted.press, paint.render),
+                    mixed=lambda change: Paint(clock, painted, change).render),
             animation("heat", "Typing Heat", heat.press, heat.render),
             animation("bounce", "Bounce", bounce.press, bounce.render, DARK),
             animation("wake", "Wake Up", wake.press, wake.render, (ASLEEP,) * 4))

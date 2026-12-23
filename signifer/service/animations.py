@@ -3,9 +3,9 @@ import colorsys
 import math
 import random
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
-from ..model import ColorPair, Colors, OwnAnimation, colors_at
+from ..model import Color, ColorPair, Colors, OwnAnimation, colors_at
 
 _KNOTS = random.Random(16).choices([n / 255 for n in range(256)], k=4096)
 
@@ -21,10 +21,15 @@ class Animation:
     live: bool = False  # follows something other than time, so it keeps going while you are away
     still: Colors | None = None  # shown while paused, instead of the last colors
     recolor: Callable[[ColorPair | Colors], "Animation"] | None = None  # the same with the colors in Animated
+    # Given a change for single colors, the same render with each color changed before they mix.
+    mixed: Callable[[Callable[[Color], Color]], Callable[[float], Colors]] | None = None
 
 
 def own(animation: OwnAnimation) -> Animation:
-    return Animation(animation.id, animation.name, 30, lambda t: colors_at(animation.frames, t))
+    def mixed(change):
+        frames = tuple(replace(frame, colors=tuple(map(change, frame.colors))) for frame in animation.frames)
+        return lambda t: colors_at(frames, t)
+    return Animation(animation.id, animation.name, 30, mixed(lambda color: color), mixed=mixed)
 
 
 def colors(zones) -> Colors:

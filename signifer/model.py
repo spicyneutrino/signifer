@@ -63,7 +63,7 @@ class Balance:
 def balance_from_dict(data: object) -> Balance:
     """Parse untrusted input. Raises ValueError. Use dataclasses.asdict for the way back."""
     try:
-        return Balance(**dict(data))
+        return Balance(**data)
     except TypeError as error:
         raise ValueError(f"invalid color matching: {error}") from error
 

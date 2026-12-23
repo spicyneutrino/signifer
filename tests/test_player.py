@@ -77,11 +77,17 @@ class PlayerTest(unittest.TestCase):
         self.player.set_balance(Balance())
         self.now += .1
         self.run_loop()
-        self.assertTrue(60 < self.sent[-1][5] < 255)  # on its way
-        self.now += 5
-        self.run_loop()
         self.assertLess(self.sent[-1][5], 60)
         self.assertEqual(self.player.colors, ((255,) * 3,) * 4)  # the window shows the screen's
+
+    def test_new_balance_never_sends_a_refused_lighting(self):
+        self.player.show(RED)
+        self.broken = True
+        with self.assertRaises(HardwareError):
+            self.player.show(Builtin("static", ((0, 90, 255),) * 4))
+        self.broken = False
+        self.player.set_balance(Balance(warmth=1))
+        self.assertEqual(self.sent, [encode(RED)])
 
     def test_unchanged_frames_are_not_sent(self):
         self.player.play(COUNTER, 2)

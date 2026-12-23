@@ -207,7 +207,11 @@ class Controller:
     def set_balance(self, data: object) -> None:
         self._settings.balance = balance_from_dict(data)
         self._save()
-        self._player.set_balance(self._settings.balance)
+        try:
+            self._player.set_balance(self._settings.balance)
+        except HardwareError as error:
+            self.keyboard_failed(str(error))  # so that the window offers another try
+            raise
 
     def set_cooling(self, enabled: bool) -> None:
         self._settings.cooling = enabled
