@@ -12,6 +12,12 @@ PATH = "/org/legioncontrols/Service"
 #   "lighting": {lighting}|null, "last_lit": {lighting}|null, "paused": [reasons], "pause_on_battery": bool,
 #   "animations": [{"id": str, "name": str}], "errors": {"keyboard"|"power"|"battery"|"config": str}}
 # "profile" is null with no "power" error when a TuneD profile outside our three is active.
+# Automation and cooling:
+#   "refresh_hz": int|null, "refresh_rates": [int],
+#   "cooling": {"available": bool, "enabled": bool, "level": "warm"|"hot"|null, "paused": bool, "problem": str|null},
+#   "scenes": [{scene}], "rules": [{rule}], "active_rule": trigger|null, "alerts": [enabled alert names],
+#   "charge_full_once": bool, "gpu_users": [process names; only filled while the GPU is awake]
+# "profile" stays the user's own choice while cooling is active.
 # "paused" reasons are "battery", "idle" and "locked"; it is empty unless an animation is paused.
 XML = f"""
 <node><interface name="{NAME}">
@@ -20,6 +26,13 @@ XML = f"""
   <method name="SetChargeLimit"><arg name="enabled" type="b" direction="in"/></method>
   <method name="SetLighting"><arg name="lighting" type="s" direction="in"/></method>
   <method name="SetPauseOnBattery"><arg name="enabled" type="b" direction="in"/></method>
+  <method name="SetRefresh"><arg name="hz" type="i" direction="in"/></method>
+  <method name="SetCooling"><arg name="enabled" type="b" direction="in"/></method>
+  <method name="ApplyScene"><arg name="id" type="s" direction="in"/></method>
+  <method name="SetScenes"><arg name="scenes" type="s" direction="in"/></method>
+  <method name="SetRules"><arg name="rules" type="s" direction="in"/></method>
+  <method name="SetAlerts"><arg name="alerts" type="s" direction="in"/></method>
+  <method name="SetChargeFullOnce"><arg name="enabled" type="b" direction="in"/></method>
   <signal name="Changed"/>
 </interface></node>
 """
@@ -51,6 +64,27 @@ class Client:
 
     def set_pause_on_battery(self, enabled: bool, done: Done) -> None:
         self._call("SetPauseOnBattery", GLib.Variant("(b)", (enabled,)), done)
+
+    def set_refresh(self, hz: int, done: Done) -> None:
+        self._call("SetRefresh", GLib.Variant("(i)", (hz,)), done)
+
+    def set_cooling(self, enabled: bool, done: Done) -> None:
+        self._call("SetCooling", GLib.Variant("(b)", (enabled,)), done)
+
+    def apply_scene(self, id: str, done: Done) -> None:
+        self._call("ApplyScene", GLib.Variant("(s)", (id,)), done)
+
+    def set_scenes(self, scenes: list[dict], done: Done) -> None:
+        self._call("SetScenes", GLib.Variant("(s)", (json.dumps(scenes),)), done)
+
+    def set_rules(self, rules: list[dict], done: Done) -> None:
+        self._call("SetRules", GLib.Variant("(s)", (json.dumps(rules),)), done)
+
+    def set_alerts(self, alerts: list[str], done: Done) -> None:
+        self._call("SetAlerts", GLib.Variant("(s)", (json.dumps(alerts),)), done)
+
+    def set_charge_full_once(self, enabled: bool, done: Done) -> None:
+        self._call("SetChargeFullOnce", GLib.Variant("(b)", (enabled,)), done)
 
     def _call(self, method, args, done):
         def finish(bus, result):
