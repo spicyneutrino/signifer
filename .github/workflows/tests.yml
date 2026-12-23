@@ -1,0 +1,34 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    container: registry.fedoraproject.org/fedora:45
+    timeout-minutes: 15
+    steps:
+      - name: Install what the tests need
+        run: >
+          dnf -y install --setopt=install_weak_deps=False python3-gobject gobject-introspection gtk4 libadwaita
+          dbus-daemon systemd util-linux
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the tests
+        shell: bash
+        run: |
+          useradd tester  # the installer refuses root
+          cp -r . /home/tester/signifer
+          chown -R tester: /home/tester/signifer
+          install -d -m 700 -o tester /run/user/tester  # systemd-analyze needs one
+          cd /home/tester/signifer
+          runuser -u tester -- env HOME=/home/tester XDG_RUNTIME_DIR=/run/user/tester /usr/bin/python3 -W ignore -m unittest 2>&1 | tee /tmp/tests.log
+          # A skipped test means something is missing here, so only a plain OK passes.
+          grep -qx OK /tmp/tests.log
