@@ -16,7 +16,7 @@ class Keyboard(FakePlayer):
     """A keyboard that can be unplugged."""
     broken = False
 
-    def show(self, lighting):
+    def show(self, lighting, moving=False):
         if self.broken:
             raise HardwareError("unplugged")
         super().show(lighting)

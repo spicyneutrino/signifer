@@ -8,8 +8,8 @@ from pathlib import Path
 
 from gi.repository import GLib
 
-from ..model import (AUTO, PROFILES, Animated, Builtin, HardwareError, Off, Scene, lighting_from_dict, lighting_to_dict,
-                     scene_to_dict)
+from ..model import (AUTO, PROFILES, Animated, Builtin, HardwareError, Off, Scene, balance_from_dict, lighting_from_dict,
+                     lighting_to_dict, scene_to_dict)
 from . import animations as gallery
 from . import config
 from .advanced import MODES
@@ -50,6 +50,7 @@ class Controller:
         self._saved: str | None = None  # what the file holds
         self._animations = animations | {a.id: gallery.own(a) for a in settings.animations}  # shared with Lights
         self._player = player
+        player.set_balance(settings.balance)
         self._lights = Lights(player, self._animations, settings.lighting, settings.pause_on_battery)
         self._cooling = Cooling(power, sensors, changed, self._remember_base)
         self._alerts = Alerts()
@@ -117,6 +118,7 @@ class Controller:
             "last_lit": settings.last_lit and lighting_to_dict(settings.last_lit),
             "paused": self._lights.paused,
             "pause_on_battery": settings.pause_on_battery,
+            "balance": asdict(settings.balance),
             "animations": [{"id": a.id, "name": a.name} for a in self._animations.values()],
             "own_animations": [asdict(a) for a in settings.animations],
             "cooling": self._cooling.state(),
@@ -201,6 +203,11 @@ class Controller:
         self._settings.pause_on_battery = enabled
         self._lights.set_pause_on_battery(enabled)
         self._save()
+
+    def set_balance(self, data: object) -> None:
+        self._settings.balance = balance_from_dict(data)
+        self._save()
+        self._player.set_balance(self._settings.balance)
 
     def set_cooling(self, enabled: bool) -> None:
         self._settings.cooling = enabled

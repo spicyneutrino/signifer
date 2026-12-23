@@ -47,6 +47,28 @@ def _check_brightness(value):
 
 
 @dataclass(frozen=True)
+class Balance:
+    """How to make the keyboard's lights look like the screen. Keyboards differ, so the user can adjust it."""
+    on: bool = True
+    warmth: int = 0  # -10 is the coolest white, 10 the warmest
+    tint: int = 0  # -10 is the greenest, 10 the pinkest
+
+    def __post_init__(self):
+        if type(self.on) is not bool:
+            raise ValueError("matching the screen must be on or off")
+        if any(type(value) is not int or not -10 <= value <= 10 for value in (self.warmth, self.tint)):
+            raise ValueError("warmth and tint must be whole numbers from -10 to 10")
+
+
+def balance_from_dict(data: object) -> Balance:
+    """Parse untrusted input. Raises ValueError. Use dataclasses.asdict for the way back."""
+    try:
+        return Balance(**dict(data))
+    except TypeError as error:
+        raise ValueError(f"invalid color matching: {error}") from error
+
+
+@dataclass(frozen=True)
 class Off:
     pass
 

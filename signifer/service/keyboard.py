@@ -1,20 +1,47 @@
 """The four-zone keyboard: message format and hidraw access."""
 import fcntl
 import os
+from collections.abc import Sequence
 from pathlib import Path
 
-from ..model import Builtin, HardwareError
+from ..model import Balance, Builtin, Color, HardwareError
 
 # 4-zone keyboards that take the same message. Only c994 has been tried on a real laptop.
 PRODUCTS = ("C955", "C963", "C965", "C973", "C975", "C983", "C984", "C985", "C993", "C994", "C995")
 _EFFECT_CODES = {"static": 1, "breath": 3, "wave-left": 4, "wave-right": 4, "smooth": 6}
 
 
-def encode(lighting: Builtin) -> bytes:
+# Red and green next to blue in a white like the screen's. The blue light is weak, so equal parts look yellow.
+# Found by eye on another 83DG: github.com/addVICEdev/Keyboard-Konf
+_WHITE = .19, .144, 1
+Shares = tuple[float, float, float]
+AS_IS = 1, 1, 1
+
+
+def shares(color: Color, balance: Balance) -> Shares:
+    """How much of its red, green and blue to send, so that the light has the hue the color has on a screen.
+    Its strongest part stays as strong, because the keyboard has little light to spare."""
+    if not balance.on:
+        return AS_IS
+    warmer, pinker = 2 ** (balance.warmth / 5), 2 ** (balance.tint / 10)
+    white = _WHITE[0] * warmer, _WHITE[1] * warmer / pinker, _WHITE[2]
+    # Screens follow a curve, and the keyboard does not. The 1 is for parts that are off, but may come on.
+    parts = [_light(max(v, 1)) / max(v, 1) * w for v, w in zip(color, white)]
+    strongest = max(part * v for part, v in zip(parts, color))
+    return tuple(part * max(color) / strongest for part in parts) if strongest else AS_IS
+
+
+def _light(value: int) -> float:
+    """How bright a screen shows this value, from 0 to 1. The curve is that of sRGB."""
+    return value / 255 / 12.92 if value <= 10 else ((value / 255 + .055) / 1.055) ** 2.4
+
+
+def encode(lighting: Builtin, zones: Sequence[Shares] = (AS_IS,) * 4) -> bytes:
     message, part = bytearray(33), min(lighting.brightness, 1)
     message[:5] = (0xCC, 0x16, _EFFECT_CODES[lighting.effect], lighting.speed, max(int(lighting.brightness), 1))
     match lighting.effect:
-        case "static" | "breath": message[5:17] = (round(v * part) for color in lighting.colors for v in color)
+        case "static" | "breath": message[5:17] = (min(round(v * share * part), 255) for color, zone in zip(
+            lighting.colors, zones) for v, share in zip(color, zone))
         case "wave-right": message[18] = 1
         case "wave-left": message[19] = 1
     return bytes(message)

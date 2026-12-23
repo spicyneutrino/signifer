@@ -3,7 +3,7 @@ from unittest import mock
 
 from gi.repository import GLib
 
-from signifer.model import Builtin, HardwareError
+from signifer.model import Balance, Builtin, HardwareError
 from signifer.service import player as player_module
 from signifer.service.animations import Animation
 from signifer.service.keyboard import encode
@@ -64,6 +64,24 @@ class PlayerTest(unittest.TestCase):
         self.assertEqual(self.sent[-1][4:6], bytes([1, 2]))
         self.player.show(Builtin("smooth", color(1)))
         self.assertIsNone(self.player.colors)
+
+    def test_new_balance_changes_the_light_but_not_the_animation(self):
+        white = Animation("white", "White", 200, lambda t: ((255,) * 3,) * 4)
+        self.player.set_balance(Balance())
+        self.assertEqual(self.sent, [])  # nothing is lit yet
+        self.player.show(Builtin("static", ((255,) * 3,) * 4))
+        self.assertLess(self.sent[-1][5], 60)
+        self.player.set_balance(Balance(on=False))
+        self.assertEqual(self.sent[-1][5:8], b"\xff" * 3)
+        self.player.play(white, 2)
+        self.player.set_balance(Balance())
+        self.now += .1
+        self.run_loop()
+        self.assertTrue(60 < self.sent[-1][5] < 255)  # on its way
+        self.now += 5
+        self.run_loop()
+        self.assertLess(self.sent[-1][5], 60)
+        self.assertEqual(self.player.colors, ((255,) * 3,) * 4)  # the window shows the screen's
 
     def test_unchanged_frames_are_not_sent(self):
         self.player.play(COUNTER, 2)

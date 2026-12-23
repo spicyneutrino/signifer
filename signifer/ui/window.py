@@ -253,6 +253,9 @@ class Window(Adw.ApplicationWindow):
     def set_pause_on_battery(self, enabled: bool):
         self._send(self._client.set_pause_on_battery, enabled)
 
+    def set_balance(self, balance: dict):
+        self._send_value("balance", self._client.set_balance, balance)
+
     def set_refresh(self, hz: int):
         self._send_value("refresh_hz", self._client.set_refresh, hz)
 

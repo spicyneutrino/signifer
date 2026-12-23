@@ -79,6 +79,8 @@ class ServerTest(unittest.TestCase):
         self.call("SetChargeLimit", "(b)", False)
         self.call("SetLighting", "(s)", json.dumps(AURORA))
         self.call("SetPauseOnBattery", "(b)", False)
+        self.call("SetBalance", "(s)", '{"on": false}')
+        self.assertFalse(self.state()["balance"]["on"])
         self.assertEqual((self.power.profile, self.power.charge_limit), ("performance", False))
         self.assertEqual(self.player.shown, [("aurora", 2)])
         state = self.state()

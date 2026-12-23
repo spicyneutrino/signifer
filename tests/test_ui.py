@@ -132,7 +132,7 @@ if os.environ.get(INSIDE):
                 return invocation.return_value(GLib.Variant("(s)", (json.dumps(self.controller.advanced()),)))
             value, = parameters.unpack()
             if method in ("SetLighting", "SetScenes", "SetRules", "SetAlerts", "SetAnimations",
-                          "SetAdvanced", "ShowGame"):
+                          "SetAdvanced", "ShowGame", "SetBalance"):
                 value = json.loads(value)
             self.commands.append((method, value))
             def done(error=None):
@@ -148,6 +148,7 @@ if os.environ.get(INSIDE):
                     case "ShowGame": done(self.controller.show_game(value))
                     case "SetLighting": done(self.controller.set_lighting(value))
                     case "SetPauseOnBattery": done(self.controller.set_pause_on_battery(value))
+                    case "SetBalance": done(self.controller.set_balance(value))
                     case "SetRefresh": self.controller.set_refresh(value, done)
                     case "SetCooling": done(self.controller.set_cooling(value))
                     case "SetChargeFullOnce": self.controller.set_charge_full_once(value, done)
@@ -227,6 +228,21 @@ if os.environ.get(INSIDE):
             self.wait_for(lambda: not self.row("Backlight").get_active())
             spin(400)
             self.assertEqual(self.service.commands, [])
+
+        def test_matching_shows_white_while_it_is_adjusted(self):
+            self.open("keyboard")
+            page = self.window._pages["keyboard"][0]
+            spin(300)
+            self.assertEqual(self.service.commands, [])
+            page._match.set_expanded(True)
+            self.wait_for(lambda: self.sees("White Warmth"))
+            page._balance["warmth"].set_value(4)
+            self.wait_for(lambda: self.service.controller.state()["balance"]["warmth"] == 4)
+            self.wait_for(lambda: ("ShowGame", [[255, 255, 255]] * 4) in self.service.commands)
+            self.open("home")
+            self.wait_for(lambda: not page._showing_white)
+            page._match.set_enable_expansion(False)
+            self.wait_for(lambda: not self.service.controller.state()["balance"]["on"])
 
         def test_failed_command_explains_and_restores(self):
             self.service.power.set_charge_limit = lambda _, done: done("The battery refused")
