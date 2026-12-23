@@ -23,6 +23,12 @@ app=$data/legion-controls
 unit=$data/systemd/user/legion-controls.service
 
 if $systemd && [[ -e $unit ]]; then
+    # Give back what a rule, a full charge or Smart Cooling changed for a while.
+    if systemctl --user --quiet is-active legion-controls.service; then
+        gdbus call --session --timeout 40 --dest org.legioncontrols.Service \
+            --object-path /org/legioncontrols/Service --method org.legioncontrols.Service.Restore >/dev/null ||
+            echo "Some settings could not be restored. Check your power mode and charge limit." >&2
+    fi
     systemctl --user disable --now legion-controls.service
 fi
 rm -rf "$app/legion_controls" "$app/tuned" "$app/.staging"

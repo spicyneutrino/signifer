@@ -18,6 +18,7 @@ class FakePower:
         self._changed = changed
         self.profile, self.charge_limit, self.errors = "balanced", True, {}
         self.tuned, self.cooling_available = "balanced", True
+        self.ready, self.lasting_profile = True, None
 
     def start(self): pass
 
@@ -58,7 +59,7 @@ class FakeSession:
 class FakeDisplay:
     def __init__(self, changed=lambda: None):
         self._changed = changed
-        self.refresh_hz, self.rates = 165, [60, 165]
+        self.refresh_hz, self.rates, self.ready = 165, [60, 165], True
 
     def start(self): pass
 

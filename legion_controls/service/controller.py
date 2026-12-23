@@ -11,13 +11,14 @@ from ..model import PROFILES, Animated, Off, Scene, lighting_from_dict, lighting
 from . import config
 from .alerts import Alerts
 from .automation import Automation
-from .cooling import Cooling
+from .cooling import FIRMWARE, Cooling
 from .lights import Lights
 
 Done = Callable[[str | None], None]  # receives an error message, or None on success
 
 TICK_S = 5
 GPU_USERS_S = 10  # finding them takes about 40 ms, so not at every look
+DISPLAY_S = 60  # how long rules wait for the screen's refresh rate at startup
 
 
 class Controller:
@@ -37,6 +38,7 @@ class Controller:
             settings = config.Settings()
             self.errors["config"] = f"Settings could not be read: {error}"
         self._settings = settings
+        self._saved: str | None = None  # what the file holds
         self._lights = Lights(player, animations, settings.lighting, settings.pause_on_battery)
         self._cooling = Cooling(power, sensors, changed, self._remember_base)
         self._alerts = Alerts()
@@ -46,6 +48,7 @@ class Controller:
         self._on_battery: bool | None = None
         self._limit_due = self._restoring_limit = False  # the charge limit has to come back
         self._timer = 0
+        self._started_at: float | None = None
         self._ready = False
         self._gpu_users, self._gpu_looked = [], float("-inf")
 
@@ -53,6 +56,7 @@ class Controller:
 
     def start(self) -> None:
         """Call after Power has started."""
+        self._started_at = time.monotonic()
         self._lights.resend()
         self._cooling.start(self._settings.cooling_base)
         self._cooling.set_enabled(self._settings.cooling)
@@ -61,6 +65,26 @@ class Controller:
 
     def stop(self, done: Done) -> None:
         self._cooling.release(done)
+
+    def restore(self, done: Done) -> None:
+        """Give back everything a rule, a full charge or cooling changed, before the app is removed.
+
+        Rules then stay inactive until the service starts again."""
+        self._started_at, self._ready = None, False
+        problems, waiting = [], 1
+
+        def finish(error):
+            nonlocal waiting
+            waiting -= 1
+            if error:
+                problems.append(error)
+            if not waiting:
+                self._keep_held()
+                self._cooling.release(lambda error: done("; ".join(problems + [error] * bool(error)) or None))
+        if self._settings.charge_full_once:
+            waiting += 1
+            self.set_charge_full_once(False, finish)
+        self._automation.undo(finish)
 
     def state(self) -> dict:
         settings, reading = self._settings, self._sensors.read()
@@ -93,23 +117,19 @@ class Controller:
     def set_profile(self, profile: str, done: Done) -> None:
         if profile not in PROFILES:
             raise ValueError(f"unknown power mode {profile!r}")
-        self._track("profile", profile, self._cooling.choose, done)
+        self._change("profile", profile, self._claiming("profile", profile, done))
 
     def set_charge_limit(self, enabled: bool, done: Done) -> None:
-        def finish(error):
-            if not error and self._settings.charge_full_once:
-                self._settings.charge_full_once = False
-                self._save()
-            done(error)
-        self._track("charge_limit", enabled, self._power.set_charge_limit, finish)
+        self._change("charge_limit", enabled, self._claiming("charge_limit", enabled, done))
 
     def set_refresh(self, hz: int, done: Done) -> None:
-        self._track("refresh_hz", hz, self._display.set_refresh, done)
+        self._change("refresh_hz", hz, self._claiming("refresh_hz", hz, done))
 
     def set_lighting(self, data: object) -> None:
         lighting = lighting_from_dict(data)
         self._check_animation(lighting)
         self._set_lighting(lighting)
+        self._claim(lighting=lighting)
         self._save()
 
     def set_pause_on_battery(self, enabled: bool) -> None:
@@ -131,6 +151,8 @@ class Controller:
         def finish(error):
             if error:
                 self._limit_due = not enabled  # it has to come back, so the tick tries again
+            else:
+                self.errors.pop("full_charge", None)
             if bool(error) == enabled:
                 self._settings.charge_full_once = False
             self._save()
@@ -169,21 +191,22 @@ class Controller:
         scene = next((s for s in self._settings.scenes if s.id == id), None)
         if scene is None:
             raise ValueError("That scene no longer exists")
-        self._apply(scene, done)
+        self._apply(scene, done, self._claiming)
 
-    def _apply_rule(self, scene: Scene) -> None:
-        self._settings.held = self._automation.held
+    def _apply_rule(self, scene: Scene, done: Done) -> None:
+        self._keep_held()  # saved first, so that a restart can undo it
 
-        def done(error):
+        def finish(error):
             if error:
                 self.errors["rules"] = f"{scene.name}: {error}"
             else:
                 self.errors.pop("rules", None)
+            done(error)
+            self._keep_held()
             self._changed()
-        self._apply(scene, done)
-        self._save()
+        self._apply(scene, finish)
 
-    def _apply(self, scene: Scene, done: Done) -> None:
+    def _apply(self, scene: Scene, done: Done, wrap=lambda _name, _value, done: done) -> None:
         """Set every value the scene names. One failure does not stop the others."""
         now, problems, waiting = self._current(), [], 1
 
@@ -195,24 +218,56 @@ class Controller:
             if not waiting:
                 done("; ".join(problems) or None)
 
-        for name, change in (("profile", self.set_profile), ("refresh_hz", self.set_refresh),
-                             ("charge_limit", self.set_charge_limit)):
+        for name in ("profile", "refresh_hz", "charge_limit"):
             value = getattr(scene, name)
-            if value is not None and value != getattr(now, name):
-                waiting += 1
-                change(value, finish)
+            if value is None:
+                continue
+            waiting += 1
+            in_place = self._has_mode(value) if name == "profile" else value == getattr(now, name)
+            if in_place:
+                wrap(name, value, finish)(None)
+            else:
+                self._change(name, value, wrap(name, value, finish))
         problem = None
-        if scene.lighting is not None and scene.lighting != now.lighting:
+        if scene.lighting is not None:
             try:
-                self._set_lighting(scene.lighting)
+                if scene.lighting != now.lighting:
+                    self._set_lighting(scene.lighting)
             except Exception as error:
                 problem = str(error)
+            wrap("lighting", scene.lighting, lambda _error: None)(problem)
             self._save()
         finish(problem)
 
+    def _has_mode(self, profile: str) -> bool:
+        if "profile" in self._pending:
+            return self._pending["profile"] == profile
+        # A missed Fn+Q leaves the firmware in another mode. Cooling does so on purpose.
+        firmware = FIRMWARE.get(self._sensors.read().firmware_profile, profile)
+        return self._cooling.base == profile and (firmware == profile or bool(self._cooling.state()["level"]))
+
+    def _claiming(self, name: str, value: object, done: Done) -> Done:
+        """done, for a value the user chose: once in place, it stays when a rule ends."""
+        def finish(error):
+            if not error:
+                self._claim(**{name: value})
+            done(error)
+        return finish
+
+    def _claim(self, **values) -> None:
+        self._automation.claim(**values)
+        self.errors.pop("rules", None)  # comes back if undoing the rule still fails
+        self._keep_held()
+
+    def _keep_held(self) -> None:
+        if self._settings.held != self._automation.held:
+            self._settings.held = self._automation.held
+            self._save()
+        self._run_timer()
+
     def _current(self) -> Scene:
         """What the user has now, counting changes that are still on their way."""
-        values = {"profile": self._cooling.base, "refresh_hz": self._display.refresh_hz,
+        values = {"profile": self._power.lasting_profile or self._cooling.base, "refresh_hz": self._display.refresh_hz,
                   "charge_limit": self._charge_limit(), "lighting": self._settings.lighting}
         return Scene("now", "Now", **(values | self._pending))
 
@@ -249,28 +304,25 @@ class Controller:
 
     def tick(self) -> bool:
         """Every 5 s, only while a rule, an alert or a full charge needs it."""
-        # The first look waits until the user's own values are known, so that a rule can give them back.
-        self._ready = self._ready or self._power.tuned is not None or "power" in self._power.errors
         self._evaluate()
         return GLib.SOURCE_CONTINUE
 
     def _evaluate(self) -> None:
+        # The first look waits until the user's own values are known, so that a rule can give them back.
+        self._ready = self._ready or self._started_at is not None and self._power.ready and (
+            self._display.ready or time.monotonic() - self._started_at >= DISPLAY_S)
         if not self._ready:
             return
         reading = self._sensors.read()
         # UPower's signal can come before /sys shows the change, or after.
         on_ac = reading.on_ac if self._on_battery is None else not self._on_battery
         before = self._active_rule, self._lights.error
-        rule_error = self.errors.pop("rules", None)
         self._active_rule = self._automation.update(self._settings.rules, self._settings.scenes, {
             "on_ac": on_ac, "battery_pct": reading.battery_pct, "game": self._games.running,
             "time": datetime.now().strftime("%H:%M")})
-        if rule_error and self._active_rule == before[0]:
-            self.errors.setdefault("rules", rule_error)  # still about the active rule
-        if self._settings.held != self._automation.held:
-            self._settings.held = self._automation.held
-            self._save()
-            self._run_timer()
+        if not self._active_rule and not self._automation.held:
+            self.errors.pop("rules", None)
+        self._keep_held()
         self._lights.set_alert(self._alerts.update(reading, self._settings.alerts))
         full = reading.battery_pct is not None and reading.battery_pct >= 99 and reading.charging is False
         if self._settings.charge_full_once and (self._limit_due or full or reading.battery_pct == 100):
@@ -283,8 +335,10 @@ class Controller:
     def _end_full_charge(self):
         """Put the limit back."""
         if not self._restoring_limit:
-            def finish(_error):
+            def finish(error):
                 self._restoring_limit = False
+                if error:
+                    self.errors["full_charge"] = f"The charge limit is still off. {error}"
                 self._changed()
             self._restoring_limit = True
             self.set_charge_full_once(False, finish)
@@ -293,14 +347,20 @@ class Controller:
         """The user's setting. Charging to full once does not change it."""
         return True if self._settings.charge_full_once else self._power.charge_limit
 
-    def _track(self, name, value, change, done):
-        self._pending[name] = value
-
+    def _change(self, name, value, done):
+        """Ask the hardware for a new power mode, refresh rate or charge limit."""
         def finish(error):
             if self._pending.get(name) == value:
                 del self._pending[name]
+            if name == "charge_limit" and not error and self._settings.charge_full_once:
+                self._settings.charge_full_once = False
+                self.errors.pop("full_charge", None)
+                self._save()
+                self._run_timer()
             done(error)
-        change(value, finish)
+        self._pending[name] = value
+        {"profile": self._cooling.choose, "refresh_hz": self._display.set_refresh,
+         "charge_limit": self._power.set_charge_limit}[name](value, finish)
 
     def _check_animation(self, lighting):
         if isinstance(lighting, Animated) and lighting.id not in self._animations:
@@ -337,9 +397,12 @@ class Controller:
         self._save()
 
     def _save(self) -> None:
-        try:
-            config.save(self._path, self._settings)
-            self.errors.pop("config", None)
-        except OSError as error:
-            self.errors["config"] = f"Settings could not be saved: {error}"
+        text = config.dump(self._settings)
+        if text != self._saved:
+            try:
+                config.save(self._path, text)
+                self._saved = text
+                self.errors.pop("config", None)
+            except OSError as error:
+                self.errors["config"] = f"Settings could not be saved: {error}"
         self._changed()

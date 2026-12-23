@@ -24,6 +24,7 @@ class Display:
         self._queue: list[tuple[int, Done]] = []  # the first one is being applied
         self.refresh_hz: int | None = None
         self.rates: list[int] = []
+        self.ready = False  # the screen has been read at least once
 
     def start(self) -> None:
         self._bus.signal_subscribe(MUTTER, MUTTER, "MonitorsChanged", PATH, None,
@@ -75,6 +76,7 @@ class Display:
             if error:
                 logging.warning("Reading the screen settings failed: %s", error)
             else:
+                self.ready = True
                 self._update(state[1])
             then()
         self._call("GetCurrentState", None, read)

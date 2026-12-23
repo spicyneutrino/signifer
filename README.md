@@ -50,6 +50,11 @@ Smart Cooling eases the CPU off when it stays hot, then returns to your power mo
 sudo packaging/setup-cooling.sh
 ```
 
+That runs a script from this folder as administrator, so read
+[setup-cooling.sh](packaging/setup-cooling.sh) and the two profiles first. It only copies those two
+files to `/etc/tuned/profiles`. Any program running as you could change files in this folder, so check
+them again before you run it later: `git status packaging` lists changes.
+
 Then turn it on in the Performance page. It pauses for 10 minutes when you change the mode yourself.
 The laptop's own temperature protection always stays in charge.
 
@@ -72,7 +77,8 @@ packaging/uninstall.sh
 ```
 
 This keeps your settings in `~/.config/legion-controls`. Add `--purge` to delete them too.
-The power mode, charge limit and keyboard colors stay as you last set them.
+Anything a rule, a full charge or Smart Cooling changed goes back first. The power mode, charge limit
+and keyboard colors then stay as you last set them.
 To remove the cooling profiles, run `sudo packaging/setup-cooling.sh --remove`.
 If you added the udev rule, remove it with `sudo rm /etc/udev/rules.d/70-legion-controls.rules`.
 

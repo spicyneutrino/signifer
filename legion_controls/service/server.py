@@ -72,6 +72,7 @@ class Server:
                     done()
                 case "SetChargeFullOnce": self._controller.set_charge_full_once(*args, done)
                 case "ApplyScene": self._controller.apply_scene(*args, done)
+                case "Restore": self._controller.restore(done)
                 case "SetScenes":
                     self._controller.set_scenes(json.loads(args[0]))
                     done()

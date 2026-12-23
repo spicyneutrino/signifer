@@ -101,7 +101,12 @@ class PackagingTest(unittest.TestCase):
     def test_service_is_restarted_on_install_and_stopped_on_uninstall(self):
         self.run_script("install.sh")
         self.assertIn("--user restart legion-controls.service", self.systemctl_log.read_text())
+        gdbus = self.systemctl_log.with_name("bin") / "gdbus"
+        gdbus.write_text((gdbus.parent / "systemctl").read_text())
+        gdbus.chmod(0o755)
         self.run_script("uninstall.sh")
+        log = self.systemctl_log.read_text()
+        self.assertLess(log.index("Service.Restore"), log.index("disable --now"))
         self.assertIn("--user disable --now legion-controls.service",
                       self.systemctl_log.read_text())
         self.assertFalse(self.app.exists())

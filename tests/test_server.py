@@ -88,6 +88,13 @@ class ServerTest(unittest.TestCase):
                      ("SetChargeFullOnce", "(b)", False)):
             self.call(*call)
 
+    def test_restore_reaches_the_service(self):
+        self.start()
+        self.call("SetChargeFullOnce", "(b)", True)
+        self.assertFalse(self.power.charge_limit)
+        self.assertIsNone(self.call("Restore")[1])
+        self.assertTrue(self.power.charge_limit)
+
     def test_refusals_reach_the_window(self):
         self.start()
         self.power.set_profile = lambda _profile, done: done("TuneD refused")

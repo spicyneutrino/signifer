@@ -70,7 +70,7 @@ def _profile(value):
 
 
 def _held(value):
-    applied, own = scenes_from(value)
+    applied, own = map(scene_from_dict, _list(value))  # their ids may be equal
     return applied, own
 
 
@@ -109,13 +109,17 @@ def set_aside(path: Path) -> Path:
     return path.replace(path.with_name(path.name + ".bad"))
 
 
-def save(path: Path, settings: Settings) -> None:
+def dump(settings: Settings) -> str:
+    return json.dumps(settings.unknown | {name: write(getattr(settings, name))
+                                          for name, (_, write) in _FIELDS.items()}, indent=2)
+
+
+def save(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = settings.unknown | {name: write(getattr(settings, name)) for name, (_, write) in _FIELDS.items()}
     fd, temporary = tempfile.mkstemp(dir=path.parent)
     try:
         with os.fdopen(fd, "w") as file:
-            json.dump(data, file, indent=2)
+            file.write(text)
             file.flush()
             os.fsync(file.fileno())
         os.replace(temporary, path)

@@ -333,8 +333,8 @@ class CoolingTest(unittest.TestCase):
         self.assertEqual(laptop.names, [WARM, HOT, TUNED["performance"]])
         self.assertFalse(laptop.cooling.state()["paused"])
         laptop.heat = lambda _: 95
-        laptop.run(20)
-        self.assertEqual(laptop.tuned, HOT)
+        laptop.run(40)
+        self.assertEqual(laptop.names[3:], [WARM, HOT])
 
     def test_release_waits_for_a_pending_switch(self):
         laptop, results = self.laptop(temperature=88), []

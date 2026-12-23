@@ -273,6 +273,145 @@ class ControllerTest(unittest.TestCase):
         c.tick()
         self.assertEqual(self.player.shown[-1].effect, "static")
 
+    def play(self, c, running=True):
+        self.games.running = running
+        self.games.changed()
+
+    def with_game_rule(self):
+        c = self.started()
+        c.set_rules([{"trigger": "game", "scene": "gaming"}])
+        self.play(c)
+        self.assertEqual(self.power.profile, "performance")
+        return c
+
+    def test_what_the_user_chooses_during_a_rule_stays(self):
+        for choose in (lambda c: c.set_profile("performance", self.assertIsNone),
+                       lambda c: c.apply_scene("gaming", self.assertIsNone)):
+            self.power.profile = self.power.tuned = "balanced"
+            c = self.with_game_rule()
+            choose(c)
+            self.play(c, False)
+            self.assertEqual(self.power.profile, "performance")
+
+    def test_failed_undo_is_tried_again_and_then_the_error_goes(self):
+        c = self.with_game_rule()
+        working, self.power.set_profile = self.power.set_profile, lambda _, done: done("busy")
+        self.play(c, False)
+        self.assertIn("rules", c.state()["errors"])
+        self.power.set_profile = working
+        c.tick()
+        self.assertEqual((self.power.profile, c.state()["errors"]), ("balanced", {}))
+        self.assertIsNone(json.loads(self.path.read_text())["held"])
+
+    def test_scene_named_like_the_users_settings_survives_a_restart(self):
+        c = self.started()
+        c.set_scenes([{"id": "your-settings", "name": "Your settings", "profile": "performance"}])
+        c.set_rules([{"trigger": "game", "scene": "your-settings"}])
+        self.play(c)
+        state = self.started().state()
+        self.assertEqual((len(state["scenes"]), state["errors"]), (1, {}))
+
+    def test_rules_wait_until_the_users_values_are_known(self):
+        self.started().set_rules([{"trigger": "ac", "scene": "gaming"}])
+        self.power.profile = self.power.tuned = "balanced"
+        self.path.write_text(self.path.read_text().replace('"held"', '"old_held"'))
+        self.read()
+        self.display.ready = False
+        c = self.started()
+        self.assertEqual(self.power.profile, "balanced")
+        c._started_at -= 61  # a screen that never answers does not stop the rules
+        c.tick()
+        self.assertEqual(self.power.profile, "performance")
+
+    def test_saved_rules_start_without_another_event(self):
+        self.started().set_rules([{"trigger": "game", "scene": "gaming"}])
+        c = self.make()
+        c.start()
+        self.addCleanup(GLib.source_remove, c._timer)
+        self.play(c)
+        self.assertEqual((self.power.profile, c.state()["active_rule"]), ("performance", "game"))
+
+    def test_mode_held_by_another_program_is_not_taken_for_the_users(self):
+        c = self.started()
+        c.set_rules([{"trigger": "game", "scene": "gaming"}])
+        self.power.lasting_profile = "balanced"
+        self.power.profile = self.power.tuned = "power-saver"
+        c.power_changed()
+        self.play(c)
+        self.power.lasting_profile = None  # choosing a mode ends the hold
+        self.play(c, False)
+        self.assertEqual(self.power.profile, "balanced")
+
+    def test_scene_sets_the_mode_again_after_a_missed_key_press(self):
+        c, asked = self.started(), []
+        self.power.profile = self.power.tuned = "power-saver"
+        c.power_changed()
+        self.power.set_profile = lambda profile, done: (asked.append(profile), done(None))
+        self.read(firmware_profile="low-power")
+        c.apply_scene("travel", self.assertIsNone)
+        self.assertEqual(asked, [])
+        self.read(firmware_profile="performance")
+        c.apply_scene("travel", self.assertIsNone)
+        self.assertEqual(asked, ["power-saver"])
+
+    def test_values_on_their_way_count_as_the_users(self):
+        c, waiting = self.started(), []
+        c.set_rules([{"trigger": "game", "scene": "gaming"}])
+        self.display.set_refresh = lambda hz, done: waiting.append((hz, done))
+        c.set_refresh(60, lambda _error: None)
+        self.play(c)
+        self.assertEqual(c._automation.held[1].refresh_hz, 60)
+
+    def test_full_charge_that_cannot_end_says_so_without_writing_again(self):
+        c = self.started()
+        c.set_charge_full_once(True, self.assertIsNone)
+        working, self.power.set_charge_limit = self.power.set_charge_limit, lambda _, done: done("busy")
+        self.read(battery_pct=100, charging=False)
+        c.tick()
+        written = self.path.stat().st_ino  # every save makes a new file
+        c.tick()
+        self.assertEqual(self.path.stat().st_ino, written)
+        self.assertIn("busy", c.state()["errors"]["full_charge"])
+        self.power.set_charge_limit = working
+        c.tick()
+        self.assertEqual(c.state()["errors"], {})
+
+    def test_full_charge_is_saved_before_the_limit_goes_off(self):
+        saved = []
+        self.power.set_charge_limit = lambda _, done: (
+            saved.append(json.loads(self.path.read_text())["charge_full_once"]), done(None))
+        self.started().set_charge_full_once(True, self.assertIsNone)
+        self.assertEqual(saved, [True])
+
+    def test_changing_the_limit_ends_a_full_charge_and_its_timer(self):
+        c = self.started()
+        c.set_charge_full_once(True, self.assertIsNone)
+        c.set_charge_limit(False, self.assertIsNone)
+        self.assertEqual((c.state()["charge_full_once"], c.state()["charge_limit"], c._timer), (False, False, 0))
+
+    def test_restore_gives_everything_back_and_keeps_the_rules(self):
+        c = self.with_game_rule()
+        c.set_charge_full_once(True, self.assertIsNone)
+        results = []
+        c.restore(results.append)
+        c.tick()
+        self.assertEqual((results, self.power.profile, self.display.refresh_hz, self.power.charge_limit),
+                         ([None], "balanced", 165, True))
+        saved = json.loads(self.path.read_text())
+        self.assertEqual((len(saved["rules"]), saved["held"], saved["charge_full_once"]), (1, None, False))
+
+    def test_crash_while_cooling_is_undone_and_unplugging_ends_cooling(self):
+        self.path.parent.mkdir()
+        self.path.write_text('{"cooling_base": "performance"}')
+        self.power.profile, self.power.tuned = None, "legion-hot"
+        c = self.started()
+        self.assertEqual(self.power.tuned, "performance")
+        c._cooling._level = "legion-warm"
+        c._cooling._next()
+        self.assertEqual(self.power.tuned, "legion-warm")
+        c.set_condition("battery", True)
+        self.assertEqual(self.power.tuned, "performance")
+
     def test_nothing_runs_in_the_background_unless_needed(self):
         c = self.started()
         self.assertFalse(c._timer or c._cooling._timer or self.games.enabled)

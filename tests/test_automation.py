@@ -19,14 +19,17 @@ MINE = {"profile": "balanced", "refresh_hz": 120, "lighting": Builtin("static", 
 class Laptop:
     """Holds the settings that scenes change."""
     def __init__(self, **values):
-        self.values, self.applied = {**MINE, **values}, []
+        self.values, self.applied, self.error = {**MINE, **values}, [], None
 
     def current(self):
         return Scene("now", "Now", **self.values)
 
-    def apply(self, scene):
+    def apply(self, scene, done):
         self.applied.append(scene)
+        if self.error:
+            return done(self.error)
         self.values |= {name: getattr(scene, name) for name in MINE if getattr(scene, name) is not None}
+        done(None)
 
 
 class AutomationTest(unittest.TestCase):
@@ -174,6 +177,29 @@ class AutomationTest(unittest.TestCase):
                 self.see(GAME)
                 self.has()
                 self.assertIsNone(self.automation.held)
+
+    def test_failed_undo_is_tried_again(self):
+        self.see(GAME, game=True)
+        self.laptop.error = "busy"
+        self.see(GAME)
+        self.assertIsNotNone(self.automation.held)
+        self.laptop.error = None
+        self.see(GAME)
+        self.has()
+        self.assertIsNone(self.automation.held)
+
+    def test_claimed_value_stays_even_if_the_rule_set_the_same(self):
+        self.see(GAME, game=True)
+        self.automation.claim(profile="performance")
+        self.see(GAME)
+        self.has(profile="performance")
+
+    def test_restart_keeps_a_change_made_during_the_rule(self):
+        self.see(GAME, game=True)
+        self.laptop.values |= {"profile": "power-saver", "refresh_hz": 120}  # logging out resets the rate
+        self.automation = Automation(self.laptop.apply, self.laptop.current, self.automation.held)
+        self.see(GAME, game=True)
+        self.has(profile="power-saver", refresh_hz=165, lighting=BLUE)
 
 
 if __name__ == "__main__":

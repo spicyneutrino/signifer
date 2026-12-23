@@ -150,6 +150,37 @@ class PowerTest(unittest.TestCase):
                                       "net.hadess.PowerProfiles", {"ActiveProfile": GLib.Variant("s", "power-saver")}, [])))
         wait_for(self, lambda: self.power.profile == "power-saver")
 
+    def test_users_mode_is_known_while_another_is_held(self):
+        with tempfile.NamedTemporaryFile("w") as base:
+            base.write("performance\n")
+            base.flush()
+            self.power._base = Path(base.name)
+            self.add_ppd("balanced")
+            self.power.start()
+            wait_for(self, lambda: self.power.profile == "balanced")
+            self.assertIsNone(self.power.lasting_profile)
+            hold = {"Profile": GLib.Variant("s", "power-saver")}
+            for holds, expected in (([hold], "performance"), ([], None)):
+                self.services.emit_signal(
+                    None, "/net/hadess/PowerProfiles", "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                    GLib.Variant("(sa{sv}as)", ("net.hadess.PowerProfiles",
+                                                {"ActiveProfileHolds": GLib.Variant("aa{sv}", holds)}, [])))
+                wait_for(self, lambda: self.power.lasting_profile == expected)
+
+    def test_ready_once_every_service_answered_or_is_missing(self):
+        self.add_tuned("balanced")
+        self.add_ppd("balanced")
+        self.assertFalse(self.power.ready)
+        self.power.start()
+        wait_for(self, lambda: self.power.ready)  # there is no UPower
+        self.assertEqual((self.power.profile, self.power.tuned), ("balanced", "balanced"))
+
+    def test_ready_only_after_the_battery_was_read(self):
+        self.add_upower((5, False, False, False), (2, True, True, True))
+        self.power.start()
+        wait_for(self, lambda: self.power.ready)
+        self.assertIs(self.power.charge_limit, True)
+
     def test_choosing_the_current_mode_applies_it_again(self):
         self.add_tuned("throughput-performance")
         self.add_ppd("performance")
@@ -219,13 +250,13 @@ class PowerTest(unittest.TestCase):
         mode, results = ["unknown"], []
 
         def handle(name, args, call):
-            if name == "Get":
-                return call.return_value(GLib.Variant("(v)", (GLib.Variant("s", mode[0]),)))
+            if name == "GetAll":
+                return call.return_value(GLib.Variant("(a{sv})", ({"ActiveProfile": GLib.Variant("s", mode[0])},)))
             self.active = "balanced"
             call.return_dbus_error("org.freedesktop.DBus.Error.NoReply", "timed out")
         serve(self.services, "/net/hadess/PowerProfiles", """<interface name="org.freedesktop.DBus.Properties">
-            <method name="Get"><arg type="s" direction="in"/><arg type="s" direction="in"/>
-            <arg type="v" direction="out"/></method><method name="Set"><arg type="s" direction="in"/>
+            <method name="GetAll"><arg type="s" direction="in"/>
+            <arg type="a{sv}" direction="out"/></method><method name="Set"><arg type="s" direction="in"/>
             <arg type="s" direction="in"/><arg type="v" direction="in"/></method></interface>""", {}, handle)
         own(self.services, "net.hadess.PowerProfiles")
         self.power.start()

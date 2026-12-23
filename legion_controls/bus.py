@@ -10,7 +10,7 @@ PATH = "/org/legioncontrols/Service"
 
 # State JSON: {"reading": {Reading fields}, "profile": str|null, "charge_limit": bool|null,
 #   "lighting": {lighting}|null, "last_lit": {lighting}|null, "paused": [reasons], "pause_on_battery": bool,
-#   "animations": [{"id": str, "name": str}], "errors": {"keyboard"|"power"|"battery"|"config"|"rules": str}}
+#   "animations": [{"id": str, "name": str}], "errors": {"keyboard"|"power"|"battery"|"config"|"rules"|"full_charge": str}}
 # "profile" is null with no "power" error when a TuneD profile outside our three is active.
 # Automation and cooling:
 #   "refresh_hz": int|null, "refresh_rates": [int],
@@ -19,6 +19,7 @@ PATH = "/org/legioncontrols/Service"
 #   "charge_full_once": bool, "gpu_users": [process names; only filled while the GPU is awake]
 # "profile" stays the user's own choice while cooling is active.
 # "paused" reasons are "battery", "idle" and "locked"; it is empty unless an animation is paused.
+# Restore gives back what a rule, a full charge or cooling changed. uninstall.sh calls it; the window does not.
 XML = f"""
 <node><interface name="{NAME}">
   <method name="GetState"><arg name="state" type="s" direction="out"/></method>
@@ -33,6 +34,7 @@ XML = f"""
   <method name="SetRules"><arg name="rules" type="s" direction="in"/></method>
   <method name="SetAlerts"><arg name="alerts" type="s" direction="in"/></method>
   <method name="SetChargeFullOnce"><arg name="enabled" type="b" direction="in"/></method>
+  <method name="Restore"/>
   <signal name="Changed"/>
 </interface></node>
 """
