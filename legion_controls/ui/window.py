@@ -1,0 +1,181 @@
+"""The window: keeps its pages in step with the service, and sends the user's choices."""
+from gi.repository import Adw, Gio, GLib, Gtk
+
+from ..bus import Client
+from .keyboard import KeyboardPage
+from .pages import BatteryPage, HomePage, PerformancePage
+
+REFRESH_SECONDS = 2
+SETTLE_MS = 250
+
+CSS = """
+.tile { padding: 6px; border-radius: 12px; font-weight: normal; }
+.tile image { color: white; -gtk-icon-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
+.tile:checked { background: alpha(@accent_bg_color, 0.15); box-shadow: inset 0 0 0 2px @accent_color; }
+"""
+
+
+class Window(Adw.ApplicationWindow):
+    def __init__(self, app: Gtk.Application):
+        super().__init__(application=app, title="Legion Controls", default_width=900, default_height=760,
+                         width_request=360, height_request=300)
+        css = Gtk.CssProvider()
+        css.load_from_string(CSS)
+        Gtk.StyleContext.add_provider_for_display(
+            self.get_display(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+        self.state: dict | None = None
+        self._updating = False  # widgets are being set from state, so their signals are not user choices
+        self._generation = 0  # counts user choices; an answer to an older question is stale
+        self._settling = 0  # timer id while a lighting choice waits to be sent
+        self._fetching = self._fetch_again = False
+        self._timer = 0
+
+        self._pages = {
+            "home": (HomePage(self), "Home", "user-home-symbolic"),
+            "keyboard": (KeyboardPage(self), "Keyboard", "input-keyboard-symbolic"),
+            "battery": (BatteryPage(self), "Battery", "battery-symbolic"),
+            "performance": (PerformancePage(self), "Performance", "power-profile-performance-symbolic"),
+        }
+        self.views = Adw.ViewStack()
+        for name, (page, title, icon) in self._pages.items():
+            self.views.add_titled_with_icon(page, name, title, icon)
+
+        self._banner = Adw.Banner()
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        content.append(self._banner)
+        content.append(self.views)
+        self._stack = Gtk.Stack()
+        self._stack.add_named(Adw.Spinner(), "loading")
+        self._stack.add_named(Adw.StatusPage(
+            icon_name="network-offline-symbolic", title="Background Service Not Running",
+            description="Legion Controls can't reach the service that talks to your laptop. "
+                        "This page goes away by itself when the service is back."), "offline")
+        self._stack.add_named(content, "ready")
+        self._toasts = Adw.ToastOverlay(child=self._stack)
+
+        self._header = Adw.HeaderBar()
+        self._switcher = Adw.ViewSwitcher(stack=self.views, policy=Adw.ViewSwitcherPolicy.WIDE)
+        self._switcher_bar = Adw.ViewSwitcherBar(stack=self.views)
+        toolbar = Adw.ToolbarView(content=self._toasts)
+        toolbar.add_top_bar(self._header)
+        toolbar.add_bottom_bar(self._switcher_bar)
+        self.set_content(toolbar)
+
+        self._narrow = False
+        breakpoint = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 600sp"))
+        breakpoint.connect("apply", lambda *_: self._place_switcher(narrow=True))
+        breakpoint.connect("unapply", lambda *_: self._place_switcher(narrow=False))
+        self.add_breakpoint(breakpoint)
+        self._show("loading")
+
+        self._client = Client(self._changed)
+        self.connect("map", self._visibility_changed)
+        self.connect("unmap", self._visibility_changed)
+        self.connect("notify::suspended", self._visibility_changed)
+        self.connect("close-request", self._closing)
+
+    # Showing what the service reports
+
+    def refresh(self) -> bool:
+        if self._fetching:
+            self._fetch_again = True
+            return GLib.SOURCE_CONTINUE
+        self._fetching = True
+        generation = self._generation
+
+        def done(state, error):
+            self._fetching = False
+            if self._fetch_again:
+                self._fetch_again = False
+                self.refresh()
+            if generation != self._generation or self._settling:
+                return  # the user has chosen something since; that choice ends in its own refresh
+            if error:
+                self._show("offline")
+                return
+            self.state = state
+            self._render()
+            self._show("ready")
+        self._client.get_state(done)
+        return GLib.SOURCE_CONTINUE
+
+    def _render(self):
+        self._updating = True
+        try:
+            for page, *_ in self._pages.values():
+                page.update(self.state)
+        finally:
+            self._updating = False
+        errors = self.state["errors"]
+        if errors:
+            self._banner.set_title("\n".join(errors.values()))
+        self._banner.set_revealed(bool(errors))
+
+    def _show(self, name):
+        self._stack.set_visible_child_name(name)
+        self._place_switcher(self._narrow)
+
+    def _place_switcher(self, narrow):
+        self._narrow = narrow
+        ready = self._stack.get_visible_child_name() == "ready"
+        self._header.set_title_widget(self._switcher if ready and not narrow else None)
+        self._switcher_bar.set_reveal(ready and narrow)
+
+    def _changed(self):
+        if self._timer:
+            self.refresh()
+
+    def _visibility_changed(self, *_):
+        visible = self.get_mapped() and not self.is_suspended()
+        if visible and not self._timer:
+            self._timer = GLib.timeout_add_seconds(REFRESH_SECONDS, self.refresh)
+            self.refresh()
+        elif not visible and self._timer:
+            GLib.source_remove(self._timer)
+            self._timer = 0
+
+    # Sending what the user chooses
+
+    def set_profile(self, profile: str):
+        self._send(self._client.set_profile, profile)
+
+    def set_charge_limit(self, enabled: bool):
+        self._send(self._client.set_charge_limit, enabled)
+
+    def set_pause_on_battery(self, enabled: bool):
+        self._send(self._client.set_pause_on_battery, enabled)
+
+    def set_lighting(self, lighting: dict):
+        """Show the choice at once, but send it only when the user has settled on it."""
+        if self._updating:
+            return
+        self._generation += 1
+        self.state = {**self.state, "lighting": lighting, "paused": []}
+        self._render()
+        if self._settling:
+            GLib.source_remove(self._settling)
+        self._settling = GLib.timeout_add(SETTLE_MS, self._send_lighting)
+
+    def _send_lighting(self):
+        self._settling = 0
+        self._send(self._client.set_lighting, self.state["lighting"])
+        return GLib.SOURCE_REMOVE
+
+    def _send(self, method, value):
+        if self._updating:
+            return
+        self._generation += 1
+
+        def done(_result, error):
+            if error:
+                self._toasts.add_toast(Adw.Toast(title=error, use_markup=False))
+            self.refresh()  # also puts the control back if the command failed
+        method(value, done)
+
+    def _closing(self, *_):
+        if self._settling:
+            GLib.source_remove(self._settling)
+            self._send_lighting()
+            Gio.bus_get_sync(Gio.BusType.SESSION).flush_sync()
+        return False
