@@ -44,13 +44,14 @@ tried it on one yet, so reports are welcome.
 | Refresh rate | GNOME |
 | Advanced settings | Machine type 83DG, because wrong power limits are not safe |
 
-The window needs libadwaita 1.7, so Fedora 42, Ubuntu 25.04 and Debian 13 are the oldest systems that can run it,
-and Ubuntu 24.04 cannot. The tests pass on Fedora 45, Ubuntu 26.04, Debian 13 and Arch, with these packages:
+The oldest versions it was tested with are those of Debian 13: Python 3.13, PyGObject 3.50, GTK 4.18 and
+libadwaita 1.7. Older libadwaita cannot work, so Ubuntu 24.04 is not supported. The tests pass on Fedora 45,
+Ubuntu 26.04, Debian 13 and Arch, with these packages:
 
 | System | Packages |
 |---|---|
 | Fedora | `python3-gobject gobject-introspection gtk4 libadwaita` |
-| Ubuntu, Debian | `python3-gi gir1.2-gtk-4.0 gir1.2-adw-1` |
+| Ubuntu, Debian | `python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 librsvg2-common` |
 | Arch | `python-gobject gtk4 libadwaita` |
 
 While an animation runs, it replaces anything you choose with Fn+Space.
@@ -143,6 +144,10 @@ sudo install -m 644 packaging/70-legion-controls.rules /etc/udev/rules.d/
 sudo udevadm control --reload
 sudo udevadm trigger --subsystem-match=hidraw
 ```
+
+The rule opens the whole USB device, not only its lighting. On a laptop whose keys are on that device too, every
+program you run can then read raw key presses. This has been looked at only for `c994`; see
+[Lighting that follows your typing](#lighting-that-follows-your-typing).
 
 ## Uninstall
 

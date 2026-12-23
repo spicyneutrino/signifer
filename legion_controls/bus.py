@@ -15,7 +15,8 @@ PATH = "/org/legioncontrols/Service"
 # "profile" is null with no "power" error when a TuneD profile outside our three is active.
 # Automation and cooling:
 #   "refresh_hz": int|null, "refresh_rates": [int],
-#   "cooling": {"supported": bool (TuneD is running), "available": bool, "enabled": bool, "level": "warm"|"hot"|null, "paused": bool, "problem": str|null},
+#   "cooling": {"supported": bool (TuneD is running), "available": bool, "enabled": bool,
+#     "level": "warm"|"hot"|null, "paused": bool, "problem": str|null},
 #   "scenes": [{scene}], "rules": [{rule}], "active_rule": trigger|null, "alerts": [enabled alert names],
 #   "charge_full_once": bool, "gpu_users": [process names; only filled while the GPU is awake]
 # Own animations, live lighting and history:
@@ -27,7 +28,8 @@ PATH = "/org/legioncontrols/Service"
 # History JSON, over the last 24 hours, times in Unix seconds:
 #   {"battery": [[time, percent]], "power": [[time, watts]], "temperature": [[time, °C]],
 #    "sleeps": [{"start", "end", "asleep_s", "lost_pct", "watts"}]}   newest last; temperature starts at login
-# Advanced JSON: {"supported": bool (the helper accepts this laptop), "available": bool (the helper is installed), "mode": "max-power"|"custom"|null,
+# Advanced JSON: {"supported": bool (the helper accepts this laptop), "available": bool (the helper is installed),
+#   "mode": "max-power"|"custom"|null,
 #   "limits": {name: {"value", "default", "min", "max"}}, "fast_charging"|"fn_lock"|"usb_charging": bool|null}
 # SetAdvanced takes {"reset": true}, {"mode": "max-power"}, {"mode": "custom", "limits": {name: int}} or {switch: bool}.
 # "profile" stays the user's own choice while cooling is active.
