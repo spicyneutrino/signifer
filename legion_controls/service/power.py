@@ -151,7 +151,7 @@ class Power:
         return self._checking
 
     def _check_running(self):
-        # TuneD 2.29 leaks udev filters, and its worker crashes after about 85 switches. TuneD then
+        # TuneD 2.29 leaks udev filters, and its worker crashes after 85 to 100 switches. TuneD then
         # accepts every profile without applying it. Only an administrator can start it again.
         def finish(reply, error):
             if error or reply[0]:
