@@ -7,7 +7,7 @@ Created in [T3 Code](https://t3.codes).
 Controls for Lenovo Legion laptops: a GNOME app for the Legion 5 16IRX9, with a small background service that does the work.
 Animations, cooling and rules keep working after you close the window.
 
-![The Keyboard page, with the four zones lit in green, teal, blue and purple by the Aurora animation](assets/screenshots/keyboard.png)
+![The Keyboard page, with the four zones lit in two blues, teal and green by the Aurora animation](assets/screenshots/keyboard.png)
 
 | Home | Scenes |
 |---|---|
@@ -18,7 +18,7 @@ The pictures show simulated hardware.
 | Page | What it does |
 |---|---|
 | Home | Applies scenes, suggests fixes, and shows battery, power draw, temperature, fan and NVIDIA GPU |
-| Keyboard | Sets the four lighting zones, built-in effects and animations. You can make your own |
+| Keyboard | Sets the four lighting zones, built-in effects and animations. Point at one to see it move before you choose it. You can make your own |
 | Battery | Turns the charge limit on or off, or charges to full once; shows the time left or until charged, the last day, health, cycles and what each sleep used |
 | Power | Switches power mode and refresh rate; Smart Cooling; shows the CPU temperature since you logged in |
 | Scenes | Edits scenes, the rules that apply them, and keyboard alerts |
