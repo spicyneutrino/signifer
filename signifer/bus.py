@@ -11,10 +11,12 @@ PATH = "/io/github/spicyneutrino/Signifer/Service"
 # State JSON: {"reading": {Reading fields}, "profile": str|null, "charge_limit": bool|null,
 #   "lighting": {lighting}|null, "last_lit": {lighting}|null, "paused": [reasons], "pause_on_battery": bool,
 #   "animations": [{"id": str, "name": str}], "errors": {"keyboard"|"power"|"battery"|"config"|"rules"|"full_charge": str}}
+#   "profiles": [the modes the laptop offers], "keyboard": bool (there is a keyboard we can light)
 # "profile" is null with no "power" error when a TuneD profile outside our three is active.
 # Automation and cooling:
 #   "refresh_hz": int|null, "refresh_rates": [int],
-#   "cooling": {"available": bool, "enabled": bool, "level": "warm"|"hot"|null, "paused": bool, "problem": str|null},
+#   "cooling": {"supported": bool (TuneD is running), "available": bool, "enabled": bool,
+#     "level": "warm"|"hot"|null, "paused": bool, "problem": str|null},
 #   "scenes": [{scene}], "rules": [{rule}], "active_rule": trigger|null, "alerts": [enabled alert names],
 #   "charge_full_once": bool, "gpu_users": [process names; only filled while the GPU is awake]
 # Own animations, live lighting and history:
@@ -28,7 +30,8 @@ PATH = "/io/github/spicyneutrino/Signifer/Service"
 #    "sleeps": [{"start", "end", "asleep_s", "lost_pct", "watts"}],   newest last; temperature starts at login
 #    "recent": {"charging": bool, "watts": average, "minutes": how many it covers}|null}
 # "recent" is null for about 3 minutes after plugging in, unplugging or waking, and while plugged in without charging.
-# Advanced JSON: {"available": bool (the helper is installed), "mode": "max-power"|"custom"|null,
+# Advanced JSON: {"supported": bool (the helper accepts this laptop), "available": bool (the helper is installed),
+#   "mode": "max-power"|"custom"|null,
 #   "limits": {name: {"value", "default", "min", "max"}}, "fast_charging"|"fn_lock"|"usb_charging": bool|null}
 # SetAdvanced takes {"reset": true}, {"mode": "max-power"}, {"mode": "custom", "limits": {name: int}} or {switch: bool}.
 # "profile" stays the user's own choice while cooling is active.

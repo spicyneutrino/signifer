@@ -1,4 +1,5 @@
 # Lets the person logged in at this laptop control the Legion keyboard lighting.
 # The number must stay below 73, where systemd's 73-seat-late.rules acts on the uaccess tag.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="048d", ATTRS{idProduct}=="c955|c963|c965|c973|c975|c983|c984|c985|c993|c995", TAG+="uaccess"
 # setup-typing.sh --private gives narrower access, which this tag would widen again.
 SUBSYSTEM=="hidraw", TEST!="/etc/udev/rules.d/93-signifer-private-keyboard.rules", ATTRS{idVendor}=="048d", ATTRS{idProduct}=="c994", TAG+="uaccess"

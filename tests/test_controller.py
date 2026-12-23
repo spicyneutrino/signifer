@@ -217,6 +217,37 @@ class ControllerTest(ControllerCase):
         self.assertEqual(c.state()["lighting"], {"kind": "off"})
         self.assertTrue(self.power.charge_limit)  # Travel does not name it
 
+    def test_scene_uses_the_closest_rate_of_another_screen(self):
+        self.display.refresh_hz, self.display.rates = 144, [60, 144]
+        c = self.started()
+        work = next(scene for scene in c.state()["scenes"] if scene["id"] == "work")
+        self.assertEqual(work["refresh_hz"], 144)
+        c.set_rules([{"trigger": "game", "scene": "travel"}])
+        self.games.running = True
+        c.games_changed()
+        self.assertEqual(self.display.refresh_hz, 60)
+        self.games.running = False
+        c.games_changed()
+        self.assertEqual(self.display.refresh_hz, 144)
+        errors = []
+        c.apply_scene("work", errors.append)
+        self.assertEqual((errors, self.display.refresh_hz), ([None], 144))
+        self.assertIn('"refresh_hz": 165', self.path.read_text())  # the saved scene stays as it was
+
+    def test_scene_skips_what_the_laptop_does_not_have(self):
+        self.display.ready, self.display.refresh_hz, self.display.rates = False, None, []
+        self.display.set_refresh = lambda *_: self.fail("there is no screen to change")
+        self.power.charge_limit, self.power.tuned, self.power.cooling_available = None, None, False
+        self.power.profiles = ["power-saver", "balanced"]
+        c = self.started()
+        c._has_keyboard = lambda: False
+        errors = []
+        with self.assertNoLogs():
+            for scene in ("travel", "work", "gaming"):
+                c.apply_scene(scene, errors.append)
+        self.assertEqual((errors, self.power.profile, self.player.shown), ([None] * 3, "balanced", []))
+        self.assertEqual(c.state()["scenes"][0]["refresh_hz"], 60)  # still saved
+
     def test_scene_that_partly_fails_applies_the_rest(self):
         c = self.started()
         self.display.set_refresh = lambda _hz, done: done("The screen is off")

@@ -9,6 +9,7 @@ from signifer.model import Builtin, HardwareError
 from signifer.service.keyboard import Keyboard, encode
 
 COLORS = ((1, 2, 3), (4, 5, 6), (7, 8, 9), (10, 11, 12))
+RULE = Path(__file__).parent.parent / "packaging/70-signifer.rules"
 LIGHTING_DESCRIPTOR = bytes.fromhex("0689ff09cca101")
 
 
@@ -67,6 +68,25 @@ class KeyboardTest(unittest.TestCase):
         self.add("hidraw2")
         self.keyboard.send(bytes(33))
         self.assertEqual(self.sent, [("hidraw2", 0xC0214806, bytes(33))])
+
+    def test_every_known_keyboard_gets_the_same_message(self):
+        for product in "c955 c963 c965 c973 c975 c983 c984 c985 c993 c994 c995".split():
+            with self.subTest(product):
+                self.add("hidraw3", hid_id=f"0003:0000048D:0000{product.upper()}")
+                self.assertTrue(Keyboard(self.root).found())
+                self.keyboard.send(bytes(33))
+                self.assertEqual(self.sent.pop(), ("hidraw3", 0xC0214806, bytes(33)))
+                self.keyboard._close()
+                self.remove("hidraw3")
+                self.assertIn(product, RULE.read_text())
+
+    def test_other_devices_of_the_same_maker_are_left_alone(self):
+        self.add("hidraw0", hid_id="0003:0000048D:0000C992")
+        self.add("hidraw1", hid_id="0003:0000048D:0000C995", descriptor=b"\x05\x01\x09\x06")
+        self.assertFalse(self.keyboard.found())
+        with self.assertRaisesRegex(HardwareError, "not found"):
+            self.keyboard.send(bytes(33))
+        self.assertEqual(self.sent, [])
 
     def test_follows_the_device_when_it_reappears_under_another_name(self):
         self.add("hidraw2")

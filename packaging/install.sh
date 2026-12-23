@@ -122,13 +122,13 @@ echo "Installed in $app"
 
 keyboard=missing
 for device in /sys/class/hidraw/*; do
-    if grep -qs '^HID_ID=0003:0000048D:0000C994$' "$device/device/uevent"; then
+    if grep -qsE '^HID_ID=0003:0000048D:0000C9(55|63|65|73|75|83|84|85|93|94|95)$' "$device/device/uevent"; then
         [[ $keyboard == blocked ]] || keyboard=ready
         [[ -w /dev/${device##*/} ]] || keyboard=blocked
     fi
 done
 if [[ $keyboard == missing ]]; then
-    echo "The Legion keyboard (USB 048d:c994) was not found, so lighting will not work."
+    echo "A keyboard this app can light was not found, so lighting will not work."
 elif [[ $keyboard == blocked ]]; then
     printf '\nYour user cannot write to the keyboard. To allow it, run:\n\n'
     printf '  sudo install -m 644 %q /etc/udev/rules.d/\n' "$packaging/70-signifer.rules"

@@ -5,6 +5,8 @@ from pathlib import Path
 
 from ..model import Builtin, HardwareError
 
+# 4-zone keyboards that take the same message. Only c994 has been tried on a real laptop.
+PRODUCTS = ("C955", "C963", "C965", "C973", "C975", "C983", "C984", "C985", "C993", "C994", "C995")
 _EFFECT_CODES = {"static": 1, "breath": 3, "wave-left": 4, "wave-right": 4, "smooth": 6}
 
 
@@ -27,6 +29,12 @@ class Keyboard:
     def __init__(self, root: Path = Path("/")):
         self._root = root
         self._fd: int | None = None
+
+    def found(self) -> bool:
+        try:
+            return self._fd is not None or bool(self._find())
+        except OSError:
+            return False
 
     def send(self, message: bytes) -> None:
         try:
@@ -51,7 +59,8 @@ class Keyboard:
     def _find(self) -> Path:
         for node in sorted((self._root / "sys/class/hidraw").glob("hidraw*")):
             # The keyboard has several interfaces; only the lighting one has this descriptor.
-            if "0000048D:0000C994" in (node / "device/uevent").read_text() and \
+            uevent = (node / "device/uevent").read_text()
+            if any(f"0000048D:0000{product}" in uevent for product in PRODUCTS) and \
                     bytes.fromhex("0689ff09cc") in (node / "device/report_descriptor").read_bytes():
                 return self._root / "dev" / node.name
         raise FileNotFoundError

@@ -4,6 +4,8 @@ from pathlib import Path
 
 from ..model import Reading
 
+CPU_LABELS = (("coretemp", "Package id 0"), ("k10temp", "Tctl"))  # Intel and AMD
+
 
 def _text(path: Path) -> str | None:
     try:
@@ -48,7 +50,7 @@ class Sensors:
 
     def _cpu_c(self) -> float | None:
         label = self._find("class/hwmon/*/temp*_label",
-                           lambda f: _text(f.parent / "name") == "coretemp" and _text(f) == "Package id 0")
+                           lambda f: (_text(f.parent / "name"), _text(f)) in CPU_LABELS)
         value = _int(label.with_name(label.name.replace("_label", "_input"))) if label else None
         return None if value is None else value / 1000
 
