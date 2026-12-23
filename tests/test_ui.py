@@ -815,6 +815,21 @@ if os.environ.get(INSIDE):
                 self.open("keyboard")
                 self.wait_for(lambda: self.sees(text))
 
+        def test_scene_with_auto_ripple_is_marked(self):
+            c, id = self.service.controller, "ripple-auto"
+            c._animations[id] = replace(ANIMATIONS["aurora"], id=id, name="Auto Ripple")
+            c.set_scenes([{"id": "waves", "name": "Waves", "lighting": {"kind": "animated", "id": id}},
+                          {"id": "calm", "name": "Calm", "lighting": {"kind": "off"}}])
+            self.wait_for(lambda: self.sees("Waves"))
+            self.assertFalse(self.card("Waves").has_css_class("current"))
+            self.card("Waves").activate()
+            self.wait_for(lambda: self.card("Waves").has_css_class("current"))
+            self.assertIn("colors", c.state()["lighting"])
+            self.assertFalse(self.card("Calm").has_css_class("current"))
+            self.card("Calm").activate()
+            self.wait_for(lambda: self.card("Calm").has_css_class("current"))
+            self.assertFalse(self.card("Waves").has_css_class("current"))
+
         def test_own_ripple_colors(self):
             self.service.controller._animations["ripple-own"] = replace(ANIMATIONS["aurora"], id="ripple-own", name="My Ripple")
             self.open("keyboard")

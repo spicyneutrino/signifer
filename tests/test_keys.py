@@ -15,6 +15,8 @@ from legion_controls.service.player import Player
 from tests.test_animations import most_flashes_in_a_second
 
 DARK = ((0, 0, 0),) * 4
+MIXED = (0, 0, 255), (0, 0, 0), (200, 90, 0), (40, 0, 20)
+DIM = (0, 0, 60), (0, 0, 0), (50, 20, 0), (95, 0, 20)
 
 
 class KeysTest(unittest.TestCase):
@@ -106,6 +108,9 @@ class TypingTest(unittest.TestCase):
     def setUp(self):
         self.now = 1000.0
         self.effects = {a.id: a for a in typing(self, lambda: self.now)}
+        auto = self.effects["ripple-auto"].recolor
+        self.effects |= {"auto bright": auto(((255, 255, 255),) * 4), "auto mixed": auto(MIXED),
+                         "auto dim": auto(DIM)}
 
     def play(self, id, presses, seconds, speed=0):
         """The colors while pressing a zone at each (time, zone)."""
@@ -135,6 +140,20 @@ class TypingTest(unittest.TestCase):
         self.assertGreater(max(max(frame[1]) for frame in self.play("ripple-light", [(0, 1)], 1)), 200)
         self.assertGreater(min(self.effects["ripple-dark"].render(0)[1]), 200)
         self.assertLess(min(max(frame[1]) for frame in self.play("ripple-dark", [(0, 1)], 1)), 60)
+
+    def test_auto_sends_light_over_dim_colors_and_dark_over_bright_ones(self):
+        self.assertEqual(self.effects["ripple-auto"].render(0), DARK)
+        for id, ground, dark in (("auto dim", DIM, False), ("auto mixed", MIXED, True)):
+            frames = self.play(id, [(0, 1)], 3)
+            self.assertEqual(frames[0], ground)
+            for z, color in enumerate(ground):
+                peaks = [max(frame[z]) for frame in frames]
+                if dark:
+                    self.assertEqual(max(peaks), max(color))
+                    self.assertLessEqual(min(peaks), max(color) / 2)
+                else:
+                    self.assertEqual(min(peaks), max(color))
+                    self.assertGreater(max(peaks), 150)
 
     def test_own_waves_have_the_chosen_color(self):
         self.effects["mine"] = self.effects["ripple-own"].recolor(((0, 0, 50), (250, 0, 0)))

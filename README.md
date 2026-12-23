@@ -20,6 +20,7 @@ Temperature follows the CPU. Music follows the sound the laptop plays, not the m
 `pw-record` from PipeWire.
 
 The Ripples, Paint and Typing Heat follow where you type, and need [one more step](#lighting-that-follows-your-typing).
+Auto Ripple sends light out if the keyboard was dark when you chose it, and darkness over your colors if it was lit.
 
 ## Supported laptop
 

@@ -9,6 +9,7 @@ Color = tuple[int, int, int]
 Colors = tuple[Color, Color, Color, Color]  # zones, left to right
 ColorPair = tuple[Color, Color]  # the background, and what moves across it
 MY_COLORS = ((0, 0, 90), (255, 120, 0))  # what My Ripple starts with
+AUTO = "ripple-auto"  # the animation that keeps the four colors it was chosen on
 
 
 class HardwareError(Exception):
@@ -65,13 +66,13 @@ class Builtin:
 class Animated:
     id: str
     brightness: int = 2  # 1..2
-    colors: ColorPair | None = None  # only for an animation that can be recolored
+    colors: ColorPair | Colors | None = None  # only for an animation that can be recolored
 
     def __post_init__(self):
         if not isinstance(self.id, str):
             raise ValueError("animation id must be text")
         if self.colors is not None:
-            _check_colors(self.colors, 2)
+            _check_colors(self.colors, 4 if self.id == AUTO else 2)
         if type(self.brightness) is not int or self.brightness not in (1, 2):
             raise ValueError("brightness must be 1 or 2")
 
