@@ -221,8 +221,7 @@ class Power:
             else:
                 self._known.add("power")
                 self._holds = bool(reply[0].get("ActiveProfileHolds"))
-                if "Profiles" in reply[0]:
-                    self.profiles = [p for p in PROFILES if p in [o.get("Profile") for o in reply[0]["Profiles"]]]
+                self._set_profiles(reply[0])
                 self._set_profile(reply[0]["ActiveProfile"])
             then()
         self._call(PPD, "GetAll", GLib.Variant("(s)", (PPD[2],)), finish, PROPERTIES)
@@ -231,8 +230,15 @@ class Power:
         changed = args[5].unpack()[1]
         if "ActiveProfileHolds" in changed:
             self._holds = bool(changed["ActiveProfileHolds"])
+        self._set_profiles(changed)
         if "ActiveProfile" in changed:
             self._set_profile(changed["ActiveProfile"])
+
+    def _set_profiles(self, properties):
+        if "Profiles" in properties:
+            offered = {option.get("Profile") for option in properties["Profiles"]}
+            self.profiles = [profile for profile in PROFILES if profile in offered]
+            self._changed()
 
     def _ppd_lost(self):
         self._known.add("power")

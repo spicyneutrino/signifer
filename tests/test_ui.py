@@ -327,6 +327,7 @@ if os.environ.get(INSIDE):
             self.service.display.refresh_hz, self.service.display.rates = None, []
             self.service.changed()
             self.wait_for(lambda: not self.sees("NVIDIA graphics"))
+            self.assertFalse(self.sees("165 Hz") or self.sees("Aurora") or self.sees("Backlight off"))
             self.open("keyboard")
             self.assertTrue(self.sees("No keyboard lighting"))
             page = self.window._pages["keyboard"][0]
@@ -348,6 +349,10 @@ if os.environ.get(INSIDE):
             choices = [row.get_title() for row in self.widgets(Adw.ComboRow, self.window.get_visible_dialog())]
             self.assertEqual(choices, ["Power mode"])
             self.assertEqual(self.service.commands, [])
+            self.window.get_visible_dialog().close()
+            self.open("performance")
+            self.mode("Power Saver").set_active(True)
+            self.wait_for(lambda: self.service.power.profile == "power-saver")
 
         def test_colors_hold_what_they_are_given(self):
             color = rgba((255, 0, 51), dim=0.5, alpha=0.8)

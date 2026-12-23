@@ -40,7 +40,7 @@ tried it on one yet, so reports are welcome.
 | Lighting that follows typing | Keyboard `c994` |
 | Power modes | TuneD with `tuned-ppd`, or power-profiles-daemon |
 | Smart Cooling | TuneD. Tested only with the Intel CPU of the 83DG |
-| Charge limit | UPower 1.91.6 or newer, and a battery that supports it |
+| Charge limit | A battery that supports it, and UPower that does too. Works with 1.91.5 on the 83DG; the 1.90.9 of Debian 13 is too old |
 | Refresh rate | GNOME |
 | Advanced settings | Machine type 83DG, because wrong power limits are not safe |
 

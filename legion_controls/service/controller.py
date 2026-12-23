@@ -284,7 +284,7 @@ class Controller:
         """Set every value the scene names. One failure does not stop the others."""
         def wrap(name, value, done):
             return self._claiming(name, value, done) if by_user else done
-        scene = replace(self._with_rate(scene), lighting=self._with_colors(scene.lighting))
+        scene = self._possible(replace(self._with_rate(scene), lighting=self._with_colors(scene.lighting)))
         now, problems, waiting = self._current(), [], 1
 
         def finish(error):
@@ -471,6 +471,12 @@ class Controller:
         if scene.refresh_hz is None or not rates:
             return scene
         return replace(scene, refresh_hz=min(rates, key=lambda hz: abs(hz - scene.refresh_hz)))
+
+    def _possible(self, scene):
+        """The scene without what this laptop or desktop does not have."""
+        missing = {"profile": scene.profile not in self._power.profiles, "refresh_hz": not self._display.ready,
+                   "charge_limit": self._power.charge_limit is None, "lighting": not self._has_keyboard()}
+        return replace(scene, **{name: None for name, gone in missing.items() if gone})
 
     def _set_lighting(self, lighting):
         self._lights.set(lighting)

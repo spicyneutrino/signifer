@@ -51,6 +51,13 @@ def summary(scene: dict, names: dict) -> str:
     return ", ".join(parts) or "Changes nothing"
 
 
+def possible(scene: dict, state: dict) -> dict:
+    """The scene without what this laptop cannot do now."""
+    missing = {"profile": scene["profile"] not in state["profiles"], "refresh_hz": not state["refresh_rates"],
+               "lighting": not state["keyboard"], "charge_limit": state["charge_limit"] is None}
+    return scene | {name: None for name, gone in missing.items() if gone}
+
+
 def matches(scene: dict, state: dict) -> bool:
     named = [name for name in SETTINGS if scene[name] is not None]
     lighting = scene["lighting"]
