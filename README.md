@@ -97,7 +97,8 @@ What keeps it from being a keylogger:
 
 It cannot protect you from other programs. Bluefin lets every program you run read raw key presses, through
 `/usr/lib/udev/rules.d/92-viia.rules`. This closes that for the built-in keyboard only, so the lighting, game
-controllers and other keyboards keep working:
+controllers and other keyboards keep working. Programs can still set the lighting, but not read from it.
+The raw access of other keyboards stays open:
 
 ```sh
 sudo packaging/setup-typing.sh --private
