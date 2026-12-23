@@ -639,6 +639,56 @@ if os.environ.get(INSIDE):
             self.assertEqual(self.scenes()["work"], replace(before, name="Office"))
             self.assertEqual(len(self.scenes()), 4)
 
+        def test_scene_with_limits(self):
+            limits = {"ppt_pl1_spl": 90, "ppt_pl2_sppt": 119, "gpu_nv_ctgp": 60, "cpu_temp": 97, "gpu_temp": 87}
+            advanced = self.service.controller._advanced
+            advanced.values["limits"]["ppt_pl1_spl"]["value"] = 90
+            self.service.controller.set_condition("battery", False)
+
+            def row():
+                return self.in_dialog("Use My CPU and GPU Limits")
+            self.edit("Gaming")
+            self.wait_for(lambda: row().get_visible())
+            self.assertIn("CPU 90 W, CPU bursts 119 W, CPU 97 °C, GPU 60 W, GPU 87 °C", row().get_subtitle())
+            row().set_active(True)
+            self.press("Save")
+            self.wait_for(lambda: not self.dialog())
+            self.assertEqual(self.scenes()["gaming"].limits, limits)
+            self.assertTrue(self.sees("CPU and GPU limits"))
+
+            # Renaming keeps the saved limits, whatever Advanced Settings has now, and even without the helper.
+            advanced.values["limits"]["ppt_pl1_spl"]["value"] = 80
+            advanced.values["available"] = False
+            self.edit("Gaming")
+            self.assertTrue(row().get_active())
+            self.in_dialog("Name").set_text("Play")
+            self.press("Save")
+            self.wait_for(lambda: not self.dialog())
+            self.assertEqual((self.scenes()["gaming"].name, self.scenes()["gaming"].limits), ("Play", limits))
+            advanced.values["available"] = True
+            self.edit("Play")
+            self.wait_for(lambda: "off and on again" in row().get_subtitle())
+            row().set_active(False)
+            row().set_active(True)
+            self.press("Save")
+            self.wait_for(lambda: not self.dialog())
+            self.assertEqual(self.scenes()["gaming"].limits["ppt_pl1_spl"], 80)
+
+            # The window keeps following the service while the password is asked, then shows what went wrong.
+            waiting = []
+            advanced.change = lambda _data, done: waiting.append(done)
+            self.window.apply_scene("gaming")
+            self.wait_for(lambda: waiting and self.window.state["profile"] == "performance")
+            waiting[0]("The change was not approved")
+            self.wait_for(lambda: self.sees("CPU and GPU limits not set. The change was not approved"))
+
+        def test_scene_offers_limits_only_after_setup(self):
+            self.service.controller._advanced.values["available"] = False
+            self.edit("Gaming")
+            spin(300)
+            self.assertFalse(any(r.get_title() == "Use My CPU and GPU Limits"
+                                 for r in self.widgets(Adw.SwitchRow, self.dialog())))
+
         def test_refresh_leaves_a_half_finished_edit_alone(self):
             self.edit("Work")
             self.in_dialog("Name").set_text("Off")

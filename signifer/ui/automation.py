@@ -19,6 +19,8 @@ RULES = {"game": ("A game is running", "Steam games, and games that use GameMode
 WHEN = {"game": "a game is running", "battery_below": "the battery went below {percent}%",
         "time": "it is between {start} and {end}", "battery": "the laptop is on battery",
         "ac": "the charger is connected"}
+LIMITS = {"ppt_pl1_spl": "CPU {} W", "ppt_pl2_sppt": "CPU bursts {} W", "cpu_temp": "CPU {} °C",
+          "gpu_nv_ctgp": "GPU {} W", "gpu_temp": "GPU {} °C"}
 ALERTS = {"low_battery": ("Low Battery", "Breathing red from 15%, until above 20% or plugged in"),
           "hot": ("Very Hot", "Orange when the CPU stays at 95 °C or more, until it cools down"),
           "charged": ("Charging Finished", "Breathing green for 10 seconds")}
@@ -48,6 +50,8 @@ def summary(scene: dict, names: dict) -> str:
         parts.append(lighting_name(scene["lighting"], names))
     if scene["charge_limit"] is not None:
         parts.append(f"Charge limit {'on' if scene['charge_limit'] else 'off'}")
+    if scene["limits"]:
+        parts.append("CPU and GPU limits")
     return ", ".join(parts) or "Changes nothing"
 
 
@@ -137,7 +141,13 @@ class SceneDialog(EditDialog):
             ("lighting", "Keyboard"), ("charge_limit", "Charge limit"))}
         current = Adw.ButtonRow(title="Use Current Settings")
         current.connect("activated", lambda _: self._fill(window.state))
-        groups = [group(self._name), group(*self._choices.values(), current, title="Settings",
+        self._limits = self._saved_limits = scene and scene["limits"]
+        self._current_limits = None  # what Advanced Settings has now
+        self._limits_row = Adw.SwitchRow(title="Use My CPU and GPU Limits", active=bool(self._limits))
+        self._limits_row.connect("notify::active", self._limits_chosen)
+        self._show_limits()
+        window.get_advanced(self._offer_limits)
+        groups = [group(self._name), group(*self._choices.values(), self._limits_row, current, title="Settings",
                                            description=(
             "A scene changes only what you set here. To use other keyboard colors, "
             "set them on the Keyboard page first."))]
@@ -183,15 +193,36 @@ class SceneDialog(EditDialog):
             self._choices[name].offer(options, values[name])
             self._choices[name].set_visible(bool(offered[name]) or values[name] is not None)
 
+    def _offer_limits(self, advanced, error):
+        if not error and advanced["supported"] and advanced["available"]:
+            self._current_limits = {name: limit["value"] for name, limit in advanced["limits"].items()}
+        self._show_limits()
+
+    def _limits_chosen(self, row, _):
+        self._limits = (self._current_limits or self._saved_limits) if row.get_active() else None
+        self._show_limits()
+        self._check()
+
+    def _show_limits(self):
+        limits = self._limits or self._current_limits or self._saved_limits
+        self._limits_row.set_visible(bool(limits))
+        if limits:
+            other = self._limits and self._current_limits and self._limits != self._current_limits
+            self._limits_row.set_subtitle(
+                ", ".join(text.format(limits[name]) for name, text in LIMITS.items() if name in limits)
+                + "\nAsks for your password and needs the charger. Rules skip this."
+                + " To use the limits now in Advanced Settings, turn this off and on again." * bool(other))
+
     def _check(self, *_):
-        self._save_button.set_sensitive(bool(self._name.get_text().strip()) and any(
-            choice.value is not None for choice in self._choices.values()))
+        self._save_button.set_sensitive(bool(self._name.get_text().strip()) and (bool(self._limits) or any(
+            choice.value is not None for choice in self._choices.values())))
 
     def _save(self):
         self._save_button.set_sensitive(False)
         name, state = self._name.get_text().strip(), self._window.state
         self._id = self._id or new_id(name, state)
-        scene = {"id": self._id, "name": name, **{name: c.value for name, c in self._choices.items()}}
+        scene = {"id": self._id, "name": name, **{name: c.value for name, c in self._choices.items()},
+                 "limits": self._limits}
         scenes = [scene if s["id"] == self._id else s for s in state["scenes"]]
         self._window.set_scenes(scenes if scene in scenes else [*scenes, scene], self._finished)
 

@@ -280,7 +280,7 @@ class Window(Adw.ApplicationWindow):
 
     def apply_scene(self, id: str):
         self._settle()  # an older lighting choice must not arrive after the scene's
-        self._send(self._client.apply_scene, id)
+        self._send(self._client.apply_scene, id, self._report)  # it can wait for a password
 
     def set_scenes(self, scenes: list[dict], finished=None):
         self._send_list("scenes", self._client.set_scenes, scenes, finished)
@@ -367,12 +367,13 @@ class Window(Adw.ApplicationWindow):
         def done(_result, error):
             self._sending -= waits
             self._generation += waits
-            if finished:
-                finished(error)
-            elif error:
-                self._toasts.add_toast(Adw.Toast(title=error, use_markup=False))
+            (finished or self._report)(error)
             self.refresh()  # also puts the control back if the command failed
         method(value, done)
+
+    def _report(self, error):
+        if error:
+            self._toasts.add_toast(Adw.Toast(title=error, use_markup=False))
 
     def _closing(self, *_):
         if self._balancing or self._settling:

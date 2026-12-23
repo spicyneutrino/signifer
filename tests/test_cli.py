@@ -1,4 +1,5 @@
 """The signifer command against the service with simulated hardware, on a private bus."""
+import argparse
 import ast
 import json
 import os
@@ -8,6 +9,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from gi.repository import GLib
 
@@ -90,6 +92,11 @@ class WithService(CliTest):
         code, _, err = self.run_cli("scene", "nope")
         self.assertEqual(code, 1)
         self.assertIn("no scene called “nope”", err)
+
+    def test_scene_waits_for_a_password(self):
+        with mock.patch.object(cli, "call", return_value=['{"scenes": [{"id": "gaming", "name": "Gaming"}]}']) as call:
+            cli.scene(argparse.Namespace(name="gaming"))
+        self.assertEqual(call.call_args, mock.call("ApplyScene", "(s)", "gaming", timeout=bus.PASSWORD_MS))
 
     def test_mode(self):
         self.ok("mode", "Performance")

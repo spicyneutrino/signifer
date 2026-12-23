@@ -4,8 +4,9 @@ from pathlib import Path
 
 from gi.repository import Gio, GLib
 
+from ..model import LIMITS
+
 HELPER = "/usr/local/libexec/signifer-helper"
-LIMITS = ("ppt_pl1_spl", "ppt_pl2_sppt", "gpu_nv_ctgp", "cpu_temp", "gpu_temp")
 MODEL = "83DG"  # the only one the helper accepts
 MODES = ("max-power", "custom")
 SWITCHES = ("fast_charging", "fn_lock", "usb_charging")
@@ -44,7 +45,7 @@ class Advanced:
                 return done(error.message)
             code = process.get_exit_status() if process.get_if_exited() else 1
             if code in (126, 127):  # pkexec's own, when the user cancels or is not allowed
-                return done("Nothing changed, because it was not approved")
+                return done("The change was not approved")
             done((problem.strip() or "The setting could not be changed") if code else None)
         try:
             self._running = Gio.Subprocess.new([*self._command, *arguments], Gio.SubprocessFlags.STDERR_PIPE)

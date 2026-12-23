@@ -8,7 +8,7 @@ import time
 
 from gi.repository import Gio, GLib
 
-from .bus import NAME, PATH, TIMEOUT_MS
+from .bus import NAME, PASSWORD_MS, PATH, TIMEOUT_MS
 from .model import PROFILES
 
 # The window's words. Importing them from the window would load GTK for every shortcut.
@@ -26,11 +26,11 @@ class Failure(Exception):
     """The message is shown to the user."""
 
 
-def call(method: str, signature: str | None = None, *args) -> tuple:
+def call(method: str, signature: str | None = None, *args, timeout=TIMEOUT_MS) -> tuple:
     try:
         return Gio.bus_get_sync(Gio.BusType.SESSION).call_sync(
             NAME, PATH, NAME, method, GLib.Variant(signature, args) if signature else None, None,
-            Gio.DBusCallFlags.NO_AUTO_START, TIMEOUT_MS, None).unpack()
+            Gio.DBusCallFlags.NO_AUTO_START, timeout, None).unpack()
     except GLib.Error as error:
         remote = Gio.DBusError.get_remote_error(error)
         if remote in ("org.freedesktop.DBus.Error.ServiceUnknown", "org.freedesktop.DBus.Error.NameHasNoOwner"):
@@ -91,7 +91,7 @@ def scene(args) -> None:
     if len(found) > 1:
         raise Failure(f"Several scenes are called “{args.name}”. Use one of these ids: "
                       + ", ".join(s["id"] for s in found))
-    call("ApplyScene", "(s)", found[0]["id"])
+    call("ApplyScene", "(s)", found[0]["id"], timeout=PASSWORD_MS)  # its limits need one
 
 
 def refuse_repeat(command: str) -> None:

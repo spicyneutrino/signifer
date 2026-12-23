@@ -4,6 +4,7 @@ from dataclasses import asdict, dataclass, fields
 
 PROFILES = ("power-saver", "balanced", "performance")
 BRIGHTNESS = (.1, .4, 1, 2)  # 1 and 2 are the keyboard's own levels, and the others a part of its lower one
+LIMITS = ("ppt_pl1_spl", "ppt_pl2_sppt", "gpu_nv_ctgp", "cpu_temp", "gpu_temp")  # the firmware's names
 EFFECTS = ("static", "breath", "smooth", "wave-left", "wave-right")
 
 Color = tuple[int, int, int]
@@ -193,6 +194,7 @@ class Scene:
     refresh_hz: int | None = None
     lighting: Lighting | None = None
     charge_limit: bool | None = None
+    limits: dict[str, int] | None = None  # by names from LIMITS; only when the user picks the scene, never by a rule
 
     def __post_init__(self):
         if not isinstance(self.id, str) or not re.fullmatch(r"[a-z0-9-]{1,40}", self.id):
@@ -205,6 +207,9 @@ class Scene:
             raise ValueError("refresh rate must be a whole number")
         if self.charge_limit is not None and type(self.charge_limit) is not bool:
             raise ValueError("charge limit must be true or false")
+        if self.limits is not None and not (isinstance(self.limits, dict) and self.limits and all(
+                name in LIMITS and type(value) is int and value > 0 for name, value in self.limits.items())):
+            raise ValueError("CPU and GPU limits must be known names with whole numbers")
 
 
 TRIGGERS = ("game", "battery_below", "time", "battery", "ac")  # strongest first
