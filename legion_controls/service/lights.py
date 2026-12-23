@@ -37,17 +37,19 @@ class Lights:
             self._check(lighting)
         self.lighting = lighting
 
-    def colors(self) -> Colors:
-        """Roughly what the user's choice shows. Black when nothing is known."""
-        match self.lighting:
+    def colors(self, lighting: Lighting | None) -> Colors:
+        """Roughly what a lighting shows. Black when nothing is known."""
+        match lighting:
             case Builtin("static" | "breath", colors):
                 return colors
             case Builtin():
                 return PLAIN.colors
             case Animated(id) if id in self._animations:
-                animation = self._animation(self.lighting)
+                animation = self._animation(lighting)
                 try:
-                    return animation.still or animation.render(0)
+                    # Some begin dark, so look for the first light.
+                    looks = [animation.still] if animation.still else map(animation.render, range(20))
+                    return next((colors for colors in looks if any(map(any, colors))), BLACK)
                 except HardwareError:
                     pass
         return BLACK

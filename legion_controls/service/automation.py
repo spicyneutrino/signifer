@@ -37,7 +37,7 @@ class Automation:
             self._scene_id = scene.id
             self._start(scene)
         elif restarted:
-            self._refresh_again()
+            self._refresh_again(scene)
         return winner and winner.trigger
 
     def claim(self, **values) -> None:
@@ -81,7 +81,7 @@ class Automation:
     def _start(self, scene: Scene) -> None:
         now = self._current()
         applied, own = self.held or (_NO_RULE, _NO_RULE)
-        users, undo = {}, {}
+        users, undo, left = {}, {}, {}
         for name in _VALUES:
             value, was = getattr(now, name), getattr(applied, name)
             untouched = value is None or value == was
@@ -89,13 +89,27 @@ class Automation:
             users[name] = getattr(own, name) if untouched else value
             if was is not None and value == was != users[name] and getattr(scene, name) is None:
                 undo[name] = users[name]
-        self.held = scene, replace(_NO_RULE, **users)
-        self._apply(replace(scene, **undo), lambda _error: None)
+            if untouched and getattr(scene, name) is None:
+                left[name] = was  # until it is given back
+        self.held = replace(scene, **left), replace(_NO_RULE, **users)
 
-    def _refresh_again(self) -> None:
+        def done(error):
+            if not self.held or self._scene_id != scene.id:
+                return
+            new, users = self.held
+            if error:  # what the last rule set may still be there, and is not the user's
+                now = self._current()
+                again = {name: was for name in _VALUES if getattr(new, name) is not None
+                         and None is not (was := getattr(applied, name)) == getattr(now, name)}
+            else:
+                again = dict.fromkeys(undo)
+            self.held = replace(new, **again), users
+        self._apply(replace(scene, **undo), done)
+
+    def _refresh_again(self, scene: Scene) -> None:
         # Logging out resets the refresh rate, and nothing else.
         applied, own = self.held
-        if None is not applied.refresh_hz != own.refresh_hz == self._current().refresh_hz:
+        if scene.refresh_hz and None is not applied.refresh_hz != own.refresh_hz == self._current().refresh_hz:
             self._apply(replace(_NO_RULE, refresh_hz=applied.refresh_hz), lambda _error: None)
 
     def _holds(self, rule: Rule, facts: dict) -> bool:

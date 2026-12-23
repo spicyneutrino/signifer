@@ -119,8 +119,18 @@ def load(path: Path) -> Settings:
         return Settings()
     if not isinstance(data, dict):
         raise ValueError("settings must be an object")
-    known = {name: parse(data.pop(name)) for name, (parse, _) in _FIELDS.items() if name in data}
-    return Settings(**known, unknown=data)
+    known, problem = {}, None
+    for name, (parse, _) in _FIELDS.items():
+        if name in data:
+            try:
+                known[name] = parse(data.pop(name))
+            except ValueError as error:
+                problem = error
+    settings = Settings(**known, unknown=data)
+    if problem:
+        problem.settings = settings  # the rest, which may hold what still has to be given back
+        raise problem
+    return settings
 
 
 def set_aside(path: Path) -> Path:
