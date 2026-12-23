@@ -58,8 +58,11 @@ KEYS = ((1,) * 19, (1,) * 13 + (2,) + (1,) * 4, (1.5,) + (1,) * 12 + (1.5,) + (1
 UNITS = 19
 
 
-def rgba(color, dim=1.0) -> Gdk.RGBA:
-    return Gdk.RGBA(*(channel / 255 * dim for channel in color), 1)
+def rgba(color, dim=1.0, alpha=1.0) -> Gdk.RGBA:
+    result = Gdk.RGBA()  # PyGObject 3.50 ignores values given here
+    result.red, result.green, result.blue = (channel / 255 * dim for channel in color)
+    result.alpha = alpha
+    return result
 
 
 def color_of(button: Gtk.ColorDialogButton) -> list[int]:
@@ -174,8 +177,8 @@ class Swatch(Gtk.Widget):
                 width if across else 0, 0 if across else height), stops)
         if self._effect == "breath":
             clear, dark = Gsk.ColorStop(), Gsk.ColorStop()
-            clear.offset, clear.color = 0.1, Gdk.RGBA(0, 0, 0, 0)
-            dark.offset, dark.color = 1, Gdk.RGBA(0, 0, 0, 0.85)
+            clear.offset, clear.color = 0.1, rgba((0, 0, 0), alpha=0)
+            dark.offset, dark.color = 1, rgba((0, 0, 0), alpha=0.85)
             snapshot.append_linear_gradient(area, Graphene.Point().init(0, 0),
                                             Graphene.Point().init(0, height), [clear, dark])
         snapshot.pop()
@@ -260,10 +263,17 @@ class KeyboardPage(Page):
         self._pause = Adw.SwitchRow(title="Pause animations on battery",
                                     subtitle="The colors hold still until you plug in")
         self._pause.connect("notify::active", lambda row, _: window.set_pause_on_battery(row.get_active()))
-        super().__init__(top, group(self._on, self._one_color, *self._pair_rows, self._brightness_row, self._speed_row),
-                         group(self._effects, title="Effects"), self._animations_group, group(self._pause))
+        self._controls = (
+            top, group(self._on, self._one_color, *self._pair_rows, self._brightness_row, self._speed_row),
+            group(self._effects, title="Effects"), self._animations_group, group(self._pause))
+        self._missing = group(Adw.ActionRow(title="No keyboard lighting that this app can control was found", subtitle=(
+            "It works with the four-zone keyboards of Legion, LOQ and IdeaPad Gaming laptops")))
+        super().__init__(self._missing, *self._controls)
 
     def update(self, state):
+        self._missing.set_visible(not state["keyboard"])
+        for part in self._controls:
+            part.set_visible(state["keyboard"])
         lighting = state["lighting"] or {"kind": "off"}
         kind = lighting["kind"]
         effect = lighting.get("effect")

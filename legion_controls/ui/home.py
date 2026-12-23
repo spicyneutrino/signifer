@@ -140,7 +140,8 @@ class HomePage(Page):
         self._cpu.set_value(show(reading["cpu_c"], "{:.0f} °C"))
         self._cpu.set_subtitle("Smart Cooling is bringing it down" if state["cooling"]["level"] else "")
         self._fan.set_value(show(reading["fan_rpm"], "{} RPM"))
-        self._gpu.set_value({True: "Awake", False: "Asleep", None: "Unavailable"}[reading["gpu_awake"]])
+        self._gpu.set_visible(reading["gpu_awake"] is not None)
+        self._gpu.set_value({True: "Awake", False: "Asleep", None: ""}[reading["gpu_awake"]])
         self._gpu.set_subtitle(f"Apps using the NVIDIA GPU: {listed(state['gpu_users'])}" if state["gpu_users"] else
                                {True: "Using extra power", False: "Saving power", None: ""}[reading["gpu_awake"]])
 

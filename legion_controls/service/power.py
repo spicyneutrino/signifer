@@ -34,6 +34,7 @@ class Power:
         self._bus, self._changed = system_bus, changed
         self._battery: str | None = None  # UPower's path for the laptop battery
         self.profile: str | None = None
+        self.profiles = list(PROFILES)  # what the service offers
         self.tuned: str | None = None  # the TuneD profile whose settings are in place
         self.cooling_available = False
         self._applied: str | None = None  # as tuned, but None while the same profile is applied again
@@ -88,6 +89,9 @@ class Power:
             # PPD gives up after 25 s even though TuneD carries on, so look at the outcome.
             self._settle(lambda stopped: self._read_profile(lambda: done(
                 stopped or ("The power mode could not be changed" if error and self.profile != profile else None))))
+        self._ask(profile, finish)
+
+    def _ask(self, profile, finish):
         self._call(PPD, "Set", GLib.Variant("(ssv)", (PPD[2], "ActiveProfile", GLib.Variant("s", profile))),
                    finish, PROPERTIES, NO_TIMEOUT)
 
@@ -125,6 +129,14 @@ class Power:
 
     def _apply_again(self, done: Done) -> None:
         # PPD ignores a request for the mode it already has, even when the firmware has drifted from it.
+        if self.tuned is None and "tuned" in self._known:  # power-profiles-daemon: go through another mode
+            profile = self.profile
+
+            def finish(_reply, error):
+                done(error and "The power mode could not be applied again")
+            return self._ask("power-saver" if profile == "balanced" else "balanced",
+                             lambda _reply, error: finish(None, error) if error else self._ask(profile, finish))
+
         def switch(reply, error):
             if error:
                 return done("The power mode could not be applied again")
@@ -209,6 +221,8 @@ class Power:
             else:
                 self._known.add("power")
                 self._holds = bool(reply[0].get("ActiveProfileHolds"))
+                if "Profiles" in reply[0]:
+                    self.profiles = [p for p in PROFILES if p in [o.get("Profile") for o in reply[0]["Profiles"]]]
                 self._set_profile(reply[0]["ActiveProfile"])
             then()
         self._call(PPD, "GetAll", GLib.Variant("(s)", (PPD[2],)), finish, PROPERTIES)
@@ -240,6 +254,8 @@ class Power:
                 return self._upower_lost()
             self.errors.pop("battery", None)
             waiting = len(reply[0])
+            if not waiting:
+                self._known.add("battery")
 
             def read():
                 nonlocal waiting

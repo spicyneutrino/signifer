@@ -90,8 +90,11 @@ class AdvancedDialog(Adw.Dialog):
     def _show(self, advanced, limits):
         self._updating = True
         limited = bool(self._window.state["charge_limit"])
-        self._setup.set_visible(not advanced["available"])
-        self._allow(advanced["available"])
+        self._setup.set_visible(advanced["supported"] and not advanced["available"])
+        self._allow(advanced["supported"] and advanced["available"])
+        if not advanced["supported"]:
+            self._message.set_title("These settings only work on the Legion 5 16IRX9 (83DG)")
+            self._message.set_revealed(True)
         for mode, row in self._power.items():
             row.set_active(advanced["mode"] == mode)
         self._power["custom"].set_visible(bool(advanced["limits"]))

@@ -1,5 +1,8 @@
 """The whole service on a private bus, with simulated hardware."""
 import json
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,6 +17,7 @@ from legion_controls.service.server import Server
 
 from .test_power import connect, private_bus, wait_for
 
+ROOT = Path(__file__).parent.parent
 AURORA = {"kind": "animated", "id": "aurora", "brightness": 2}
 
 
@@ -58,6 +62,16 @@ class ServerTest(unittest.TestCase):
 
     def state(self):
         return json.loads(self.call("GetState")[0][0])
+
+    def test_program_starts_answers_and_stops(self):
+        program = subprocess.Popen([sys.executable, "-W", "ignore", "-m", "legion_controls.service", "--fake"],
+                                   env=os.environ | {"DBUS_SESSION_BUS_ADDRESS": self.address}, cwd=ROOT)
+        self.addCleanup(program.wait)
+        self.addCleanup(program.kill)
+        wait_for(self, lambda: program.poll() is not None or self.call("GetState")[0], seconds=10)
+        self.assertIsNone(program.poll())
+        program.terminate()
+        self.assertEqual(program.wait(5), 0)
 
     def test_commands_reach_the_hardware(self):
         self.start()

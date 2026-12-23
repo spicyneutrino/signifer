@@ -198,6 +198,9 @@ class AdvancedTest(Files):
         self.assertEqual(state["limits"]["cpu_temp"], {"value": 97, "default": 97, "min": 85, "max": 97})
         self.write(self.profile, "custom")
         self.assertEqual(service.state()["mode"], "custom")
+        self.assertTrue(state["supported"])
+        self.write("sys/class/dmi/id/product_name", "82WM")
+        self.assertFalse(service.state()["supported"])
         empty = advanced.Advanced(self.root / "nothing", ("/nonexistent",)).state()
         self.assertEqual((empty["available"], empty["limits"], empty["fn_lock"]), (False, {}, None))
 

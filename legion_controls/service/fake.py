@@ -17,6 +17,7 @@ class FakePower:
     def __init__(self, changed=lambda: None):
         self._changed = changed
         self.profile, self.charge_limit, self.errors = "balanced", True, {}
+        self.profiles = ["power-saver", "balanced", "performance"]
         self.tuned, self.cooling_available = "balanced", True
         self.ready, self.lasting_profile = True, None
 
@@ -82,7 +83,8 @@ class FakeGames:
 
 class FakeAdvanced:
     def __init__(self):
-        self.values = {"available": True, "mode": None, "fast_charging": False, "fn_lock": True, "usb_charging": True,
+        self.values = {"supported": True, "available": True, "mode": None,
+                       "fast_charging": False, "fn_lock": True, "usb_charging": True,
                        "limits": {"ppt_pl1_spl": {"value": 70, "default": 70, "min": 50, "max": 115},
                                   "ppt_pl2_sppt": {"value": 119, "default": 119, "min": 60, "max": 167},
                                   "gpu_nv_ctgp": {"value": 60, "default": 60, "min": 55, "max": 115},

@@ -13,14 +13,15 @@ from .history import History
 
 class Server:
     def __init__(self, connection: Gio.DBusConnection, sensors, make_power, make_player, make_session,
-                 make_display, make_games, gpu_users, animations: dict, settings: Path, advanced):
+                 make_display, make_games, gpu_users, animations: dict, settings: Path, advanced,
+                 has_keyboard=lambda: True):
         self._bus = connection
         self._power = make_power(lambda: self._controller.power_changed())
         self._display = make_display(self._changed)
         player = make_player(lambda message: self._controller.keyboard_failed(message))
         games = make_games(lambda: self._controller.games_changed())
         self._controller = Controller(sensors, self._power, player, self._display, games, gpu_users,
-                                      animations, settings, self._changed, advanced)
+                                      animations, settings, self._changed, advanced, has_keyboard)
         self._history = History(sensors, self._power, self._controller.sleeps, self._controller.remember_sleeps)
         self._session = make_session(self._controller.set_condition, self._resumed, self._history.sample)
         interface = Gio.DBusNodeInfo.new_for_xml(bus.XML).interfaces[0]

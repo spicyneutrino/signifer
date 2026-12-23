@@ -163,6 +163,13 @@ class DisplayTest(unittest.TestCase):
         self.mutter.changed()
         wait_for(self, lambda: self.display.refresh_hz == 60)
 
+    def test_without_mutter_nothing_is_offered_or_logged(self):
+        with self.assertNoLogs():
+            self.display.start()
+            end = GLib.get_monotonic_time() + 200_000
+            wait_for(self, lambda: GLib.get_monotonic_time() > end)
+        self.assertEqual((self.display.refresh_hz, self.display.rates, self.changes), (None, [], []))
+
     def test_mutter_starts_late_and_restarts(self):
         self.display.start()
         with self.assertLogs(level="WARNING"):

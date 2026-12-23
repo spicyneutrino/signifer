@@ -43,11 +43,11 @@ class SessionTest(unittest.TestCase):
         own(bus, UPOWER)
         return bus
 
-    def add_lock(self, locked):
+    def add_lock(self, locked, name=LOCK, path="/org/gnome/ScreenSaver", interface=LOCK):
         bus = connect(self.address)
-        serve(bus, "/org/gnome/ScreenSaver", LOCK_XML, {},
+        serve(bus, path, LOCK_XML.replace(LOCK, interface), {},
               lambda _name, _args, call: call.return_value(GLib.Variant("(b)", (locked,))))
-        own(bus, LOCK)
+        own(bus, name)
         return bus
 
     def add_idle(self, first_id=1):
@@ -83,6 +83,21 @@ class SessionTest(unittest.TestCase):
         self.wait_for(locked=False)
         upower, lock = self.add_upower(False), self.add_lock(True)
         self.wait_for(battery=False, locked=True)
+
+    def test_kde_lock(self):
+        path, interface = "/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver"
+        lock = self.add_lock(True, "org.kde.screensaver", path, interface)
+        with self.assertNoLogs():
+            self.start()
+            self.wait_for(locked=True, idle=False)
+            end = time.monotonic() + .2  # the missing GNOME lock must not count as unlocked
+            self.wait(lambda: time.monotonic() > end)
+            self.assertTrue(self.conditions["locked"])
+            for locked in (False, True):
+                lock.emit_signal(None, path, interface, "ActiveChanged", GLib.Variant("(b)", (locked,)))
+                self.wait_for(locked=locked)
+            lock.close_sync()
+            self.wait_for(locked=False)
 
     def test_idle_until_the_user_returns_every_time(self):
         bus, watches = self.add_idle()

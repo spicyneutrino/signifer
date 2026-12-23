@@ -211,6 +211,23 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual(c.state()["lighting"], {"kind": "off"})
         self.assertTrue(self.power.charge_limit)  # Travel does not name it
 
+    def test_scene_uses_the_closest_rate_of_another_screen(self):
+        self.display.refresh_hz, self.display.rates = 144, [60, 144]
+        c = self.started()
+        work = next(scene for scene in c.state()["scenes"] if scene["id"] == "work")
+        self.assertEqual(work["refresh_hz"], 144)
+        c.set_rules([{"trigger": "game", "scene": "travel"}])
+        self.games.running = True
+        c.games_changed()
+        self.assertEqual(self.display.refresh_hz, 60)
+        self.games.running = False
+        c.games_changed()
+        self.assertEqual(self.display.refresh_hz, 144)
+        errors = []
+        c.apply_scene("work", errors.append)
+        self.assertEqual((errors, self.display.refresh_hz), ([None], 144))
+        self.assertIn('"refresh_hz": 165', self.path.read_text())  # the saved scene stays as it was
+
     def test_scene_that_partly_fails_applies_the_rest(self):
         c = self.started()
         self.display.set_refresh = lambda _hz, done: done("The screen is off")

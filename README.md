@@ -16,6 +16,7 @@ Animations, cooling and rules keep working after you close the window.
 | Automation | Edits scenes, the rules that apply them, and keyboard alerts |
 
 Animations pause while the laptop is on battery, idle or locked. You can turn off the battery pause.
+Noticing idle needs GNOME, and noticing the lock needs GNOME or KDE.
 Temperature follows the CPU. Music follows the sound the laptop plays, not the microphone, and needs
 `pw-record` from PipeWire.
 
@@ -24,14 +25,33 @@ Auto Ripple sends light out if the keyboard was dark when you chose it, and dark
 
 ## Supported laptop
 
-Only the Legion 5 16IRX9, machine type **83DG**. Check yours with:
+Made for and tested on one laptop: the Legion 5 16IRX9, machine type **83DG**, with Bluefin 45. Check yours with:
 
 ```sh
 cat /sys/class/dmi/id/product_name
 ```
 
-It is built for Bluefin 45, which already includes everything it needs. Other systems need GNOME,
-Python 3 with PyGObject, GTK 4, libadwaita, UPower and a power profiles service.
+On other Legion, LOQ and IdeaPad Gaming laptops the app shows what it finds and says what is missing. Nobody has
+tried it on one yet, so reports are welcome.
+
+| Part | What it needs |
+|---|---|
+| Keyboard lighting | A four-zone keyboard: USB `048d:` and `c955`, `c963`, `c965`, `c973`, `c975`, `c983`, `c984`, `c985`, `c993`, `c994` or `c995`. Only `c994` has been tested on a real laptop. The others are listed by [L5P-Keyboard-RGB](https://github.com/4JX/L5P-Keyboard-RGB) with the same message |
+| Lighting that follows typing | Keyboard `c994` |
+| Power modes | TuneD with `tuned-ppd`, or power-profiles-daemon |
+| Smart Cooling | TuneD. Tested only with the Intel CPU of the 83DG |
+| Charge limit | UPower 1.91.6 or newer, and a battery that supports it |
+| Refresh rate | GNOME |
+| Advanced settings | Machine type 83DG, because wrong power limits are not safe |
+
+The window needs libadwaita 1.7, so Fedora 42, Ubuntu 25.04 and Debian 13 are the oldest systems that can run it,
+and Ubuntu 24.04 cannot. The tests pass on Fedora 45, Ubuntu 26.04, Debian 13 and Arch, with these packages:
+
+| System | Packages |
+|---|---|
+| Fedora | `python3-gobject gobject-introspection gtk4 libadwaita` |
+| Ubuntu, Debian | `python3-gi gir1.2-gtk-4.0 gir1.2-adw-1` |
+| Arch | `python-gobject gtk4 libadwaita` |
 
 While an animation runs, it replaces anything you choose with Fn+Space.
 
@@ -92,7 +112,7 @@ What keeps it from being a keylogger:
 - It sends one byte at most every 0.6 seconds: which quarter of the keyboard, and one of four typing speeds.
   Connecting again, or several times at once, gets no more.
   It never sends, stores or logs a key. That is far too little to work out what you typed.
-- It runs only while such a lighting shows, and stops when the screen locks. `journalctl -u legion-controls-typing`
+- It runs only while such a lighting shows, and stops when the screen locks on GNOME or KDE. `journalctl -u legion-controls-typing`
   lists every time it ran.
 - Only your user can connect. It runs without root, network or access to your files, and only root can change it.
 
@@ -114,8 +134,8 @@ a minute. Restart the laptop, or run `sudo systemctl restart tuned`.
 
 ### If the keyboard is not writable
 
-The installer tells you when your user cannot write to the keyboard (USB `048d:c994`).
-These commands add a [udev rule](packaging/70-legion-controls.rules) that gives access to
+The installer tells you when your user cannot write to the keyboard (USB `048d:c994`). It does not check
+the other keyboards. The app then says it has no permission. These commands add a [udev rule](packaging/70-legion-controls.rules) that gives access to
 whoever is logged in at the laptop:
 
 ```sh

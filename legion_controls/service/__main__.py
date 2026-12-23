@@ -26,15 +26,15 @@ def real(session_bus) -> Server:
     from .sensors import Sensors
     from .session import Session
     system_bus = Gio.bus_get_sync(Gio.BusType.SYSTEM)
-    sensors = Sensors()
+    sensors, keyboard = Sensors(), Keyboard()
     animations = ANIMATIONS | {a.id: a for a in (
         live.temperature(sensors), live.battery(sensors), live.music(), *typing(Keys()))}
     return Server(session_bus, sensors, lambda changed: Power(system_bus, changed),
-                  lambda failed: Player(Keyboard().send, failed),
+                  lambda failed: Player(keyboard.send, failed),
                   lambda *handlers: Session(session_bus, system_bus, *handlers),
                   lambda changed: Display(session_bus, changed), lambda changed: Games(session_bus, changed),
                   gpu_users, animations, Path(GLib.get_user_config_dir()) / "legion-controls" / "config.json",
-                  Advanced())
+                  Advanced(), keyboard.found)
 
 
 def fake(session_bus, folder: str) -> Server:
@@ -66,8 +66,9 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="legion-controls-") as folder:
         server = fake(session_bus, folder) if "--fake" in sys.argv[1:] else real(session_bus)
         server.start(lost)
+        add = getattr(GLibUnix, "signal_add", None) or GLibUnix.signal_add_full  # PyGObject 3.50 has only this one
         for number in (signal.SIGINT, signal.SIGTERM):
-            GLibUnix.signal_add(GLib.PRIORITY_DEFAULT, number, stop)
+            add(GLib.PRIORITY_DEFAULT, number, stop)
         loop.run()
     return 1 if failed else 0
 

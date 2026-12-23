@@ -83,6 +83,17 @@ class SensorsTest(unittest.TestCase):
     def test_garbage_in_every_file(self):
         self.assertEqual(self.read({name: b"\xff\xfe" for name in LAPTOP}), Reading())
 
+    def test_amd_laptop_without_nvidia(self):
+        files = {name: text for name, text in LAPTOP.items() if not name.startswith("bus/pci/devices/0000:01")}
+        chip = "class/hwmon/hwmon7/"
+        reading = self.read({chip + "name": "k10temp", chip + "temp1_label": "Tccd1", chip + "temp4_label": "Tctl",
+                             "bus/pci/devices/0000:00:02.0/vendor": "0x1002"}, files)
+        self.assertEqual((reading.cpu_c, reading.gpu_awake), (61.5, None))
+
+    def test_battery_with_another_name(self):
+        files = {name.replace("BAT1", "CMB0"): text for name, text in LAPTOP.items()}
+        self.assertEqual(self.read(files=files), self.read())
+
     def test_empty_or_missing_values_do_not_hide_others(self):
         for text in ("", None):
             reading = self.read({name: text for name in LAPTOP

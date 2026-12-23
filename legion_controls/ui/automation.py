@@ -163,12 +163,16 @@ class SceneDialog(EditDialog):
         if chosen and chosen["kind"] == "animated" and chosen["id"] not in names:
             lights.append((lighting_name(chosen, names), chosen))
         rates = sorted({*state["refresh_rates"], values["refresh_hz"]} - {None})
+        offered = {"profile": "power" not in state["errors"], "refresh_hz": rates, "lighting": state["keyboard"],
+                   "charge_limit": state["charge_limit"] is not None}
         for name, options in {
-                "profile": [LEAVE, *((title, profile) for profile, (title, _) in PROFILES.items())],
+                "profile": [LEAVE, *((title, profile) for profile, (title, _) in PROFILES.items()
+                                     if profile in (*state["profiles"], values["profile"]))],
                 "refresh_hz": [LEAVE, *((f"{hz} Hz", hz) for hz in rates)],
                 "lighting": lights,
                 "charge_limit": [LEAVE, ("On", True), ("Off", False)]}.items():
             self._choices[name].offer(options, values[name])
+            self._choices[name].set_visible(bool(offered[name]) or values[name] is not None)
 
     def _check(self, *_):
         self._save_button.set_sensitive(bool(self._name.get_text().strip()) and any(
@@ -298,9 +302,10 @@ class AutomationPage(Page):
             self._alerts[name] = Adw.SwitchRow(title=title, subtitle=detail)
             self._alerts[name].connect("notify::active", lambda *_: window.set_alerts(
                 [name for name, row in self._alerts.items() if row.get_active()]))
-        super().__init__(self._scenes_group, self._rules_group, group(
+        self._alerts_group = group(
             *self._alerts.values(), title="Keyboard Alerts",
-            description="An alert replaces the keyboard lighting for a while, then your lighting comes back."))
+            description="An alert replaces the keyboard lighting for a while, then your lighting comes back.")
+        super().__init__(self._scenes_group, self._rules_group, self._alerts_group)
 
     def update(self, state):
         scenes, names = {scene["id"]: scene for scene in state["scenes"]}, animation_names(state)
@@ -318,6 +323,7 @@ class AutomationPage(Page):
         self._rules_group.set_description(
             "A rule applies a scene while something is true, then puts your settings back. "
             "If several are true, the highest one in this list wins." if scenes else "Add a scene first.")
+        self._alerts_group.set_visible(state["keyboard"])
         for name, row in self._alerts.items():
             row.set_active(name in state["alerts"])
 
