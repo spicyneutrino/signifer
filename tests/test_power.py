@@ -4,6 +4,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from gi.repository import Gio, GLib
 
@@ -314,16 +315,14 @@ class PowerTest(unittest.TestCase):
         wait_for(self, lambda: "tuned" not in self.power.errors)
 
     def test_crash_after_a_change_made_elsewhere_is_reported(self):
-        self.add_ppd("balanced")
         self.add_tuned("balanced")
-        self.power.start()
-        wait_for(self, lambda: self.power.profile and self.power.cooling_available)
+        with mock.patch("legion_controls.service.power.WATCH_S", 1):
+            self.power.start()
+        wait_for(self, lambda: self.power.cooling_available)
         self.settle()
+        self.assertNotIn("tuned", self.power.errors)
         self.running = False
-        self.services.emit_signal(None, "/net/hadess/PowerProfiles", "org.freedesktop.DBus.Properties",
-                                  "PropertiesChanged", GLib.Variant("(sa{sv}as)", (
-                                      "net.hadess.PowerProfiles", {"ActiveProfile": GLib.Variant("s", "performance")}, [])))
-        wait_for(self, lambda: self.power.errors.get("tuned") == STOPPED, seconds=6)
+        wait_for(self, lambda: self.power.errors.get("tuned") == STOPPED)
 
     def test_tuned_that_crashed_earlier_is_reported_at_start(self):
         self.add_tuned("balanced")

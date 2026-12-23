@@ -21,7 +21,7 @@ NO_TIMEOUT = GLib.MAXINT32  # giving up on a switch would not stop it
 WARM, HOT = COOLING = ("legion-warm", "legion-hot")  # our TuneD profiles
 TUNED_PROFILES = "/etc/tuned/profiles"
 PPD_BASE = Path("/etc/tuned/ppd_base_profile")
-CHECK_S = 2
+CHECK_S, WATCH_S = 2, 60  # while waiting for a switch, and always
 STOPPED = "The system's power mode service has crashed, so power modes no longer change. Restart the laptop to fix it"
 
 Done = Callable[[str | None], None]  # receives an error message, or None on success
@@ -72,6 +72,8 @@ class Power:
                                     (UPOWER, self._find_battery, self._upower_lost)):
             Gio.bus_watch_name_on_connection(self._bus, service[0], Gio.BusNameWatcherFlags.AUTO_START,
                                              lambda *_, read=read: read(), lambda *_, lost=lost: lost())
+        # A mode picked elsewhere can crash TuneD too, and nothing announces that.
+        GLib.timeout_add_seconds(WATCH_S, lambda: self._check_running() or True)
         # Notice the cooling profiles being installed. The delay lets the files arrive.
         self._monitor = Gio.File.new_for_path(TUNED_PROFILES).monitor_directory(Gio.FileMonitorFlags.NONE, None)
         self._monitor.connect("changed", lambda *_: GLib.timeout_add_seconds(1, self._read_available))
@@ -217,7 +219,6 @@ class Power:
             self._holds = bool(changed["ActiveProfileHolds"])
         if "ActiveProfile" in changed:
             self._set_profile(changed["ActiveProfile"])
-            GLib.timeout_add_seconds(CHECK_S, self._check_running)  # returns None, so this runs once
 
     def _ppd_lost(self):
         self._known.add("power")
