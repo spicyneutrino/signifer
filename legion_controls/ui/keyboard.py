@@ -273,9 +273,9 @@ class KeyboardPage(Page):
         tile = Gtk.ToggleButton(child=box, group=self._no_tile, css_classes=["flat", "tile"], focusable=False)
         cell = Gtk.FlowBoxChild(child=tile)
         cell.update_property([Gtk.AccessibleProperty.LABEL], [name])
-        cell.update_state([Gtk.AccessibleState.SELECTED], [False])
+        cell.update_state([Gtk.AccessibleState.SELECTED], [0])
         tile.connect("notify::active", lambda t, _: cell.update_state(
-            [Gtk.AccessibleState.SELECTED], [t.get_active()]))
+            [Gtk.AccessibleState.SELECTED], [int(t.get_active())]))
         tile.connect("toggled", lambda t: t.get_active() and self._window.set_lighting(lighting()))
         gallery.append(cell)
         return tile
