@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 from gi.repository import GLib
 
@@ -10,6 +11,7 @@ from legion_controls.model import Animated, Builtin, HardwareError, lighting_fro
 from legion_controls.service.controller import Controller
 from legion_controls.service.animations import ANIMATIONS
 from legion_controls.service.fake import FakeAdvanced, FakeDisplay, FakeGames, FakePlayer, FakePower, FakeSensors
+from legion_controls.service.keys import Keys, typing
 
 RED = {"kind": "builtin", "effect": "static", "colors": [[255, 0, 0]] * 4, "speed": 1, "brightness": 2}
 AURORA = {"kind": "animated", "id": "aurora", "brightness": 2}
@@ -134,6 +136,73 @@ class ControllerTest(unittest.TestCase):
     def test_lighting_round_trip(self):
         for value in (Animated("aurora", 1), Animated("ripple-own", 2, ((1, 2, 3), (4, 5, 6))), Builtin("breath", ((1, 2, 3),) * 4, 3, 1)):
             self.assertEqual(lighting_from_dict(json.loads(json.dumps(lighting_to_dict(value)))), value)
+
+    def auto(self, c):
+        c.set_lighting({"kind": "animated", "id": "ripple-auto"})
+        return c.state()["lighting"]["colors"]
+
+    def with_typing(self):
+        keys = Keys("/nonexistent")
+        self.enterContext(patch.dict(ANIMATIONS, {a.id: a for a in typing(keys)}))
+        return keys
+
+    def test_auto_ripple_takes_the_colors_that_are_on(self):
+        keys, black, red = self.with_typing(), ((0, 0, 0),) * 4, ((255, 0, 0),) * 4
+        c = self.make()
+        self.assertEqual(self.auto(c), black)
+        for before, expected in ((RED, red), ({"kind": "off"}, black), ({**RED, "effect": "smooth"}, ((255,) * 3,) * 4),
+                                 (AURORA, ANIMATIONS["aurora"].render(0)),
+                                 ({"kind": "animated", "id": "ripple-own", "colors": [[1, 2, 3], [4, 5, 6]]}, ((1, 2, 3),) * 4)):
+            with self.subTest(before):
+                c.set_lighting(before)
+                self.assertEqual(self.auto(c), expected)
+                self.assertEqual(self.auto(c), expected)  # choosing it again changes nothing
+        keys.failure = "no reader"
+        c.set_lighting({"kind": "animated", "id": "paint"})
+        self.assertEqual(self.auto(c), black)
+
+    def test_auto_ripple_keeps_its_colors_after_a_restart_and_off(self):
+        self.with_typing()
+        c = self.make()
+        c.set_lighting(RED)
+        colors = self.auto(c)
+        c.set_lighting({"kind": "off"})
+        c = self.make()
+        self.assertEqual(c.state()["last_lit"]["colors"], colors)
+        c.set_lighting(json.loads(json.dumps(c.state()["last_lit"])))
+        self.assertEqual(self.make().state()["lighting"]["colors"], colors)
+
+    def test_rule_with_auto_ripple_is_undone_even_after_a_restart(self):
+        self.with_typing()
+        for restart in (False, True):
+            with self.subTest(restart=restart):
+                c = self.started()
+                c.set_scenes([{"id": "play", "name": "Play", "lighting": {"kind": "animated", "id": "ripple-auto"}}])
+                c.set_rules([{"trigger": "game", "scene": "play"}])
+                c.set_lighting(RED)
+                before = c.state()["lighting"]
+                self.games.running = True
+                self.games.changed()
+                self.assertEqual(c.state()["lighting"]["colors"], ((255, 0, 0),) * 4)
+                self.assertNotIn("colors", c.state()["scenes"][0]["lighting"])  # the next time may differ
+                if restart:
+                    c = self.started()
+                    self.assertEqual(c.state()["lighting"]["id"], "ripple-auto")
+                self.games.running = False
+                self.games.changed()
+                self.assertEqual(c.state()["lighting"], before)
+
+    def test_auto_ripple_chosen_by_hand_stays_when_a_rule_ends(self):
+        self.with_typing()
+        c = self.started()
+        c.set_scenes([{"id": "play", "name": "Play", "lighting": RED}])
+        c.set_rules([{"trigger": "game", "scene": "play"}])
+        self.games.running = True
+        self.games.changed()
+        colors = self.auto(c)
+        self.games.running = False
+        self.games.changed()
+        self.assertEqual(c.state()["lighting"]["colors"], colors)
 
     def test_scene_applies_everything_it_names(self):
         c = self.started()

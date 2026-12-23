@@ -27,6 +27,7 @@ PALETTES = {
     "comet": ((0, 10, 20), (15, 60, 110), (40, 140, 220), (150, 225, 255)),
     "neon": ((255, 0, 140), (170, 70, 175), (85, 140, 215), (0, 210, 255)),
     "battery": ((0, 255, 0), (0, 255, 0), (0, 255, 0), (0, 50, 0)),
+    "ripple-auto": ((0, 0, 0), (40, 90, 255), (30, 26, 24), (255, 235, 210)),
     "ripple-light": ((0, 0, 0), (40, 90, 255), (40, 90, 255), (0, 0, 0)),
     "ripple-dark": ((255, 235, 210), (30, 26, 24), (30, 26, 24), (255, 235, 210)),
     "ripple-color": ((0, 90, 255), (255, 150, 0), (255, 150, 0), (0, 90, 255)),
@@ -40,6 +41,8 @@ TYPING = "The app learns only which part of the keyboard you press, never which 
 FOLLOWS = {"temperature": "Temperature follows the CPU temperature",
            "music": "Music follows what the laptop plays, not the microphone",
            "battery": "Battery Gauge lights as much of the keyboard as the battery is charged",
+           "ripple-auto": "Auto Ripple sends light out if the keyboard was dark when you chose it, "
+                          f"and darkness over your colors if it was lit. {TYPING}",
            "ripple-light": f"Light Ripple sends light out from where you type. {TYPING}",
            "ripple-dark": f"Dark Ripple sends darkness out from where you type. {TYPING}",
            "ripple-color": f"Color Ripple sends the opposite color out from where you type. {TYPING}",

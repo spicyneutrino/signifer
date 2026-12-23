@@ -20,7 +20,7 @@ class Animation:
     stop: Callable[[], None] = lambda: None  # called when it no longer runs
     live: bool = False  # follows something other than time, so it keeps going while you are away
     still: Colors | None = None  # shown while paused, instead of the last colors
-    recolor: Callable[[ColorPair], "Animation"] | None = None  # the same with the user's own two colors
+    recolor: Callable[[ColorPair | Colors], "Animation"] | None = None  # the same with the colors in Animated
 
 
 def own(animation: OwnAnimation) -> Animation:

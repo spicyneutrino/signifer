@@ -4,7 +4,7 @@ import unicodedata
 
 from gi.repository import Adw, Gtk
 
-from ..model import TRIGGERS
+from ..model import AUTO, TRIGGERS
 from .keyboard import EFFECTS
 from .pages import PROFILES, Choice, Page, group, match_rows, mode_name
 
@@ -53,6 +53,9 @@ def summary(scene: dict, names: dict) -> str:
 
 def matches(scene: dict, state: dict) -> bool:
     named = [name for name in SETTINGS if scene[name] is not None]
+    lighting = scene["lighting"]
+    if lighting and lighting.get("id") == AUTO and "colors" not in lighting and state["lighting"]:
+        state = state | {"lighting": {k: v for k, v in state["lighting"].items() if k != "colors"}}
     return bool(named) and all(scene[name] == state[name] for name in named)
 
 
@@ -154,7 +157,8 @@ class SceneDialog(EditDialog):
         if chosen and chosen["kind"] == "builtin" and chosen != current:
             lights.append((f"{EFFECTS[chosen['effect']]}, as saved", chosen))
         for id, name in names.items():
-            same = next((light for light in (chosen, current) if light and light.get("id") == id), None)
+            # A scene picks the colors for Auto Ripple when it is applied, so it does not copy today's.
+            same = next((light for light in (chosen, id != AUTO and current) if light and light.get("id") == id), None)
             lights.append((name, same or {"kind": "animated", "id": id, "brightness": lit["brightness"] if lit else 2}))
         if chosen and chosen["kind"] == "animated" and chosen["id"] not in names:
             lights.append((lighting_name(chosen, names), chosen))

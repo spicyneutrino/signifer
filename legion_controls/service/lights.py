@@ -1,5 +1,5 @@
 """Decides what the keyboard shows: an alert if there is one, otherwise the user's choice."""
-from ..model import Animated, Builtin, HardwareError, Lighting, Off
+from ..model import Animated, Builtin, Colors, HardwareError, Lighting, Off
 
 BLACK = ((0, 0, 0),) * 4
 # The keyboard cannot be read, so this follows an alert when the user never chose a lighting.
@@ -36,6 +36,21 @@ class Lights:
         else:
             self._check(lighting)
         self.lighting = lighting
+
+    def colors(self) -> Colors:
+        """Roughly what the user's choice shows. Black when nothing is known."""
+        match self.lighting:
+            case Builtin("static" | "breath", colors):
+                return colors
+            case Builtin():
+                return PLAIN.colors
+            case Animated(id) if id in self._animations:
+                animation = self._animation(self.lighting)
+                try:
+                    return animation.still or animation.render(0)
+                except HardwareError:
+                    pass
+        return BLACK
 
     def set_alert(self, alert: Builtin | None) -> None:
         """Safe to call often: sends only a change, or one the keyboard refused before."""
@@ -76,6 +91,10 @@ class Lights:
         if isinstance(lighting, Animated) and lighting.id not in self._animations:
             raise HardwareError(f"The saved animation {lighting.id!r} no longer exists")
 
+    def _animation(self, lighting: Animated):
+        animation = self._animations[lighting.id]
+        return animation.recolor(lighting.colors) if lighting.colors and animation.recolor else animation
+
     def _show(self, lighting: Lighting) -> None:
         self._check(lighting)
         match lighting:
@@ -83,9 +102,8 @@ class Lights:
                 self._player.show(Builtin("static", BLACK))
             case Builtin():
                 self._player.show(lighting)
-            case Animated(id, brightness, pair):
-                animation = self._animations[id]
-                self._player.play(animation.recolor(pair) if pair and animation.recolor else animation, brightness)
+            case Animated():
+                self._player.play(self._animation(lighting), lighting.brightness)
         self.error = None
         self._showing = lighting
         self._player.set_paused(bool(self.paused))

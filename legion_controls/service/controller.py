@@ -7,7 +7,7 @@ from pathlib import Path
 
 from gi.repository import GLib
 
-from ..model import (PROFILES, Animated, Builtin, Off, Scene, lighting_from_dict, lighting_to_dict,
+from ..model import (AUTO, PROFILES, Animated, Builtin, Off, Scene, lighting_from_dict, lighting_to_dict,
                      scene_to_dict)
 from . import animations as gallery
 from . import config
@@ -134,6 +134,7 @@ class Controller:
     def set_lighting(self, data: object) -> None:
         lighting = lighting_from_dict(data)
         self._check_animation(lighting)
+        lighting = self._with_colors(lighting)
         self._set_lighting(lighting)
         self._claim(lighting=lighting)
         self._save()
@@ -279,6 +280,7 @@ class Controller:
         """Set every value the scene names. One failure does not stop the others."""
         def wrap(name, value, done):
             return self._claiming(name, value, done) if by_user else done
+        scene = replace(scene, lighting=self._with_colors(scene.lighting))
         now, problems, waiting = self._current(), [], 1
 
         def finish(error):
@@ -394,7 +396,9 @@ class Controller:
         # UPower's signal can come before /sys shows the change, or after.
         on_ac = reading.on_ac if self._on_battery is None else not self._on_battery
         before = self._active_rule, self._lights.error
-        self._active_rule = self._automation.update(self._settings.rules, self._settings.scenes, {
+        # Automation compares these with what is set, so they need the same colors.
+        scenes = [replace(scene, lighting=self._with_colors(scene.lighting)) for scene in self._settings.scenes]
+        self._active_rule = self._automation.update(self._settings.rules, scenes, {
             "on_ac": on_ac, "battery_pct": reading.battery_pct, "game": self._games.running,
             "time": datetime.now().strftime("%H:%M")})
         if not self._active_rule and not self._automation.held:
@@ -449,6 +453,12 @@ class Controller:
     def _check_animation(self, lighting):
         if isinstance(lighting, Animated) and lighting.id not in self._animations:
             raise ValueError(f"unknown animation {lighting.id!r}")
+
+    def _with_colors(self, lighting):
+        """Auto Ripple gets the colors that are on the keyboard when it is chosen, and keeps them."""
+        if isinstance(lighting, Animated) and lighting.id == AUTO and not lighting.colors:
+            return replace(lighting, colors=self._lights.colors())
+        return lighting
 
     def _set_lighting(self, lighting):
         self._lights.set(lighting)
