@@ -141,6 +141,42 @@ def _neon(t):
     return colors(mix((255, 0, 140), (0, 210, 255), .5 + .5 * math.sin(t * .8 + z * 1.4)) for z in range(4))
 
 
+def _lava(t):
+    wax = (1.5 + 2 * math.sin(t * .37), .75), (1.5 + 1.9 * math.sin(t * .53 + 2), .55)
+
+    def lamp(z):
+        heat = sum(math.exp(-((z - at) / size) ** 2) for at, size in wax)
+        edge = min(heat, 1)
+        glow = mix((70, 0, 190), (255, 35, 0), edge * edge * (3 - 2 * edge))
+        return mix(glow, (255, 170, 0), max(0, min(heat - .8, 1)))  # hottest where blobs meet
+    return colors(lamp(z) for z in range(4))
+
+
+def _fireflies(t):
+    slot = int(t / 1.1)
+    flies = []
+    for n in range(slot - 2, slot + 1):
+        chance = random.Random(n)
+        x = (t - n * 1.1 - chance.uniform(0, .4)) / 1.8
+        if 0 < x < 1:
+            flies.append((chance.uniform(-.2, 3.2) + chance.uniform(-1, 1) * x, math.sin(math.pi * x) ** 2))
+
+    def light(z):
+        return max((glow * max(0, min(1.25 - abs(z - at), 1)) for at, glow in flies), default=0)
+    return colors(mix((0, 12, 22), (190, 255, 20), light(z)) for z in range(4))
+
+
+def _tide(t):
+    x = t * .9
+    edge = 1.5 + 2.1 * math.sin(x + .5 * math.sin(x)) + .25 * math.sin(t * 2.3)
+
+    def shore(z):
+        water = mix((0, 50, 170), (0, 160, 190), _noise(t * .9, z))
+        ground = mix((255, 110, 10), water, max(0, min(edge - z + .5, 1)))
+        return mix(ground, (190, 255, 240), .8 * math.exp(-((z - edge) / .45) ** 2))  # foam
+    return colors(shore(z) for z in range(4))
+
+
 ANIMATIONS = {a.id: a for a in (
     Animation("aurora", "Aurora", 20, _aurora),
     Animation("candle", "Candle", 30, _candle),
@@ -154,4 +190,7 @@ ANIMATIONS = {a.id: a for a in (
     Animation("rain", "Rain", 30, _rain),
     Animation("comet", "Comet", 30, _comet),
     Animation("neon", "Neon", 20, _neon),
+    Animation("lava", "Lava Lamp", 20, _lava),
+    Animation("fireflies", "Fireflies", 30, _fireflies, still=_fireflies(1)),
+    Animation("tide", "Tide", 30, _tide),
 )}

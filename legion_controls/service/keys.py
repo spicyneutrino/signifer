@@ -19,6 +19,9 @@ READER = "/run/legion-controls-typing.sock"
 # Flash safety: a new wave starts at most this often, however fast you type.
 WAVE_S = .55  # a little less than the gap between the reader's reports, so none is lost to jitter
 PAUSE_S = 1.2  # without typing, before the heat falls
+BOUNCE_S = 2.2  # without typing, until the light that bounces is gone
+ZONES_PER_S = 4.5
+ASLEEP = 14, 3, 34
 LIT = 96  # from this level of 255 a color counts as bright
 
 
@@ -156,6 +159,57 @@ class Heat:
         return colors([[255 * c for c in colorsys.hsv_to_rgb((1 - self._heat) * 2 / 3, 1, .35 + .65 * self._heat)]] * 4)
 
 
+class Bounce:
+    """One light that runs from where you type and turns back at both ends, in a new color each time."""
+
+    def __init__(self, clock):
+        self._clock = clock
+        self._start, self._began_at, self._pressed_at = 0, -math.inf, -math.inf
+        self._colors, self._drawn_at = DARK, clock()
+
+    def press(self, zone: int, _speed: int) -> None:
+        now = self._clock()
+        if now - self._pressed_at >= BOUNCE_S:
+            # Toward the farther end. On the way back from the right, the distance runs from 3 to 6.
+            self._start, self._began_at = zone if zone < 2 else 6 - zone, now
+        self._pressed_at = now
+
+    def render(self) -> Colors:
+        now = self._clock()
+        passed, self._drawn_at = now - self._drawn_at, now
+        fading = [[c * math.exp(-passed / .3) for c in zone] for zone in self._colors]
+        strength = min(1, (BOUNCE_S - (now - self._pressed_at)) / 1.2)
+        if strength > 0:
+            distance = self._start + ZONES_PER_S * (now - self._began_at)
+            at, color = 3 - abs(distance % 6 - 3), [strength * c for c in _hue(int(distance / 3))]
+            follow = 1 - math.exp(-passed / .05)
+            fading = [mix(zone, color, follow * max(0, 1 - abs(z - at))) for z, zone in enumerate(fading)]
+        self._colors = fading
+        return colors(fading)
+
+
+class Wake:
+    """Dim at rest. Each part glows while you type there, then slowly falls asleep."""
+
+    def __init__(self, clock):
+        self._clock = clock
+        self._pressed_at = [-math.inf] * 4
+        self._glow, self._drawn_at = [0.0] * 4, clock()
+
+    def press(self, zone: int, _speed: int) -> None:
+        self._pressed_at[zone] = self._clock()
+
+    def render(self) -> Colors:
+        now = self._clock()
+        passed, self._drawn_at = now - self._drawn_at, now
+        awake = [z for z in range(4) if now - self._pressed_at[z] < PAUSE_S]
+        for z, glow in enumerate(self._glow):
+            target = max((.5 ** abs(z - at) for at in awake), default=0)
+            self._glow[z] += (target - glow) * (1 - math.exp(-passed / (.25 if target > glow else 1.8)))
+        return colors(mix(ASLEEP, (255, 70, 20), g * 2) if g < .5 else mix((255, 70, 20), (255, 200, 90), g * 2 - 1)
+                      for g in self._glow)
+
+
 def typing(keys: Keys, clock=time.monotonic) -> tuple[Animation, ...]:
     def animation(id, name, press, draw, still=None):
         def render(_seconds: float) -> Colors:
@@ -176,9 +230,11 @@ def typing(keys: Keys, clock=time.monotonic) -> tuple[Animation, ...]:
         # One choice for all zones: light and dark waves together could flash too often.
         bright = max(map(max, grounds)) >= LIT
         return waves(AUTO, "Auto Ripple", _on(grounds, (0, 0, 0)) if bright else _light(grounds), auto)
-    paint, heat = Paint(clock), Heat(clock)
+    paint, heat, bounce, wake = Paint(clock), Heat(clock), Bounce(clock), Wake(clock)
     return (auto(), waves("ripple-light", "Light Ripple", _light(DARK)),
             waves("ripple-dark", "Dark Ripple", _on(((255, 235, 210),) * 4, (0, 0, 0))),
             waves("ripple-color", "Color Ripple", _on_opposite), mine(),
             animation("paint", "Paint", paint.press, paint.render),
-            animation("heat", "Typing Heat", heat.press, heat.render))
+            animation("heat", "Typing Heat", heat.press, heat.render),
+            animation("bounce", "Bounce", bounce.press, bounce.render, DARK),
+            animation("wake", "Wake Up", wake.press, wake.render, (ASLEEP,) * 4))
