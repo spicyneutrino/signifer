@@ -15,6 +15,8 @@ ADVANCED_SETUP = "sudo ~/.local/share/legion-controls/setup-advanced.sh"
 ADVANCED = {"max-power": "Max Power", "custom": "Custom Limits"}  # firmware modes beyond our three
 SLEEPS_SHOWN = 5
 MUCH_SLEEP_W = 1
+LIMIT_PCT = 80  # where this laptop stops with the charge limit on; UPower does not say
+MIN_PCT = 5  # below this, a whole percentage is too coarse to tell how much a full battery holds
 FIRMWARE = {"low-power": "power-saver", "quiet": "power-saver"}  # firmware's words for our modes
 
 
@@ -70,14 +72,22 @@ def battery_status(reading: dict) -> str:
     return {True: "Plugged in, not charging", False: "On battery", None: ""}[reading["on_ac"]]
 
 
-def time_left(reading: dict, limited: bool) -> tuple[str, str]:
-    if reading["charging"] and limited:
-        return "Time until full", "Stops at the limit"
-    if reading["charging"]:
-        return "Time until full", duration(reading["battery_minutes"])
-    if reading["on_ac"]:
-        return "Time left", "Plugged in"
-    return "Time left", duration(reading["battery_minutes"])
+def time_left(reading: dict, recent: dict | None, limited: bool) -> tuple[str, str, str] | None:
+    """Title, subtitle and value, or None when it cannot be known. recent is from the History JSON in bus.py."""
+    charging, energy, percent = reading["charging"], reading["battery_wh"], reading["battery_pct"]
+    # recent can be a minute old, from before the charger was plugged in or out.
+    if not recent or energy is None or not recent["charging"] == charging == reading["on_ac"]:
+        return None
+    title, detail = "Time left", f"At {recent['watts']:.1f} W, the average of the last {recent['minutes']} minutes"
+    if charging:
+        target = LIMIT_PCT if limited else 100
+        if percent is None or not MIN_PCT <= percent < target:
+            return None
+        energy *= (target - percent) / percent
+        title = "Time until the charge limit" if limited else "Time until full"
+        detail += "" if limited else ". Charging slows down near full, so it can take longer"
+    minutes = 5 * round(12 * energy / recent["watts"])
+    return title, detail, f"About {duration(minutes)}" if minutes else "Less than 5 min"
 
 
 class ValueRow(Adw.ActionRow):
@@ -165,6 +175,7 @@ class BatteryPage(Page):
         self._full_once.connect("notify::active", lambda row, _: window.set_charge_full_once(row.get_active()))
         self._level = ValueRow("Level")
         self._time = ValueRow("Time left")
+        self._recent = None
         self._health = ValueRow("Health")
         self._health.set_subtitle("Capacity compared with new")
         self._cycles = ValueRow("Charge cycles")
@@ -189,13 +200,23 @@ class BatteryPage(Page):
         self._full_once.set_visible(bool(limit))
         self._level.set_value(show(reading["battery_pct"], "{}%"))
         self._level.set_subtitle(battery_status(reading))
-        title, value = time_left(reading, bool(limit) and not once)
-        self._time.set_title(title)
-        self._time.set_value(value)
+        self._reading, self._limited = reading, bool(limit) and not once
+        self._update_time()
         self._health.set_value(show(reading["battery_health_pct"], "{:.0f}%"))
         self._cycles.set_value(show(reading["battery_cycles"], "{}"))
 
+    def _update_time(self):
+        texts = time_left(self._reading, self._recent, self._limited)
+        self._time.set_visible(bool(texts))
+        if texts:
+            title, detail, value = texts
+            self._time.set_title(title)
+            self._time.set_subtitle(detail)
+            self._time.set_value(value)
+
     def show_history(self, history, error):
+        self._recent = history and history["recent"]
+        self._update_time()
         self._history.show_points(history and history["battery"], error)
         self._sleeps_group.set_visible(not error)
         if error:

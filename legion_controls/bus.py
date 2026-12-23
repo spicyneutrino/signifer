@@ -25,7 +25,9 @@ PATH = "/org/legioncontrols/Service"
 #   background colors for "ripple-auto". Without them, "ripple-auto" takes the colors now on the keyboard.
 # History JSON, over the last 24 hours, times in Unix seconds:
 #   {"battery": [[time, percent]], "power": [[time, watts]], "temperature": [[time, °C]],
-#    "sleeps": [{"start", "end", "asleep_s", "lost_pct", "watts"}]}   newest last; temperature starts at login
+#    "sleeps": [{"start", "end", "asleep_s", "lost_pct", "watts"}],   newest last; temperature starts at login
+#    "recent": {"charging": bool, "watts": average, "minutes": how many it covers}|null}
+# "recent" is null for about 3 minutes after plugging in, unplugging or waking, and while plugged in without charging.
 # Advanced JSON: {"available": bool (the helper is installed), "mode": "max-power"|"custom"|null,
 #   "limits": {name: {"value", "default", "min", "max"}}, "fast_charging"|"fn_lock"|"usb_charging": bool|null}
 # SetAdvanced takes {"reset": true}, {"mode": "max-power"}, {"mode": "custom", "limits": {name: int}} or {switch: bool}.

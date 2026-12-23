@@ -63,14 +63,14 @@ if os.environ.get(INSIDE):
     from legion_controls.ui.chart import History, segments
     from legion_controls.ui.home import Heat, SceneCard, insights
     from legion_controls.ui.keyboard import look, rgba
-    from legion_controls.ui.pages import cooling_status, sleep_texts
+    from legion_controls.ui.pages import cooling_status, sleep_texts, time_left
     from legion_controls.ui.window import Window
 
     RED = {"kind": "builtin", "effect": "breath", "colors": [[255, 0, 0]] * 4, "speed": 1, "brightness": 2}
     SPARKS = {"id": "my-sparks", "name": "Sparks", "frames": [
         {"colors": [[255, 0, 0]] * 4, "hold_ms": 300, "fade_ms": 0},
         {"colors": [[0, 0, 255]] * 4, "hold_ms": 300, "fade_ms": 1000}]}
-    NO_HISTORY = {"battery": [], "power": [], "temperature": [], "sleeps": []}
+    NO_HISTORY = {"battery": [], "power": [], "temperature": [], "sleeps": [], "recent": None}
     app = App()
     app.register(None)
 
@@ -883,6 +883,41 @@ if os.environ.get(INSIDE):
             self.service.history = NO_HISTORY
             self.open("performance")
             self.wait_for(lambda: self.sees("No readings yet"))
+
+        def test_time_left_comes_from_the_recent_average(self):
+            self.service.history = {**NO_HISTORY, "recent": {"charging": False, "watts": 15.0, "minutes": 10}}
+            self.open("battery")
+            self.wait_for(lambda: self.sees("About 3 h 5 min"))  # 46.7 Wh
+            self.assertTrue(self.sees("At 15.0 W, the average of the last 10 minutes"))
+            values = vars(self.service.sensors.read())
+            self.service.sensors.read = lambda: Reading(**values | {"on_ac": True, "charging": False})
+            self.service.changed()
+            self.wait_for(lambda: not self.sees("Time left"))
+
+        def test_no_time_left_before_there_is_an_average(self):
+            self.open("battery")
+            self.wait_for(lambda: self.sees("No readings yet"))
+            self.assertFalse(self.sees("Time left"))
+
+        def test_time_until_charged(self):
+            reading = {"charging": True, "on_ac": True, "battery_wh": 36.0, "battery_pct": 50}
+            recent = {"charging": True, "watts": 36.0, "minutes": 5}
+
+            def text(limited, **values):
+                return time_left({**reading, **values}, recent, limited)
+            title, detail, value = text(True)
+            self.assertEqual((title, value), ("Time until the charge limit", "About 35 min"))
+            self.assertNotIn("slows down", detail)
+            title, detail, value = text(False)
+            self.assertEqual((title, value), ("Time until full", "About 1 h 0 min"))
+            self.assertIn("slows down", detail)
+            self.assertEqual(text(True, battery_pct=79, battery_wh=57.0)[2], "Less than 5 min")
+            for limited, values in ((True, {"battery_pct": 80}), (True, {"battery_pct": 93}), (False, {"battery_pct": 100}),
+                                    (False, {"battery_pct": 0, "battery_wh": 0.0}), (False, {"battery_pct": None}),
+                                    (False, {"battery_wh": None}), (False, {"charging": False}),
+                                    (False, {"charging": False, "on_ac": False}), (False, {"charging": None})):
+                self.assertIsNone(text(limited, **values), values)
+            self.assertIsNone(time_left(reading, None, False))
 
         def test_sleep_report_shows_the_newest_first(self):
             self.service.history = {**NO_HISTORY, "sleeps": [
