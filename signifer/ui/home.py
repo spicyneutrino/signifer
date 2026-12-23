@@ -52,7 +52,7 @@ def insights(state: dict, hot: bool) -> dict[str, tuple]:
                             "Use Balanced", "balanced")
     if on_battery and reading["gpu_awake"] and state["gpu_users"]:
         found["gpu"] = ("NVIDIA graphics are awake on battery", "This uses extra power. "
-                        f"Apps using the NVIDIA GPU: {listed(state['gpu_users'])}.", None, None)
+                        f"Apps that have the NVIDIA GPU open: {listed(state['gpu_users'])}.", None, None)
     lower = min((hz for hz in state["refresh_rates"] if hz >= SMOOTH_HZ), default=None)
     if on_battery and lower and (state["refresh_hz"] or 0) > lower:
         found["refresh"] = (f"The screen runs at {state['refresh_hz']} Hz on battery",

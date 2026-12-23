@@ -799,7 +799,7 @@ if os.environ.get(INSIDE):
                 FakeSensors().read(), gpu_awake=True, firmware_profile="performance")
             self.service.gpu_users = ["Steam"]
             self.service.power.set_profile("performance", print_error)
-            self.wait_for(lambda: self.sees("This uses extra power. Apps using the NVIDIA GPU: Steam."))
+            self.wait_for(lambda: self.sees("This uses extra power. Apps that have the NVIDIA GPU open: Steam."))
             self.assertFalse(self.sees("165 Hz on battery"))
             self.button("Use Balanced").emit("clicked")
             self.wait_for(lambda: self.sees("The selected mode is not active"))

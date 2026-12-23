@@ -254,7 +254,7 @@ Signifer has no accounts, tracking or update checks, and makes no internet conne
   and ended. They are in `~/.config/signifer`, in a file only your account can read. `packaging/uninstall.sh --purge`
   deletes them.
 - **What it looks at:** hardware readings, and whether the screen is locked or you are away. With a game rule, it looks
-  for running Steam games. While the NVIDIA GPU is awake, it can list your apps that use it. It saves neither.
+  for running Steam games. While the NVIDIA GPU is awake, it can list your apps that have it open. It saves neither.
 - **Music** lighting listens to what the laptop plays, not the microphone, and saves nothing.
 - **Lighting that follows your typing** is optional, and [explained above](#lighting-that-follows-your-typing).
 - **System log:** it shows when the typing reader ran and which advanced settings you changed. Uninstalling does not
