@@ -1,0 +1,45 @@
+name: Report a problem
+description: Something does not work, or you tried Signifer on another laptop
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Reports are public. Please leave out serial numbers, email addresses, passwords and anything else about you.
+        Check screenshots and logs for them too.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: laptop
+    attributes:
+      label: Laptop
+      description: The output of `cat /sys/class/dmi/id/product_name`. This is the model, not your serial number.
+      placeholder: 83DG
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System and desktop
+      placeholder: Fedora 45, GNOME 51
+    validations:
+      required: true
+  - type: textarea
+    id: keyboard
+    attributes:
+      label: Keyboard
+      description: For lighting problems, the output of `lsusb -d 048d:`. It shows only the keyboard and lighting parts.
+      render: text
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: |
+        Optional. This command leaves out your computer's name and replaces your user name. Read the output before you paste it.
+        `journalctl --user -u signifer -o cat -n 50 | sed "s/$USER/me/g"`
+      render: text
