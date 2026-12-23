@@ -808,7 +808,8 @@ if os.environ.get(INSIDE):
 
         def test_live_animations_say_what_they_follow(self):
             for id, text in (("temperature", "Temperature follows the CPU temperature"),
-                             ("music", "Music follows what the laptop plays, not the microphone")):
+                             ("music", "Music follows what the laptop plays, not the microphone"),
+                             ("ripple-dark", "never which key")):
                 self.service.controller._animations[id] = replace(ANIMATIONS["aurora"], id=id, name=id.capitalize())
                 self.service.controller.set_lighting({"kind": "animated", "id": id, "brightness": 2})
                 self.open("keyboard")

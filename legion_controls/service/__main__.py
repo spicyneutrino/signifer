@@ -20,13 +20,15 @@ def real(session_bus) -> Server:
     from .games import Games
     from .gpu import gpu_users
     from .keyboard import Keyboard
+    from .keys import Keys, typing
     from .player import Player
     from .power import Power
     from .sensors import Sensors
     from .session import Session
     system_bus = Gio.bus_get_sync(Gio.BusType.SYSTEM)
     sensors = Sensors()
-    animations = ANIMATIONS | {a.id: a for a in (live.temperature(sensors), live.music())}
+    animations = ANIMATIONS | {a.id: a for a in (
+        live.temperature(sensors), live.battery(sensors), live.music(), *typing(Keys()))}
     return Server(session_bus, sensors, lambda changed: Power(system_bus, changed),
                   lambda failed: Player(Keyboard().send, failed),
                   lambda *handlers: Session(session_bus, system_bus, *handlers),
@@ -39,8 +41,10 @@ def fake(session_bus, folder: str) -> Server:
     from . import live
     from .animations import ANIMATIONS
     from .fake import FakeAdvanced, FakeDisplay, FakeGames, FakePlayer, FakePower, FakeSensors, FakeSession
+    from .keys import Keys, typing
     sensors = FakeSensors()
-    animations = ANIMATIONS | {a.id: a for a in (live.temperature(sensors), live.music())}
+    animations = ANIMATIONS | {a.id: a for a in (
+        live.temperature(sensors), live.battery(sensors), live.music(), *typing(Keys()))}
     return Server(session_bus, sensors, FakePower, FakePlayer, FakeSession,
                   FakeDisplay, FakeGames, lambda: [], animations, Path(folder) / "config.json", FakeAdvanced())
 

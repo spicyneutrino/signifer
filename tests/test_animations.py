@@ -35,7 +35,8 @@ def most_flashes_in_a_second(colors, fps):
 class AnimationsTest(unittest.TestCase):
     def test_library(self):
         self.assertEqual([(a.id, a.name) for a in ANIMATIONS.values()], [(n.lower(), n) for n in (
-            "Aurora", "Candle", "Police", "Sweep", "Sunset", "Ocean", "Fire", "Storm", "Heartbeat")])
+            "Aurora", "Candle", "Police", "Sweep", "Sunset", "Ocean", "Fire", "Storm", "Heartbeat", "Rain", "Comet",
+            "Neon")])
 
     def test_flash_meter_notices_a_strobe(self):
         def strobe(hz):

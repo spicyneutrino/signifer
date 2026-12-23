@@ -19,6 +19,11 @@ Animations pause while the laptop is on battery, idle or locked. You can turn of
 Temperature follows the CPU. Music follows the sound the laptop plays, not the microphone, and needs
 `pw-record` from PipeWire.
 
+The three Ripples, Paint and Typing Heat follow what you type on the laptop's own keyboard. The app turns
+each key press into one of four zones at once and keeps nothing else. It reads the keyboard only while one of
+them runs, and never while the screen is locked. Bluefin already lets every program you run read the
+keyboard this way (`/usr/lib/udev/rules.d/92-viia.rules`). If your system does not, they say so.
+
 ## Supported laptop
 
 Only the Legion 5 16IRX9, machine type **83DG**. Check yours with:

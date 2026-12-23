@@ -1,4 +1,4 @@
-"""Keyboard animations. Except in live.py, each is a pure function from seconds to four zone colors, left to right."""
+"""Keyboard animations. Except in live.py and keys.py, each is a pure function from seconds to four zone colors, left to right."""
 import colorsys
 import math
 import random
@@ -26,11 +26,11 @@ def own(animation: OwnAnimation) -> Animation:
     return Animation(animation.id, animation.name, 30, lambda t: colors_at(animation.frames, t))
 
 
-def _colors(zones) -> Colors:
+def colors(zones) -> Colors:
     return tuple(tuple(round(v) for v in zone) for zone in zones)
 
 
-def _mix(a, b, k):
+def mix(a, b, k):
     return [x + (y - x) * k for x, y in zip(a, b)]
 
 
@@ -42,14 +42,20 @@ def _noise(x: float, zone: int) -> float:
     return a + (b - a) * f * f * (3 - 2 * f)
 
 
+def ripple(age: float, distance: float, rise_s=.08) -> float:
+    """How strongly a wave shows this many zones from where it began: a quick rise, then a slow fall."""
+    x = age - .12 * distance
+    return 0 if x <= 0 else min(x / rise_s, 1) * math.exp(-max(x - rise_s, 0) / .3) * .85 ** distance
+
+
 def _aurora(t):
-    return _colors([255 * c for c in colorsys.hsv_to_rgb(
+    return colors([255 * c for c in colorsys.hsv_to_rgb(
         .45 + .18 * math.sin(t * .7 + z * .9), 1, .55 + .45 * math.sin(t * .9 + z * 1.3) ** 2)]
         for z in range(4))
 
 
 def _candle(t):
-    return _colors(_mix((0, 0, 0), (255, 90, 8), .45 + .55 * _noise(t * 4.5, z)) for z in range(4))
+    return colors(mix((0, 0, 0), (255, 90, 8), .45 + .55 * _noise(t * 4.5, z)) for z in range(4))
 
 
 def _police(t):
@@ -59,7 +65,7 @@ def _police(t):
 
 def _sweep(t):
     p = 1.5 + 2 * math.sin(t * 2)
-    return _colors(_mix((0, 0, 0), (0, 200, 255), max(0, 1 - abs(z - p))) for z in range(4))
+    return colors(mix((0, 0, 0), (0, 200, 255), max(0, 1 - abs(z - p))) for z in range(4))
 
 
 _SUNSET = ((255, 150, 15), (255, 65, 0), (255, 15, 60), (95, 0, 150))
@@ -69,22 +75,22 @@ def _sunset(t):
     def sky(z):
         p = 1.5 + 1.05 * math.sin(t * .35) + (z - 1.5) * .3
         i = min(int(p), 2)
-        return _mix(_SUNSET[i], _SUNSET[i + 1], p - i)
-    return _colors(sky(z) for z in range(4))
+        return mix(_SUNSET[i], _SUNSET[i + 1], p - i)
+    return colors(sky(z) for z in range(4))
 
 
 def _ocean(t):
     def water(z):
         swell = .5 + .3 * math.sin(t * 1.5 - z * 1.1) + .2 * math.sin(t * .6 - z * .6)
-        return _mix((0, 20, 110), (90, 230, 255), swell ** 3)
-    return _colors(water(z) for z in range(4))
+        return mix((0, 20, 110), (90, 230, 255), swell ** 3)
+    return colors(water(z) for z in range(4))
 
 
 def _fire(t):
     def flame(z):
         heat = .65 * _noise(t * 2.5, z) + .35 * _noise(t * 4.5, z + 4)
         return 90 + 165 * heat ** .5, 150 * heat ** 2, 12 * heat ** 3
-    return _colors(flame(z) for z in range(4))
+    return colors(flame(z) for z in range(4))
 
 
 def _storm(t):
@@ -96,9 +102,9 @@ def _storm(t):
     bolt = max((k * math.exp(-(x - start) / .16) for start, k in ((0, 1), (.3, .6)) if x >= start), default=0)
 
     def cloud(z):
-        sky = _mix((2, 4, 22), (18, 28, 85), _noise(t * .6, z))
-        return _mix(sky, (225, 235, 255), bolt * max(.15, 1 - .4 * abs(z - center)))
-    return _colors(cloud(z) for z in range(4))
+        sky = mix((2, 4, 22), (18, 28, 85), _noise(t * .6, z))
+        return mix(sky, (225, 235, 255), bolt * max(.15, 1 - .4 * abs(z - center)))
+    return colors(cloud(z) for z in range(4))
 
 
 def _heartbeat(t):
@@ -106,8 +112,32 @@ def _heartbeat(t):
         outer = z in (0, 3)
         x = (t - .07 * outer) % 1.2
         pulse = math.exp(-((x - .3) / .11) ** 2) + .65 * math.exp(-((x - .65) / .13) ** 2)
-        return _mix((22, 0, 3), (255, 0, 25), min(1, pulse) * (.6 if outer else 1))
-    return _colors(beat(z) for z in range(4))
+        return mix((22, 0, 3), (255, 0, 25), min(1, pulse) * (.6 if outer else 1))
+    return colors(beat(z) for z in range(4))
+
+
+def _rain(t):
+    slot = int(t / .8)
+    drops = []
+    for n in range(slot - 2, slot + 1):
+        chance = random.Random(n)
+        drops.append((n * .8 + chance.uniform(0, .2), chance.uniform(0, 3)))
+    return colors(mix((0, 6, 40), (120, 220, 255), max(ripple(t - start, abs(z - at), .15) for start, at in drops))
+                  for z in range(4))
+
+
+def _comet(t):
+    flight, x = divmod(t, 2.4)
+    color = [255 * c for c in colorsys.hsv_to_rgb(flight * .382 % 1, .75, 1)]
+
+    def tail(z):
+        behind = x * 3.2 - .8 - z
+        return max(0, 1 + behind / .8) if behind < 0 else math.exp(-behind / .9)
+    return colors(mix((0, 0, 0), color, tail(z) * min(1, (2.4 - x) / .4)) for z in range(4))
+
+
+def _neon(t):
+    return colors(mix((255, 0, 140), (0, 210, 255), .5 + .5 * math.sin(t * .8 + z * 1.4)) for z in range(4))
 
 
 ANIMATIONS = {a.id: a for a in (
@@ -120,4 +150,7 @@ ANIMATIONS = {a.id: a for a in (
     Animation("fire", "Fire", 30, _fire),
     Animation("storm", "Storm", 30, _storm),
     Animation("heartbeat", "Heartbeat", 30, _heartbeat),
+    Animation("rain", "Rain", 30, _rain),
+    Animation("comet", "Comet", 30, _comet),
+    Animation("neon", "Neon", 20, _neon),
 )}

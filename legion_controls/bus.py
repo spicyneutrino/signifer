@@ -19,7 +19,8 @@ PATH = "/org/legioncontrols/Service"
 #   "charge_full_once": bool, "gpu_users": [process names; only filled while the GPU is awake]
 # Own animations, live lighting and history:
 #   "own_animations": [{"id", "name", "frames": [{"colors", "hold_ms", "fade_ms"}]}]; they are also in "animations".
-#   "temperature" and "music" in "animations" follow the CPU temperature and what the laptop is playing.
+#   "temperature", "battery" and "music" in "animations" follow the laptop. "ripple-light", "ripple-dark",
+#   "ripple-color", "paint" and "heat" follow typing.
 # History JSON, over the last 24 hours, times in Unix seconds:
 #   {"battery": [[time, percent]], "power": [[time, watts]], "temperature": [[time, °C]],
 #    "sleeps": [{"start", "end", "asleep_s", "lost_pct", "watts"}]}   newest last; temperature starts at login
