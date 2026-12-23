@@ -194,3 +194,18 @@ ANIMATIONS = {a.id: a for a in (
     Animation("fireflies", "Fireflies", 30, _fireflies, still=_fireflies(1)),
     Animation("tide", "Tide", 30, _tide),
 )}
+
+
+def imitate(effect: str, chosen: Colors, speed: int) -> Animation | None:
+    """Close to what the keyboard does by itself. It does not say how fast it goes. None if it stands still."""
+    def turn(t):
+        return t * speed / 8
+
+    def rainbow(way, spread):
+        return lambda t: colors([255 * c for c in colorsys.hsv_to_rgb((way * turn(t) + spread * z) % 1, 1, 1)]
+                                for z in range(4))
+
+    render = {"breath": lambda t: colors(
+                  [c * (.5 + .5 * math.cos(2 * math.pi * turn(t))) for c in color] for color in chosen),
+              "smooth": rainbow(1, 0), "wave-left": rainbow(1, .2), "wave-right": rainbow(-1, .2)}.get(effect)
+    return render and Animation(effect, effect, 30, render)

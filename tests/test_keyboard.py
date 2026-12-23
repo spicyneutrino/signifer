@@ -29,6 +29,14 @@ class EncodeTest(unittest.TestCase):
                 self.assertEqual(encode(Builtin(effect, COLORS, speed=3, brightness=1)).hex(),
                                  start.ljust(66, "0"))
 
+    def test_below_the_lowest_level_the_colors_get_darker(self):
+        lighting = Builtin("static", ((255, 100, 0),) * 4, brightness=.1)
+        self.assertEqual(encode(lighting).hex(), ("cc16010101" + "1a0a00" * 4).ljust(66, "0"))
+        self.assertEqual(encode(Builtin("static", COLORS, brightness=2))[4], 2)
+        for wrong in (0, .2, 3, True, "1", None):
+            with self.assertRaises(ValueError):
+                Builtin("static", COLORS, brightness=wrong)
+
 
 class KeyboardTest(unittest.TestCase):
     def setUp(self):

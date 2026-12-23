@@ -49,6 +49,7 @@ class Controller:
         self._settings = settings
         self._saved: str | None = None  # what the file holds
         self._animations = animations | {a.id: gallery.own(a) for a in settings.animations}  # shared with Lights
+        self._player = player
         self._lights = Lights(player, self._animations, settings.lighting, settings.pause_on_battery)
         self._cooling = Cooling(power, sensors, changed, self._remember_base)
         self._alerts = Alerts()
@@ -149,6 +150,10 @@ class Controller:
         self._set_lighting(lighting)
         self._claim(lighting=lighting)
         self._save()
+
+    def colors(self):
+        """What the keyboard shows now, before the brightness. None when it runs an effect by itself."""
+        return self._player.colors
 
     def show_game(self, data: object) -> None:
         """Four colors to show for now, or None to go back to the user's lighting. Nothing is saved."""

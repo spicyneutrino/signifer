@@ -1,10 +1,9 @@
 """What a lighting looks like while it moves, for pictures in the window. Nothing here reads the laptop."""
-import colorsys
 import math
 from array import array
 
 from ..model import Reading, own_animation_from_dict
-from ..service.animations import ANIMATIONS, Animation, colors as whole, own as own_animation
+from ..service.animations import ANIMATIONS, Animation, imitate, own as own_animation
 from ..service.keys import typing
 from ..service.live import RATE, ZONES, Levels, battery, temperature
 
@@ -15,29 +14,11 @@ KEY_S, TYPING_S, REST_S = .3, 6, 3
 def preview(lighting: dict, own: dict[str, dict]) -> Animation | None:
     """None for a lighting that stands still or is unknown. Each call begins a new example."""
     if lighting["kind"] == "builtin":
-        return _effect(**lighting)
+        return imitate(lighting["effect"], lighting["colors"], lighting["speed"])
     id = lighting.get("id")
     if id in own:
         return own_animation(own_animation_from_dict(own[id]))
     return ANIMATIONS.get(id) or _example(id, lighting.get("colors"))
-
-
-def _effect(effect, colors: list, speed, **_) -> Animation | None:
-    """Close to what the keyboard does by itself. It does not say how fast it goes."""
-    def turn(t):
-        return t * speed / 8
-
-    def rainbow(way, spread):
-        return lambda t: whole(_hue(way * turn(t) + spread * z) for z in range(4))
-
-    render = {"breath": lambda t: whole(
-                  [c * (.5 + .5 * math.cos(2 * math.pi * turn(t))) for c in color] for color in colors),
-              "smooth": rainbow(1, 0), "wave-left": rainbow(1, .2), "wave-right": rainbow(-1, .2)}.get(effect)
-    return render and Animation(effect, effect, 30, render)
-
-
-def _hue(turn):
-    return [255 * c for c in colorsys.hsv_to_rgb(turn % 1, 1, 1)]
 
 
 class _Example:

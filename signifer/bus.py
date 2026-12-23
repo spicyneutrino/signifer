@@ -36,6 +36,7 @@ PATH = "/io/github/spicyneutrino/Signifer/Service"
 # SetAdvanced takes {"reset": true}, {"mode": "max-power"}, {"mode": "custom", "limits": {name: int}} or {switch: bool}.
 # "profile" stays the user's own choice while cooling is active.
 # "paused" reasons are "battery", "idle" and "locked"; it is empty unless an animation is paused.
+# GetColors gives the four colors now on the keyboard, or null when it runs an effect by itself.
 # ShowGame takes four colors to show for up to 2 seconds in place of the lighting, or null to end that at once.
 # Restore gives back what a rule, a full charge or cooling changed. uninstall.sh calls it; the window does not.
 XML = f"""
@@ -44,6 +45,7 @@ XML = f"""
   <method name="SetProfile"><arg name="profile" type="s" direction="in"/></method>
   <method name="SetChargeLimit"><arg name="enabled" type="b" direction="in"/></method>
   <method name="SetLighting"><arg name="lighting" type="s" direction="in"/></method>
+  <method name="GetColors"><arg name="colors" type="s" direction="out"/></method>
   <method name="ShowGame"><arg name="colors" type="s" direction="in"/></method>
   <method name="SetPauseOnBattery"><arg name="enabled" type="b" direction="in"/></method>
   <method name="SetRefresh"><arg name="hz" type="i" direction="in"/></method>
@@ -87,6 +89,9 @@ class Client:
 
     def set_lighting(self, lighting: dict, done: Done) -> None:
         self._call("SetLighting", GLib.Variant("(s)", (json.dumps(lighting),)), done)
+
+    def get_colors(self, done: Done) -> None:
+        self._call("GetColors", None, lambda r, e: done(json.loads(r[0]) if r else None, e))
 
     def show_game(self, colors, done: Done) -> None:
         self._call("ShowGame", GLib.Variant("(s)", (json.dumps(colors),)), done)

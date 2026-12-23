@@ -1,5 +1,6 @@
 """Decides what the keyboard shows: an alert if there is one, then a game, otherwise the user's choice."""
 from ..model import Animated, Builtin, Colors, HardwareError, Lighting, Off
+from .animations import imitate
 
 BLACK = ((0, 0, 0),) * 4
 # The keyboard cannot be read, so this follows an alert when the user never chose a lighting.
@@ -115,6 +116,9 @@ class Lights:
         match lighting:
             case Off():
                 self._player.show(Builtin("static", BLACK))
+            case Builtin("smooth" | "wave-left" | "wave-right", colors, speed, brightness) if brightness < 1:
+                # The keyboard picks these colors itself, and cannot make them darker.
+                self._player.play(imitate(lighting.effect, colors, speed), brightness)
             case Builtin():
                 self._player.show(lighting)
             case Animated():

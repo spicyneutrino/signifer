@@ -19,16 +19,18 @@ class Player:
         self._timer: int | None = None
         self._paused = False
         self._last = b""
+        self.colors: Colors | None = None  # now on the keyboard; None when it runs an effect by itself
 
     def show(self, lighting: Builtin) -> None:
         # Send before stopping, so a refused change leaves the current animation running.
         message = encode(lighting)
         self._send(message)
         self._last = message
+        self.colors = lighting.colors if lighting.effect == "static" else None
         self._stop()
         self._animation = None
 
-    def play(self, animation: Animation, brightness: int) -> None:
+    def play(self, animation: Animation, brightness: float) -> None:
         colors = animation.still if self._paused and animation.still else animation.render(0)
         self.show(Builtin("static", colors, brightness=brightness))
         self._animation, self._brightness, self._elapsed = animation, brightness, 0.0
@@ -68,14 +70,14 @@ class Player:
 
     def _draw(self, colors: Callable[[], Colors]) -> bool:
         try:
-            message = encode(Builtin("static", colors(), brightness=self._brightness))
-            if message == self._last:
-                return GLib.SOURCE_CONTINUE
-            self._send(message)
+            frame = Builtin("static", colors(), brightness=self._brightness)
+            message = encode(frame)
+            if message != self._last:
+                self._send(message)
         except HardwareError as error:
             self._stop()
             self._animation = None
             self._on_error(str(error))
             return GLib.SOURCE_REMOVE
-        self._last = message
+        self._last, self.colors = message, frame.colors
         return GLib.SOURCE_CONTINUE

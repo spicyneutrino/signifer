@@ -3,6 +3,7 @@ import re
 from dataclasses import asdict, dataclass, fields
 
 PROFILES = ("power-saver", "balanced", "performance")
+BRIGHTNESS = (.1, .4, 1, 2)  # 1 and 2 are the keyboard's own levels, and the others a part of its lower one
 EFFECTS = ("static", "breath", "smooth", "wave-left", "wave-right")
 
 Color = tuple[int, int, int]
@@ -40,6 +41,11 @@ def _check_colors(colors, count=4):
         raise ValueError("color values must be whole numbers from 0 to 255")
 
 
+def _check_brightness(value):
+    if type(value) not in (int, float) or value not in BRIGHTNESS:
+        raise ValueError(f"brightness must be one of {BRIGHTNESS}")
+
+
 @dataclass(frozen=True)
 class Off:
     pass
@@ -50,7 +56,7 @@ class Builtin:
     effect: str
     colors: Colors
     speed: int = 1  # 1..4
-    brightness: int = 2  # 1..2
+    brightness: float = 2  # one of BRIGHTNESS
 
     def __post_init__(self):
         if self.effect not in EFFECTS:
@@ -58,14 +64,13 @@ class Builtin:
         _check_colors(self.colors)
         if type(self.speed) is not int or self.speed not in range(1, 5):
             raise ValueError("speed must be 1 to 4")
-        if type(self.brightness) is not int or self.brightness not in (1, 2):
-            raise ValueError("brightness must be 1 or 2")
+        _check_brightness(self.brightness)
 
 
 @dataclass(frozen=True)
 class Animated:
     id: str
-    brightness: int = 2  # 1..2
+    brightness: float = 2  # one of BRIGHTNESS
     colors: ColorPair | Colors | None = None  # only for an animation that can be recolored
 
     def __post_init__(self):
@@ -73,8 +78,7 @@ class Animated:
             raise ValueError("animation id must be text")
         if self.colors is not None:
             _check_colors(self.colors, 4 if self.id == AUTO else 2)
-        if type(self.brightness) is not int or self.brightness not in (1, 2):
-            raise ValueError("brightness must be 1 or 2")
+        _check_brightness(self.brightness)
 
 
 Lighting = Off | Builtin | Animated

@@ -11,10 +11,10 @@ _EFFECT_CODES = {"static": 1, "breath": 3, "wave-left": 4, "wave-right": 4, "smo
 
 
 def encode(lighting: Builtin) -> bytes:
-    message = bytearray(33)
-    message[:5] = (0xCC, 0x16, _EFFECT_CODES[lighting.effect], lighting.speed, lighting.brightness)
+    message, part = bytearray(33), min(lighting.brightness, 1)
+    message[:5] = (0xCC, 0x16, _EFFECT_CODES[lighting.effect], lighting.speed, max(int(lighting.brightness), 1))
     match lighting.effect:
-        case "static" | "breath": message[5:17] = (v for color in lighting.colors for v in color)
+        case "static" | "breath": message[5:17] = (round(v * part) for color in lighting.colors for v in color)
         case "wave-right": message[18] = 1
         case "wave-left": message[19] = 1
     return bytes(message)

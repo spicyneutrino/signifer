@@ -72,6 +72,16 @@ class LightsTest(unittest.TestCase):
         self.lights.set_game(None)
         self.assertEqual(self.shown(), [GREEN, BLUE])
 
+    def test_effects_with_their_own_colors_are_imitated_when_very_dim(self):
+        for effect in ("smooth", "wave-left", "wave-right"):
+            self.lights.set(Builtin(effect, BLUE.colors, 1, .4))
+            self.lights.set(Builtin(effect, BLUE.colors, 1, 1))
+        breath = Builtin("breath", BLUE.colors, 1, .1)
+        self.lights.set(breath)
+        shown = self.shown()
+        self.assertEqual(shown[0], ("smooth", .4))
+        self.assertEqual([type(s) for s in shown], [tuple, Builtin] * 3 + [Builtin])
+
     def test_off_is_dark(self):
         self.lights.set(Off())
         self.assertEqual(self.shown(), [Builtin("static", ((0, 0, 0),) * 4)])
