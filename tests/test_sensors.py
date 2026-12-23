@@ -57,6 +57,20 @@ class SensorsTest(unittest.TestCase):
                     path.write_bytes(text if isinstance(text, bytes) else f"{text}\n".encode())
             return Sensors(Path(folder)).read()
 
+    def test_devices_that_change_number_are_found_again(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, text in LAPTOP.items():
+                path = Path(folder, "sys", name)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text)
+            sensors, chips = Sensors(Path(folder)), Path(folder, "sys/class/hwmon")
+            before = sensors.read()
+            for old, new in (("hwmon7", "x"), ("hwmon3", "hwmon7"), ("x", "hwmon3")):
+                (chips / old).rename(chips / new)
+            self.assertEqual(sensors.read(), before)
+            (chips / "hwmon3/name").unlink()
+            self.assertIsNone(sensors.read().cpu_c)
+
     def test_reads_laptop_on_battery(self):
         self.assertEqual(self.read(), Reading(
             cpu_c=61.5, fan_rpm=2200, battery_w=18.0, battery_pct=50, battery_wh=36.0, battery_health_pct=90.0,

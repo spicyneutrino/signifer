@@ -1,4 +1,5 @@
 """Read-only values from /sys. Never opens a GPU device file, which would wake the GPU."""
+from collections.abc import Callable
 from pathlib import Path
 
 from ..model import Reading
@@ -21,6 +22,7 @@ def _int(path: Path) -> int | None:
 class Sensors:
     def __init__(self, root: Path = Path("/")):
         self._sys = root / "sys"
+        self._found: dict[tuple, Path] = {}  # searching costs far more than reading
 
     def read(self) -> Reading:
         return Reading(cpu_c=self._cpu_c(), fan_rpm=self._fan_rpm(), on_ac=self._on_ac(),
@@ -28,26 +30,31 @@ class Sensors:
                        firmware_profile=_text(self._sys / "firmware/acpi/platform_profile"),
                        **self._battery())
 
-    def _hwmon(self, name: str) -> Path | None:
-        return next((f.parent for f in self._sys.glob("class/hwmon/*/name") if _text(f) == name), None)
+    def _find(self, pattern: str, matches: Callable[[Path], bool], *what: str) -> Path | None:
+        """The first match. Remembered, but checked every time, because device numbers can change."""
+        known = self._found.get((pattern, *what))
+        if known and matches(known):
+            return known
+        found = next(filter(matches, self._sys.glob(pattern)), None)
+        if found:
+            self._found[pattern, *what] = found
+        return found
 
     def _supply(self, kind: str) -> Path | None:
         # Scope "Device" marks the battery of a mouse or headset.
-        return next((f.parent for f in self._sys.glob("class/power_supply/*/type")
-                     if _text(f) == kind and _text(f.parent / "scope") != "Device"), None)
+        found = self._find("class/power_supply/*/type",
+                           lambda f: _text(f) == kind and _text(f.parent / "scope") != "Device", kind)
+        return found and found.parent
 
     def _cpu_c(self) -> float | None:
-        if not (chip := self._hwmon("coretemp")):
-            return None
-        for label in chip.glob("temp*_label"):
-            if _text(label) == "Package id 0":
-                value = _int(chip / label.name.replace("_label", "_input"))
-                return None if value is None else value / 1000
-        return None
+        label = self._find("class/hwmon/*/temp*_label",
+                           lambda f: _text(f.parent / "name") == "coretemp" and _text(f) == "Package id 0")
+        value = _int(label.with_name(label.name.replace("_label", "_input"))) if label else None
+        return None if value is None else value / 1000
 
     def _fan_rpm(self) -> int | None:
-        chip = self._hwmon("acpi_fan")
-        return _int(chip / "fan1_input") if chip else None
+        name = self._find("class/hwmon/*/name", lambda f: _text(f) == "acpi_fan")
+        return _int(name.with_name("fan1_input")) if name else None
 
     def _on_ac(self) -> bool | None:
         supply = self._supply("Mains")
@@ -55,11 +62,10 @@ class Sensors:
         return None if online is None else bool(online)
 
     def _gpu_awake(self) -> bool | None:
-        for device in self._sys.glob("bus/pci/devices/*"):
-            if _text(device / "vendor") == "0x10de" and (_text(device / "class") or "").startswith("0x03"):
-                status = _text(device / "power/runtime_status")
-                return None if status is None else status != "suspended"
-        return None
+        device = self._find("bus/pci/devices/*", lambda d: _text(d / "vendor") == "0x10de" and (
+            _text(d / "class") or "").startswith("0x03"))
+        status = _text(device / "power/runtime_status") if device else None
+        return None if status is None else status != "suspended"
 
     def _battery(self) -> dict:
         if not (battery := self._supply("Battery")):

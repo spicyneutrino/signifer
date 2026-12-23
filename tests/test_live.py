@@ -13,7 +13,7 @@ from gi.repository import GLib
 from legion_controls.model import Animated, Builtin, HardwareError, Reading
 from legion_controls.service.keyboard import encode
 from legion_controls.service.lights import Lights
-from legion_controls.service.live import RATE, ZONES, Levels, Recorder, music, temperature
+from legion_controls.service.live import RATE, ZONES, Levels, Recorder, battery, music, temperature
 from legion_controls.service.player import Player
 from tests.test_animations import most_flashes_in_a_second
 
@@ -76,6 +76,34 @@ class TemperatureTest(unittest.TestCase):
     def test_reads_at_most_every_two_seconds(self):
         self.after(20)
         self.assertIn(self.reads, (10, 11))
+
+
+class BatteryTest(unittest.TestCase):
+    def shown(self, percent, charging=False):
+        """Two seconds and a bit of the gauge."""
+        now = [0.0]
+        gauge = battery(self, lambda: now[0])
+        self.read = lambda: Reading(battery_pct=percent, charging=charging)
+        colors = []
+        for now[0] in (n / 10 for n in range(32)):
+            colors.append(gauge.render(0))
+            Builtin("static", colors[-1])
+        return colors
+
+    def test_lights_as_much_of_the_keyboard_as_is_charged(self):
+        green, dark = (0, 255, 0), (0, 0, 0)
+        for percent, expected in ((100, (green,) * 4), (75, (green, green, green, dark)), (0, DARK), (None, DARK)):
+            with self.subTest(percent):
+                self.assertEqual(set(self.shown(percent)), {expected})
+        self.assertEqual([any(zone) for zone in self.shown(30)[0]], [True, True, False, False])
+        red, green, _ = self.shown(10)[0][0]
+        self.assertGreater(red, green)
+
+    def test_glows_while_charging(self):
+        colors = self.shown(50, charging=True)
+        self.assertEqual(len({frame[:2] for frame in colors}), 1)
+        self.assertGreater(len({frame[2] for frame in colors}), 5)
+        self.assertEqual({frame[3] for frame in colors}, {(0, 0, 0)})
 
 
 class LevelsTest(unittest.TestCase):

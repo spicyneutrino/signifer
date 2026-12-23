@@ -1,4 +1,4 @@
-"""Lighting that follows the laptop: its temperature, or the sound it plays."""
+"""Lighting that follows the laptop: its temperature, its battery, or the sound it plays."""
 import colorsys
 import logging
 import math
@@ -10,9 +10,9 @@ from array import array
 from gi.repository import GLib, GLibUnix
 
 from ..model import Colors, HardwareError
-from .animations import Animation
+from .animations import Animation, colors
 
-READ_S = 2  # between temperature readings
+READ_S, BATTERY_S = 2, 10  # between readings
 SETTLE_S = 1.5  # how slowly the color follows a new reading
 COLD_C, HOT_C = 45, 90
 
@@ -50,6 +50,24 @@ def temperature(sensors, clock=time.monotonic) -> Animation:
         return (tuple(round(255 * c) for c in colorsys.hsv_to_rgb((1 - heat) * 2 / 3, 1, 1)),) * 4
 
     return Animation("temperature", "Temperature", 10, render, live=True)
+
+
+def battery(sensors, clock=time.monotonic) -> Animation:
+    """A gauge: the lit part is the charge. The next part glows on and off while charging."""
+    reading, read_at = None, -math.inf
+
+    def render(_seconds: float) -> Colors:
+        nonlocal reading, read_at
+        now = clock()
+        if now - read_at >= BATTERY_S:
+            reading, read_at = sensors.read(), now
+        if reading.battery_pct is None:
+            return ((0, 0, 0),) * 4
+        full = reading.battery_pct / 25
+        color = [255 * c for c in colorsys.hsv_to_rgb(min(full, 3) / 9, 1, 1)]  # red when empty, green from 75%
+        glow = .15 + .15 * math.sin(now * 2) if reading.charging else 0
+        return colors([c * max(min(full - z, 1), glow if z <= full < z + 1 else 0) for c in color] for z in range(4))
+    return Animation("battery", "Battery Gauge", 10, render, live=True)
 
 
 def music(clock=time.monotonic, command=RECORD) -> Animation:

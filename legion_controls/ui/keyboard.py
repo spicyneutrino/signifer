@@ -21,11 +21,27 @@ PALETTES = {
     "fire": ((190, 20, 0), (240, 90, 5), (255, 150, 20), (210, 40, 0)),
     "storm": ((18, 26, 80), (30, 42, 110), (190, 200, 240), (18, 26, 80)),
     "heartbeat": ((230, 0, 30), (90, 0, 14), (90, 0, 14), (230, 0, 30)),
+    "rain": ((0, 6, 40), (70, 130, 180), (120, 220, 255), (30, 70, 110)),
+    "comet": ((0, 10, 20), (15, 60, 110), (40, 140, 220), (150, 225, 255)),
+    "neon": ((255, 0, 140), (170, 70, 175), (85, 140, 215), (0, 210, 255)),
+    "battery": ((0, 255, 0), (0, 255, 0), (0, 255, 0), (0, 50, 0)),
+    "ripple-light": ((0, 0, 0), (40, 90, 255), (40, 90, 255), (0, 0, 0)),
+    "ripple-dark": ((255, 235, 210), (30, 26, 24), (30, 26, 24), (255, 235, 210)),
+    "ripple-color": ((0, 90, 255), (255, 150, 0), (255, 150, 0), (0, 90, 255)),
+    "paint": ((255, 0, 60), (255, 200, 0), (0, 200, 120), (120, 40, 255)),
+    "heat": ((0, 0, 90), (0, 160, 130), (220, 200, 0), (255, 0, 0)),
     "temperature": ((0, 60, 255), (0, 220, 120), (240, 200, 0), (255, 30, 0)),
     "music": ((255, 30, 0), (255, 150, 0), (0, 220, 140), (40, 80, 255)),
 }
+TYPING = "It notices which part of the laptop's keyboard you press, never which key"
 FOLLOWS = {"temperature": "Temperature follows the CPU temperature",
-           "music": "Music follows what the laptop plays, not the microphone"}
+           "music": "Music follows what the laptop plays, not the microphone",
+           "battery": "Battery Gauge lights as much of the keyboard as the battery is charged",
+           "ripple-light": f"Light Ripple sends light out from where you type. {TYPING}",
+           "ripple-dark": f"Dark Ripple sends darkness out from where you type. {TYPING}",
+           "ripple-color": f"Color Ripple sends the opposite color out from where you type. {TYPING}",
+           "paint": f"Paint spreads a new color from where you type. {TYPING}",
+           "heat": f"Typing Heat turns from blue to red as you type faster. {TYPING}"}
 UNKNOWN = ((90, 95, 110), (125, 130, 145), (125, 130, 145), (90, 95, 110))
 PAUSES = {"battery": "the laptop is on battery", "idle": "you are away", "locked": "the screen is locked"}
 # Key widths by row, close to the real 16-inch layout. Every row adds up to 19.
