@@ -32,7 +32,8 @@ if $systemd && [[ -e $unit ]]; then
     fi
     systemctl --user disable --now signifer.service
 fi
-rm -rf "$app/signifer" "$app/tuned" "$app/typing" "$app/.staging"
+rm -rf "$app/signifer" "$app/tuned" "$app/typing" "$app/.staging" \
+    "$data/gnome-shell/extensions/signifer@spicyneutrino.github.io"
 rm -f "$unit" "$app"/{setup-cooling.sh,setup-advanced.sh,setup-typing.sh,signifer-helper} \
     "$data/dbus-1/services/io.github.spicyneutrino.Signifer.Service.service" \
     "$data/applications/io.github.spicyneutrino.Signifer.desktop" \
