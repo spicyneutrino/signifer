@@ -1,12 +1,10 @@
 [Unit]
 Description=Legion Controls: following where you type
-CollectMode=inactive-or-failed
+# Switching between lightings starts it often.
+StartLimitIntervalSec=0
 
 [Service]
 ExecStart=/usr/local/libexec/legion-controls-typing
-StandardInput=socket
-StandardOutput=socket
-StandardError=journal
 # An account that exists only while this runs, and may read input devices but nothing else.
 DynamicUser=yes
 SupplementaryGroups=input

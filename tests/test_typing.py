@@ -39,22 +39,35 @@ class ReaderTest(unittest.TestCase):
         return self.files[name]
 
     def run_reader(self):
-        self.app, out = socket.socketpair()
-        self.app.settimeout(.15)
+        """Starts it as systemd does, with one app connected, and waits out the silence at first."""
+        path = str(self.root / "reader")
+        self.listener = socket.socket(socket.AF_UNIX)
+        self.addCleanup(self.listener.close)
+        self.listener.bind(path)
+        self.listener.listen()
+        self.app = self.connect()
+        self.start_reader()
+        self.now += 5
 
-        def run():
-            reader.follow(out.fileno(), self.root, lambda: self.now)
-            out.close()
-        self.thread = threading.Thread(target=run, daemon=True)
+    def start_reader(self):
+        self.thread = threading.Thread(target=reader.follow, args=(self.listener, self.root, lambda: self.now),
+                                       daemon=True)
         self.thread.start()
-        self.addCleanup(lambda: (self.app.close(), self.thread.join(2)))
+        time.sleep(.1)
+
+    def connect(self):
+        client = socket.socket(socket.AF_UNIX)
+        self.addCleanup(client.close)
+        client.settimeout(.15)
+        client.connect(str(self.root / "reader"))
+        return client
 
     def press(self, *codes, value=1, kind=1, to=None):
         os.write(to or self.keyboard, b"".join(reader.EVENT.pack(0, 0, kind, code, value) for code in codes))
 
-    def heard(self):
+    def heard(self, client=None):
         try:
-            return list(self.app.recv(64))
+            return list((client or self.app).recv(64))
         except TimeoutError:
             return []
 
@@ -83,6 +96,32 @@ class ReaderTest(unittest.TestCase):
         self.assertLessEqual(len(reports), 4 / reader.GAP_S + 1)
         self.assertEqual(reports[-1] >> 2, 3)  # fast
         self.assertTrue(all(report < 16 for report in reports))
+
+    def test_connecting_again_or_twice_reveals_no_more(self):
+        self.run_reader()
+        second = self.connect()
+        time.sleep(.05)
+        self.press(A)
+        self.assertEqual((self.heard(), self.heard(second)), ([0], [0]))
+        for _ in range(5):  # a new connection for every key, 0.1 seconds apart
+            self.now += .1
+            again = self.connect()
+            time.sleep(.02)
+            self.press(H)
+            self.assertEqual(self.heard(again), [])
+            again.close()
+        self.app.close()
+        second.close()
+        self.thread.join(2)
+        for _ in range(5):  # and a new reader for every key
+            self.now += .1
+            again = self.connect()
+            self.start_reader()
+            self.press(H)
+            self.assertEqual(self.heard(again), [])
+            again.close()
+            self.thread.join(2)
+            self.assertFalse(self.thread.is_alive())
 
     def test_ends_when_the_app_hangs_up_and_ignores_what_it_says(self):
         self.run_reader()

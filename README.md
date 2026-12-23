@@ -89,8 +89,9 @@ sudo packaging/setup-typing.sh
 What keeps it from being a keylogger:
 
 - It sends one byte at most every 0.6 seconds: which quarter of the keyboard, and one of four typing speeds.
+  Connecting again, or several times at once, gets no more.
   It never sends, stores or logs a key. That is far too little to work out what you typed.
-- It runs only while such a lighting shows, and stops when the screen locks. `journalctl -u 'legion-controls-typing@*'`
+- It runs only while such a lighting shows, and stops when the screen locks. `journalctl -u legion-controls-typing`
   lists every time it ran.
 - Only your user can connect. It runs without root, network or access to your files, and only root can change it.
 
