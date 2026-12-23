@@ -3,7 +3,7 @@ import time
 
 from gi.repository import Adw, Gtk, Pango
 
-from .automation import WHEN, active_scene, animation_names, matches, summary
+from .automation import WHEN, active_scene, animation_names, matches, possible, summary
 from .pages import ADVANCED, Page, ValueRow, battery_status, firmware_mode, group, match_rows, mode_name, show
 
 MOST_INSIGHTS = 2
@@ -140,7 +140,8 @@ class HomePage(Page):
         self._cpu.set_value(show(reading["cpu_c"], "{:.0f} °C"))
         self._cpu.set_subtitle("Smart Cooling is bringing it down" if state["cooling"]["level"] else "")
         self._fan.set_value(show(reading["fan_rpm"], "{} RPM"))
-        self._gpu.set_value({True: "Awake", False: "Asleep", None: "Unavailable"}[reading["gpu_awake"]])
+        self._gpu.set_visible(reading["gpu_awake"] is not None)
+        self._gpu.set_value({True: "Awake", False: "Asleep", None: ""}[reading["gpu_awake"]])
         self._gpu.set_subtitle(f"Apps using the NVIDIA GPU: {listed(state['gpu_users'])}" if state["gpu_users"] else
                                {True: "Using extra power", False: "Saving power", None: ""}[reading["gpu_awake"]])
 
@@ -158,7 +159,7 @@ class HomePage(Page):
             self._rule.set_subtitle("Your own settings come back afterwards.")
         self._rule_group.set_visible(bool(scene))
 
-        scenes, names = {scene["id"]: scene for scene in state["scenes"]}, animation_names(state)
+        scenes, names = {scene["id"]: possible(scene, state) for scene in state["scenes"]}, animation_names(state)
         match_rows(self._cards, list(scenes), self._add_card, self._scenes.remove)
         for id, card in self._cards.items():
             card.show_scene(scenes[id]["name"], summary(scenes[id], names), matches(scenes[id], state))

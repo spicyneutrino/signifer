@@ -6,6 +6,7 @@ from gi.repository import Gio, GLib
 
 HELPER = "/usr/local/libexec/signifer-helper"
 LIMITS = ("ppt_pl1_spl", "ppt_pl2_sppt", "gpu_nv_ctgp", "cpu_temp", "gpu_temp")
+MODEL = "83DG"  # the only one the helper accepts
 MODES = ("max-power", "custom")
 SWITCHES = ("fast_charging", "fn_lock", "usb_charging")
 
@@ -21,7 +22,9 @@ class Advanced:
         mode = _text(self._sys / "firmware/acpi/platform_profile")
         charging = _text(next(self._sys.glob("class/power_supply/BAT*/charge_types"), None))
         switches = self._sys / "bus/platform/drivers/ideapad_acpi"
-        return {"available": Path(self._command[-1]).exists(), "mode": mode if mode in MODES else None,
+        return {"supported": _text(self._sys / "class/dmi/id/product_name") == MODEL,
+                "available": Path(self._command[-1]).exists(),
+                "mode": mode if mode in MODES else None,
                 "limits": {name: limit for name in LIMITS if (limit := self._limit(name))},
                 "fast_charging": None if charging is None or "Fast" not in charging else "[Fast]" in charging,
                 **{name: _switch(_text(next(switches.glob(f"VPC*/{name}"), None)))

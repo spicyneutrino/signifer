@@ -316,6 +316,49 @@ if os.environ.get(INSIDE):
             self.assertFalse(self.row("Limit charging").is_sensitive())
             self.assertEqual(self.service.commands, [])
 
+        def test_nothing_that_cannot_work_is_offered(self):
+            """Another laptop on another desktop: power-profiles-daemon with two modes, and little else."""
+            self.service.sensors.read = Reading
+            self.service.controller._has_keyboard = lambda: False
+            self.service.controller._advanced.values["supported"] = False
+            self.service.power.profiles = ["power-saver", "balanced"]
+            self.service.power.tuned, self.service.power.cooling_available = None, False
+            self.service.power.charge_limit = None
+            self.service.display.refresh_hz, self.service.display.rates = None, []
+            self.service.changed()
+            self.wait_for(lambda: not self.sees("NVIDIA graphics"))
+            self.assertFalse(self.sees("165 Hz") or self.sees("Aurora") or self.sees("Backlight off"))
+            self.open("keyboard")
+            self.assertTrue(self.sees("No keyboard lighting"))
+            page = self.window._pages["keyboard"][0]
+            self.assertEqual(len(list(self.widgets(Gtk.Label, page))), 2)  # that message and its detail
+            self.open("performance")
+            self.assertTrue(self.sees("Needs TuneD") and self.sees("Needs GNOME"))
+            self.assertFalse(self.sees("setup-cooling.sh"))
+            for title, works in (("Performance", False), ("Balanced", True), ("Smart Cooling", False),
+                                 ("Refresh rate", False)):
+                self.assertEqual(self.row(title).is_sensitive(), works, title)
+            self.row("Advanced settings").emit("activated")
+            self.wait_for(lambda: self.sees("only work on the Legion 5 16IRX9"))
+            self.assertFalse(self.sees("setup-advanced.sh") or self.in_dialog("Max Power").is_sensitive())
+            self.window.get_visible_dialog().close()
+            self.open("automation")
+            self.assertFalse(self.sees("Keyboard Alerts"))
+            self.button("New Scene").emit("clicked")
+            self.wait_for(self.dialog)
+            choices = [row.get_title() for row in self.widgets(Adw.ComboRow, self.window.get_visible_dialog())]
+            self.assertEqual(choices, ["Power mode"])
+            self.assertEqual(self.service.commands, [])
+            self.window.get_visible_dialog().close()
+            self.open("performance")
+            self.mode("Power Saver").set_active(True)
+            self.wait_for(lambda: self.service.power.profile == "power-saver")
+
+        def test_colors_hold_what_they_are_given(self):
+            color = rgba((255, 0, 51), dim=0.5, alpha=0.8)
+            self.assertEqual([round(part, 2) for part in (color.red, color.green, color.blue, color.alpha)],
+                             [0.5, 0, 0.1, 0.8])
+
         def test_another_tuned_profile_still_allows_choosing(self):
             self.service.power.profile = None
             self.service.changed()
@@ -590,9 +633,10 @@ if os.environ.get(INSIDE):
             self.assertFalse(heat.update(None, 60))
 
         def test_cooling_status(self):
-            state = {"available": True, "enabled": True, "level": None, "paused": False, "problem": None}
+            state = {"supported": True, "available": True, "enabled": True, "level": None, "paused": False, "problem": None}
             for changes, text in (({}, "Watching"), ({"level": "warm"}, "Warm"), ({"level": "hot"}, "Hot"),
                                   ({"paused": True}, "because you changed"), ({"enabled": False}, "Off"),
+                                  ({"supported": False, "available": False}, "Needs TuneD"),
                                   ({"problem": "No sensor", "level": "hot"}, "No sensor")):
                 self.assertIn(text, cooling_status({**state, **changes}))
 

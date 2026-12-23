@@ -27,9 +27,11 @@ DISPLAY_S = 60  # how long rules wait for the screen's refresh rate at startup
 
 class Controller:
     def __init__(self, sensors, power, player, display, games, gpu_users: Callable[[], list[str]],
-                 animations: dict, settings_path: Path, changed: Callable[[], None], advanced=None):
+                 animations: dict, settings_path: Path, changed: Callable[[], None], advanced=None,
+                 has_keyboard: Callable[[], bool] = lambda: True):
         self._sensors, self._power, self._display, self._games = sensors, power, display, games
         self._find_gpu_users, self._advanced = gpu_users, advanced
+        self._has_keyboard = has_keyboard
         self._path, self._changed = settings_path, changed
         self.errors: dict[str, str] = {}
         try:
@@ -102,10 +104,12 @@ class Controller:
         return {
             "reading": asdict(reading),
             "profile": self._cooling.base,
+            "profiles": self._power.profiles,
             "charge_limit": self._charge_limit(),
             "charge_full_once": settings.charge_full_once,
             "refresh_hz": self._display.refresh_hz,
             "refresh_rates": self._display.rates,
+            "keyboard": self._has_keyboard(),
             "lighting": settings.lighting and lighting_to_dict(settings.lighting),
             "last_lit": settings.last_lit and lighting_to_dict(settings.last_lit),
             "paused": self._lights.paused,
@@ -113,7 +117,7 @@ class Controller:
             "animations": [{"id": a.id, "name": a.name} for a in self._animations.values()],
             "own_animations": [asdict(a) for a in settings.animations],
             "cooling": self._cooling.state(),
-            "scenes": [scene_to_dict(scene) for scene in settings.scenes],
+            "scenes": [scene_to_dict(self._with_rate(scene)) for scene in settings.scenes],
             "rules": [asdict(rule) for rule in settings.rules],
             "active_rule": self._active_rule,
             "alerts": list(settings.alerts),
@@ -290,7 +294,7 @@ class Controller:
         """Set every value the scene names. One failure does not stop the others."""
         def wrap(name, value, done):
             return self._claiming(name, value, done) if by_user else done
-        scene = replace(scene, lighting=self._with_colors(scene.lighting))
+        scene = self._possible(replace(self._with_rate(scene), lighting=self._with_colors(scene.lighting)))
         now, problems, waiting = self._current(), [], 1
 
         def finish(error):
@@ -413,10 +417,11 @@ class Controller:
         # UPower's signal can come before /sys shows the change, or after.
         on_ac = reading.on_ac if self._on_battery is None else not self._on_battery
         before = self._active_rule, self._lights.error
-        # Automation compares these with what is set, so they need the same colors.
-        # A rule takes them from the user's own lighting, not from what another rule shows.
+        # Automation compares these with what is set, so they need the same colors and rate.
+        # A rule takes the colors from the user's own lighting, not from what another rule shows.
         own = self._automation.held and self._automation.held[1].lighting
-        scenes = [replace(scene, lighting=self._with_colors(scene.lighting, own)) for scene in self._settings.scenes]
+        scenes = [replace(self._with_rate(scene), lighting=self._with_colors(scene.lighting, own))
+                  for scene in self._settings.scenes]
         self._active_rule = self._automation.update(self._settings.rules, scenes, {
             "on_ac": on_ac, "battery_pct": reading.battery_pct, "game": self._games.running,
             "time": datetime.now().strftime("%H:%M")})
@@ -480,6 +485,19 @@ class Controller:
         if isinstance(lighting, Animated) and lighting.id == AUTO and not lighting.colors:
             return replace(lighting, colors=self._lights.colors(ground or self._settings.lighting))
         return lighting
+
+    def _with_rate(self, scene):
+        """The starting scenes name the rates of one laptop. Another one gets its closest."""
+        rates = self._display.rates
+        if scene.refresh_hz is None or not rates:
+            return scene
+        return replace(scene, refresh_hz=min(rates, key=lambda hz: abs(hz - scene.refresh_hz)))
+
+    def _possible(self, scene):
+        """The scene without what this laptop or desktop does not have."""
+        missing = {"profile": scene.profile not in self._power.profiles, "refresh_hz": not self._display.ready,
+                   "charge_limit": self._power.charge_limit is None, "lighting": not self._has_keyboard()}
+        return replace(scene, **{name: None for name, gone in missing.items() if gone})
 
     def _set_lighting(self, lighting):
         self._lights.set(lighting)

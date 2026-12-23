@@ -1,11 +1,13 @@
 """Watches for battery power, screen lock, inactivity, sleep and waking."""
 import logging
 from collections.abc import Callable
+from functools import partial
 
 from gi.repository import Gio, GLib
 
 UPOWER = ("org.freedesktop.UPower", "/org/freedesktop/UPower", "org.freedesktop.UPower")
 LOCK = ("org.gnome.ScreenSaver", "/org/gnome/ScreenSaver", "org.gnome.ScreenSaver")
+KDE_LOCK = ("org.kde.screensaver", "/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver")
 IDLE = ("org.gnome.Mutter.IdleMonitor", "/org/gnome/Mutter/IdleMonitor/Core", "org.gnome.Mutter.IdleMonitor")
 LOGIND = ("org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager")
 PROPERTIES = "org.freedesktop.DBus.Properties"
@@ -19,16 +21,19 @@ class Session:
         self._session, self._system = session_bus, system_bus
         self._on_condition, self._on_resume, self._on_suspend = on_condition, on_resume, on_suspend
         self._idle_watch = self._active_watch = None
+        self._locks: set[tuple] = set()  # the lock services that say the screen is locked
 
     def start(self) -> None:
         self._subscribe(self._system, UPOWER, "PropertiesChanged", self._battery_changed, PROPERTIES)
         self._subscribe(self._system, LOGIND, "PrepareForSleep",
                         lambda sleeping: self._on_suspend() if sleeping else self._on_resume())
-        self._subscribe(self._session, LOCK, "ActiveChanged", self._locked)
+        for lock in (LOCK, KDE_LOCK):
+            self._subscribe(self._session, lock, "ActiveChanged", partial(self._locked, lock))
         self._subscribe(self._session, IDLE, "WatchFired", self._watch_fired)
         # These run now and again whenever the service restarts.
         self._watch(self._system, UPOWER, self._read_battery, lambda: None)
-        self._watch(self._session, LOCK, self._read_lock, lambda: self._locked(False))
+        for lock, flags in ((LOCK, Gio.BusNameWatcherFlags.AUTO_START), (KDE_LOCK, Gio.BusNameWatcherFlags.NONE)):
+            self._watch(self._session, lock, partial(self._read_lock, lock), partial(self._locked, lock, False), flags)
         self._watch(self._session, IDLE, self._add_idle_watch, self._idle_lost)
 
     def _read_battery(self):
@@ -39,11 +44,12 @@ class Session:
         if "OnBattery" in changed:
             self._on_condition("battery", changed["OnBattery"])
 
-    def _read_lock(self):
-        self._call(self._session, LOCK, "GetActive", None, self._locked)
+    def _read_lock(self, lock):
+        self._call(self._session, lock, "GetActive", None, partial(self._locked, lock))
 
-    def _locked(self, locked):
-        self._on_condition("locked", locked)
+    def _locked(self, lock, locked):
+        (self._locks.add if locked else self._locks.discard)(lock)
+        self._on_condition("locked", bool(self._locks))
 
     def _add_idle_watch(self):
         def added(watch): self._idle_watch = watch
@@ -72,9 +78,9 @@ class Session:
                              Gio.DBusSignalFlags.NONE, lambda *args: handler(*args[5].unpack()))
 
     @staticmethod
-    def _watch(bus, service, appeared, vanished):
+    def _watch(bus, service, appeared, vanished, flags=Gio.BusNameWatcherFlags.AUTO_START):
         # Without AUTO_START nothing may have started GNOME's lock service yet at login.
-        Gio.bus_watch_name_on_connection(bus, service[0], Gio.BusNameWatcherFlags.AUTO_START,
+        Gio.bus_watch_name_on_connection(bus, service[0], flags,
                                          lambda *_: appeared(), lambda *_: vanished())
 
     @staticmethod

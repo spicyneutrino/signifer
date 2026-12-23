@@ -57,6 +57,8 @@ def cooling_status(cooling: dict) -> str:
         return {"warm": "Warm: still in Performance, with less CPU boost.",
                 "hot": "Hot: using Balanced without CPU boost."}[cooling["level"]] + (
                     " GNOME's power menu may show no mode until this ends.")
+    if not cooling["supported"]:
+        return "Needs TuneD, which is not running on this system"
     if not cooling["available"]:
         return "Not set up yet"
     if not cooling["enabled"]:
@@ -263,7 +265,7 @@ class PerformancePage(Page):
         super().__init__(self._modes_group, group(
             self._cooling, self._setup, title="Cooling", description=(
                 "When the CPU stays hot, the laptop eases off for a while, then returns to your mode. "
-                "Measured on this laptop in light use: 83 °C in Performance, 59 °C with Smart Cooling.")),
+                "Measured on a Legion 5 16IRX9 in light use: 83 °C in Performance, 59 °C with Smart Cooling.")),
             group(self._refresh, title="Screen"), group(self._firmware, self._cpu, self._fan, title="Now"),
             self._history_group, group(advanced))
 
@@ -275,15 +277,17 @@ class PerformancePage(Page):
             "Unavailable" if unavailable else None if state["profile"] else "Another TuneD profile is active")
         for profile, check in self._modes.items():
             check.set_active(profile == state["profile"])
+            check.get_ancestor(Adw.ActionRow).set_sensitive(profile in state["profiles"])
         cooling = state["cooling"]
         self._cooling.set_active(cooling["enabled"])
         self._cooling.set_sensitive(cooling["available"] or cooling["enabled"])
         self._cooling.set_subtitle(cooling_status(cooling))
-        self._setup.set_visible(not cooling["available"])
+        self._setup.set_visible(cooling["supported"] and not cooling["available"])
         hz = state["refresh_hz"]
         rates = sorted({*state["refresh_rates"], hz} - {None})
         self._refresh.offer([(f"{rate} Hz", rate) for rate in rates] if hz else [("Unavailable", None)], hz)
         self._refresh.set_sensitive(hz is not None)
+        self._refresh.set_subtitle("" if hz else "Needs GNOME, and the laptop's own screen turned on")
         firmware = firmware_mode(state)
         self._firmware.set_value("Unavailable" if firmware is None else mode_name(firmware))
         self._cpu.set_value(show(reading["cpu_c"], "{:.0f} °C"))

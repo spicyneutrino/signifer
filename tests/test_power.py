@@ -54,6 +54,10 @@ def serve(bus: Gio.DBusConnection, path: str, xml: str, properties: dict, method
 
 PPD_XML = """<interface name="net.hadess.PowerProfiles">
 <property name="ActiveProfile" type="s" access="readwrite"/></interface>"""
+PROPERTIES_XML = """<interface name="org.freedesktop.DBus.Properties">
+<method name="GetAll"><arg type="s" direction="in"/><arg type="a{sv}" direction="out"/></method>
+<method name="Set"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="v" direction="in"/></method>
+</interface>"""
 TUNED_XML = """<interface name="com.redhat.tuned.control">
 <method name="active_profile"><arg type="s" direction="out"/></method>
 <method name="is_running"><arg type="b" direction="out"/></method>
@@ -190,6 +194,40 @@ class PowerTest(unittest.TestCase):
         wait_for(self, lambda: self.power.ready)
         self.assertIs(self.power.charge_limit, True)
 
+    def test_ready_without_a_battery(self):
+        self.add_upower()
+        self.power.start()
+        wait_for(self, lambda: self.power.ready)
+        self.assertIsNone(self.power.charge_limit)
+        self.assertNotIn("battery", self.power.errors)
+
+    def test_power_profiles_daemon_without_tuned(self):
+        """It ignores a request for the mode it has, and refuses one it does not list."""
+        mode, asked = ["balanced"], []
+
+        def handle(name, args, call):
+            if name == "GetAll":
+                return call.return_value(GLib.Variant("(a{sv})", ({
+                    "ActiveProfile": GLib.Variant("s", mode[0]), "Profiles": GLib.Variant("aa{sv}", [
+                        {"Profile": GLib.Variant("s", name)} for name in ("power-saver", "balanced")])},)))
+            asked.append(args[2])
+            if args[2] == "performance":
+                return call.return_dbus_error("org.freedesktop.DBus.Error.Failed", "unavailable")
+            mode[0] = args[2]
+            call.return_value(None)
+        serve(self.services, "/net/hadess/PowerProfiles", PROPERTIES_XML, {}, handle)
+        own(self.services, "net.hadess.PowerProfiles")
+        self.power.start()
+        wait_for(self, lambda: self.power.ready)
+        self.assertEqual(self.power.profiles, ["power-saver", "balanced"])
+        self.assertEqual((self.power.tuned, self.power.cooling_available), (None, False))
+        self.assertNotIn("tuned", self.power.errors)
+        self.assertIsNone(self.do(self.power.set_profile, "balanced"))
+        self.assertEqual(asked, ["power-saver", "balanced"])
+        self.assertTrue(self.do(self.power.set_profile, "performance"))
+        self.assertIsNone(self.do(self.power.set_profile, "power-saver"))
+        self.assertEqual(self.power.profile, "power-saver")
+
     def test_choosing_the_current_mode_applies_it_again(self):
         self.add_tuned("throughput-performance")
         self.add_ppd("performance")
@@ -263,10 +301,7 @@ class PowerTest(unittest.TestCase):
                 return call.return_value(GLib.Variant("(a{sv})", ({"ActiveProfile": GLib.Variant("s", mode[0])},)))
             self.active = "balanced"
             call.return_dbus_error("org.freedesktop.DBus.Error.NoReply", "timed out")
-        serve(self.services, "/net/hadess/PowerProfiles", """<interface name="org.freedesktop.DBus.Properties">
-            <method name="GetAll"><arg type="s" direction="in"/>
-            <arg type="a{sv}" direction="out"/></method><method name="Set"><arg type="s" direction="in"/>
-            <arg type="s" direction="in"/><arg type="v" direction="in"/></method></interface>""", {}, handle)
+        serve(self.services, "/net/hadess/PowerProfiles", PROPERTIES_XML, {}, handle)
         own(self.services, "net.hadess.PowerProfiles")
         self.power.start()
         wait_for(self, lambda: self.power.tuned == WARM and "power" not in self.power.errors)
