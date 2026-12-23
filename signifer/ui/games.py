@@ -68,6 +68,76 @@ class Chase:
         return colors(zones)
 
 
+class Slither:
+    """A snake on the four zones alone, in a line with a wall at each end. Zone n is at place n."""
+    READY_S = .8
+    TURN_S = .3  # between two turns, so that no hands can make it flash too often
+    SMOOTH_S = .15
+    HEAD, BODY, FOOD = (170, 255, 60), (0, 170, 40), (255, 80, 0)
+
+    def __init__(self, chance=random):
+        self._chance = chance
+        self.score, self.over = 0, False
+        self.head, self._way, self._wanted = 1.0, 1, 1
+        self._trail = [(0.0, self.head)]  # how far it had come at each place, the oldest first
+        self._now, self._turned_at = self.READY_S, 0.0
+        self._shown, self._shown_at = [DARK] * 4, 0.0
+        self._place_food()
+
+    @property
+    def speed(self) -> float:
+        """Zones in a second."""
+        return min(2, 1.3 * 1.05 ** self.score)
+
+    @property
+    def length(self) -> float:
+        return min(3, .8 + .2 * self.score)
+
+    @property
+    def patience(self) -> float:
+        """How long the food lasts."""
+        return max(2.5, 6 * .95 ** self.score)
+
+    def press(self, way: int, now: float) -> None:
+        self.advance(now)
+        self._wanted = way
+
+    def advance(self, now: float) -> None:
+        while not self.over and self._now < now:
+            passed = min(now - self._now, .02)
+            self._now += passed
+            if self._wanted != self._way and self._now - self._turned_at >= self.TURN_S:
+                self._way, self._turned_at = self._wanted, self._now
+            self.head += self._way * self.speed * passed
+            far = self._trail[-1][0] + self.speed * passed
+            self._trail = [place for place in self._trail if place[0] > far - self.length] + [(far, self.head)]
+            if abs(self.head - self.food) < .25:
+                self.score += 1
+                self._place_food()
+            self.over = not -.7 < self.head < 3.7 or self._now - self._placed_at >= self.patience
+
+    def _place_food(self):
+        self.food = self._chance.choice([z for z in range(4) if z != round(self.head)])
+        self._placed_at = self._now
+
+    def _zone(self, z: int, now: float):
+        far = self._trail[-1][0]
+        body = max((1 - .85 * (far - at) / self.length) * max(0, 1 - abs(z - place)) for at, place in self._trail)
+        head = max(0, 1 - abs(z - self.head))
+        snake = mix(mix(DARK, self.BODY, body), self.HEAD, head ** 2)
+        if z != self.food:
+            return snake
+        left = 1 - max(0, now - self._placed_at) / self.patience
+        return mix(mix(DARK, self.FOOD, .2 + .8 * left), snake, head)
+
+    def colors(self, now: float) -> Colors:
+        wanted = [RED if self.over else self._zone(z, now) for z in range(4)]
+        follow = 1 - math.exp((self._shown_at - now) / (.3 if self.over else self.SMOOTH_S))
+        self._shown = [mix(*zones, follow) for zones in zip(self._shown, wanted)]
+        self._shown_at = now
+        return colors(self._shown)
+
+
 class Snake:
     """On a board of one square for each key. The edges are open: what leaves on one side returns on the other."""
     WIDTH, HEIGHT = 19, 6

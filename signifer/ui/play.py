@@ -1,7 +1,7 @@
 """The games, played on the real keyboard and shown in a dialog."""
 from gi.repository import Adw, Gdk, GLib, Gsk, Gtk
 
-from .games import ZONE, Chase, Snake
+from .games import ZONE, Chase, Slither, Snake
 from .keyboard import DARK, Preview, rect, rgba, rounded
 
 FRAME_MS = 33
@@ -137,24 +137,40 @@ class GameDialog(Adw.Dialog):
                 self._window.show_game(None, lambda *_: None)
 
 
-class ChaseDialog(GameDialog):
-    TITLE, WIDTH, GAME, KEYS = "Light Chase", 560, Chase, "any key"
-    HELP = ("Look at your keyboard. When a part lights up, press any key there before the light fades. "
-            "Each one is a little faster")
+class KeyboardGameDialog(GameDialog):
+    """A game on the real keyboard alone. The picture only copies it."""
 
     def __init__(self, window):
         super().__init__(window, Preview())
-        self._picture.show_colors(DARK, 1, "Keyboard with the light to catch")
+        self._show(DARK)
 
     def _key(self, _value, code):
         return ZONE.get(code - 8)  # Wayland and X11 count from 8
 
     def _show(self, colors):
-        self._picture.show_colors(colors, 1, "Keyboard with the light to catch")
+        self._picture.show_colors(colors, 1, "The game on your keyboard")
+
+
+class ChaseDialog(KeyboardGameDialog):
+    TITLE, WIDTH, GAME, KEYS = "Light Chase", 560, Chase, "any key"
+    HELP = ("Look at your keyboard. When a part lights up, press any key there before the light fades. "
+            "Each one is a little faster")
+
+
+class SlitherDialog(KeyboardGameDialog):
+    TITLE, WIDTH, GAME, KEYS = "Keyboard Snake", 560, Slither, "any key"
+    HELP = ("Look at your keyboard. The green snake glides over it and grows with each orange bite. Press any key on "
+            "the left half to go left, or on the right half to go right. Turn before an end, and eat before the food fades")
+
+    def _key(self, value, code):
+        name, zone = Gdk.keyval_name(value), super()._key(value, code)
+        if name in ("Left", "Right"):  # both are on the right half
+            return -1 if name == "Left" else 1
+        return None if zone is None else -1 if zone < 2 else 1
 
 
 class SnakeDialog(GameDialog):
-    TITLE, WIDTH, GAME, KEYS = "Snake", 800, Snake, "an arrow key"
+    TITLE, WIDTH, GAME, KEYS = "Snake on Screen", 800, Snake, "an arrow key"
     HELP = ("Steer with the arrow keys or W, A, S and D. The edges are open. "
             "Your keyboard glows green where the snake’s head is and orange where the food is")
 
@@ -168,4 +184,4 @@ class SnakeDialog(GameDialog):
         self._picture.show_game(self._game)
 
 
-GAMES = {"chase": ChaseDialog, "snake": SnakeDialog}
+GAMES = {"slither": SlitherDialog, "chase": ChaseDialog, "snake": SnakeDialog}

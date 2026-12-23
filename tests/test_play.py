@@ -2,7 +2,7 @@ import random
 import unittest
 
 from signifer.model import Builtin
-from signifer.ui.games import ZONE_KEYS, Chase, Snake
+from signifer.ui.games import ZONE_KEYS, Chase, Slither, Snake
 from tests.test_animations import most_flashes_in_a_second
 from tests.test_typing import reader
 
@@ -67,6 +67,63 @@ class ChaseTest(unittest.TestCase):
 
     def test_parts_are_those_of_the_typing_reader(self):
         self.assertEqual(ZONE_KEYS, reader.ZONE_KEYS)
+
+
+def hunt(game, _now):
+    """Goes for the food, and turns at the ends."""
+    if not .1 < game.head < 2.9:
+        return 1 if game.head < 1 else -1
+    return 1 if game.food > game.head else -1
+
+
+class SlitherTest(unittest.TestCase):
+    def test_wall_or_hunger_ends_it(self):
+        game = Slither(random.Random(1))
+        game.food = 0
+        game.advance(game.READY_S + 2.6 / 1.3)
+        self.assertFalse(game.over)
+        game.advance(game.READY_S + 2.8 / 1.3)
+        self.assertTrue(game.over)
+        game = Slither(random.Random(1))
+        game.food = 3
+        play(game, 8, lambda g, now: 1 if g.head < 1 else -1 if g.head > 2 else None)
+        self.assertEqual((game.over, game.score), (True, 0))
+
+    def test_eating_makes_it_longer_and_faster(self):
+        game = Slither(random.Random(1))
+        before = game.length, game.speed
+        play(game, 40, hunt)
+        self.assertGreater(game.score, 15)
+        self.assertGreater(game.length, before[0])
+        self.assertGreater(game.speed, before[1])
+
+    def test_looks_like_a_snake(self):
+        game = Slither(random.Random(1))
+        game.score, game.food = 11, 3
+        game.head = 0
+        game._trail = [(0, 0)]
+        for n in range(1, 80):
+            game.advance(game.READY_S + n * .02)
+            game.colors(game.READY_S + n * .02)
+            if game.head >= 2:
+                break
+        tail, body, head = (sum(zone) for zone in game.colors(game.READY_S + n * .02 + .001)[:3])
+        self.assertLess(20, tail)
+        self.assertLess(tail, body)
+        self.assertLess(body, head)
+
+    def test_never_flashes_too_often(self):
+        chance = random.Random(5)
+        players = {"hunter": hunt, "random": lambda g, now: chance.choice((-1, 1)),
+                   "back and forth": lambda g, now: -g._way,
+                   "on an edge": lambda g, now: -1 if g.head > 1.5 else 1}
+        for name, choose in players.items():
+            for score in (0, 20):
+                for seed in range(6):
+                    with self.subTest(name, score=score, seed=seed):
+                        game = Slither(random.Random(seed))
+                        game.score = score
+                        self.assertLessEqual(most_flashes_in_a_second(play(game, 20, choose), FPS), 3)
 
 
 class SnakeTest(unittest.TestCase):
