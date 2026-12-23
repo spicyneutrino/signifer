@@ -1,4 +1,4 @@
-"""Decides what the keyboard shows: an alert if there is one, otherwise the user's choice."""
+"""Decides what the keyboard shows: an alert if there is one, then a game, otherwise the user's choice."""
 from ..model import Animated, Builtin, Colors, HardwareError, Lighting, Off
 
 BLACK = ((0, 0, 0),) * 4
@@ -15,9 +15,15 @@ class Lights:
         self._pause_on_battery = pause_on_battery
         self._conditions: set[str] = set()
         self._alert: Builtin | None = None
+        self._game: Builtin | None = None
         self._showing: Lighting | None = None  # what the keyboard last accepted
         self._unsent = False  # the keyboard refused what it should be showing
         self._fallback: Builtin | None = None
+
+    @property
+    def _covering(self) -> Builtin | None:
+        """What hides the user's choice for now."""
+        return self._alert or self._game
 
     @property
     def paused(self) -> list[str]:
@@ -29,10 +35,10 @@ class Lights:
         return sorted(self._conditions - ignored)
 
     def set(self, lighting: Lighting) -> None:
-        """The new choice. During an alert it waits. Raises HardwareError and keeps the old one."""
-        if self._alert is None or self._unsent:
+        """The new choice. During an alert or a game it waits. Raises HardwareError and keeps the old one."""
+        if self._covering is None or self._unsent:
             self._show(lighting)
-            self._unsent = self._alert is not None
+            self._unsent = self._covering is not None
         else:
             self._check(lighting)
         self.lighting = lighting
@@ -60,6 +66,13 @@ class Lights:
             self._alert = alert
             self.resend()
 
+    def set_game(self, game: Builtin | None) -> None:
+        """The next picture of a game, or None when it ends."""
+        if game != self._game or self._unsent:
+            self._game = game
+            if self._alert is None or self._unsent:
+                self.resend()
+
     def set_condition(self, name: str, active: bool) -> None:
         """name is "battery", "idle" or "locked"."""
         (self._conditions.add if active else self._conditions.discard)(name)
@@ -71,7 +84,7 @@ class Lights:
 
     def resend(self) -> None:
         """Show what belongs on the keyboard, at startup and after sleep. Failures go to error."""
-        lighting = self._alert or self.lighting or self._fallback
+        lighting = self._covering or self.lighting or self._fallback
         self._unsent = False
         if lighting is None:
             self.error = None
@@ -82,7 +95,7 @@ class Lights:
             self.error = str(error)
             self._unsent = True
         else:
-            if self._alert:
+            if self._covering:
                 self._fallback = PLAIN
 
     def failed(self, message: str) -> None:

@@ -8,6 +8,7 @@ from .automation import AutomationPage
 from .home import HomePage
 from .keyboard import KeyboardPage
 from .pages import BatteryPage, PerformancePage, TwoColumnPage
+from .play import GAMES
 
 REFRESH_SECONDS = 2
 HISTORY_SECONDS = 60
@@ -44,9 +45,9 @@ class Window(Adw.ApplicationWindow):
         style = Adw.StyleManager.get_default()
         self._style_signal = style.connect("notify::high-contrast", self._contrast_changed)
         self._contrast_changed(style)
-        for name, act in (("close-top", self._close_top), ("page", self._go_to_page),
+        for name, act in (("close-top", self._close_top), ("page", self._go_to_page), ("play", self._play),
                           ("shortcuts", self._show_shortcuts), ("about", self._show_about)):
-            action = Gio.SimpleAction.new(name, GLib.VariantType("s") if name == "page" else None)
+            action = Gio.SimpleAction.new(name, GLib.VariantType("s") if name in ("page", "play") else None)
             action.connect("activate", act)
             self.add_action(action)
 
@@ -87,7 +88,11 @@ class Window(Adw.ApplicationWindow):
         self._toasts = Adw.ToastOverlay(child=self._stack)
 
         self._header = Adw.HeaderBar()
+        games = Gio.Menu()
+        for name, dialog in GAMES.items():
+            games.append(dialog.TITLE, f"win.play::{name}")
         menu = Gio.Menu()
+        menu.append_submenu("_Play", games)
         if SHORTCUTS_DIALOG:
             menu.append("_Keyboard Shortcuts", "win.shortcuts")
         menu.append("_About Signifer", "win.about")
@@ -122,6 +127,10 @@ class Window(Adw.ApplicationWindow):
     def _go_to_page(self, _, name):
         if not self.get_visible_dialog() and self._stack.get_visible_child_name() == "ready":
             self.views.set_visible_child_name(name.get_string())
+
+    def _play(self, _, name):
+        if not self.get_visible_dialog() and self._stack.get_visible_child_name() == "ready":
+            GAMES[name.get_string()](self).present(self)
 
     def _show_shortcuts(self, *_):
         if not SHORTCUTS_DIALOG or self.get_visible_dialog():
@@ -234,6 +243,9 @@ class Window(Adw.ApplicationWindow):
 
     def set_charge_limit(self, enabled: bool):
         self._send_value("charge_limit", self._client.set_charge_limit, enabled)
+
+    def show_game(self, colors, done):
+        self._client.show_game(colors, done)
 
     def set_pause_on_battery(self, enabled: bool):
         self._send(self._client.set_pause_on_battery, enabled)

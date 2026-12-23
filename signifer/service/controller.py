@@ -8,7 +8,7 @@ from pathlib import Path
 
 from gi.repository import GLib
 
-from ..model import (AUTO, PROFILES, Animated, Builtin, Off, Scene, lighting_from_dict, lighting_to_dict,
+from ..model import (AUTO, PROFILES, Animated, Builtin, HardwareError, Off, Scene, lighting_from_dict, lighting_to_dict,
                      scene_to_dict)
 from . import animations as gallery
 from . import config
@@ -22,6 +22,7 @@ Done = Callable[[str | None], None]  # receives an error message, or None on suc
 
 TICK_S = 5
 GPU_USERS_S = 10  # finding them takes about 40 ms, so not at every look
+GAME_S = 2  # without a new picture, a game is over
 DISPLAY_S = 60  # how long rules wait for the screen's refresh rate at startup
 
 
@@ -51,6 +52,7 @@ class Controller:
         self._lights = Lights(player, self._animations, settings.lighting, settings.pause_on_battery)
         self._cooling = Cooling(power, sensors, changed, self._remember_base)
         self._alerts = Alerts()
+        self._game_timer = 0
         self._automation = Automation(self._apply_rule, self._current, settings.held)
         self._active_rule: str | None = None
         self._pending: dict[str, object] = {}  # values on their way to the hardware
@@ -147,6 +149,21 @@ class Controller:
         self._set_lighting(lighting)
         self._claim(lighting=lighting)
         self._save()
+
+    def show_game(self, data: object) -> None:
+        """Four colors to show for now, or None to go back to the user's lighting. Nothing is saved."""
+        game = None if data is None else lighting_from_dict({"kind": "builtin", "effect": "static", "colors": data})
+        if self._game_timer:
+            GLib.source_remove(self._game_timer)
+        self._game_timer = GLib.timeout_add(GAME_S * 1000, self._end_game) if game else 0
+        self._lights.set_game(game)
+        if self._lights.error:
+            raise HardwareError(self._lights.error)
+
+    def _end_game(self) -> bool:
+        self._game_timer = 0
+        self._lights.set_game(None)
+        return GLib.SOURCE_REMOVE
 
     def set_animations(self, data: object) -> None:
         """Replace the user's own animations. Whatever used a deleted one keeps its first colors."""

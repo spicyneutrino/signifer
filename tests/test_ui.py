@@ -50,7 +50,7 @@ class PrivateSession(unittest.TestCase):
 if os.environ.get(INSIDE):
     from signifer.ui.__main__ import App  # first: it picks the GTK version
 
-    from gi.repository import Adw, Gio, GLib, Gtk
+    from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
     from signifer import bus
     from signifer.model import MAX_FRAMES, HardwareError, Reading
@@ -61,6 +61,7 @@ if os.environ.get(INSIDE):
     from signifer.ui.animations import FrameRow
     from signifer.ui.automation import new_id
     from signifer.ui.chart import History, segments
+    from signifer.ui.games import ZONE_KEYS
     from signifer.ui.home import Heat, SceneCard, insights
     from signifer.ui.keyboard import look, rgba
     from signifer.ui.pages import cooling_status, sleep_texts, time_left
@@ -129,7 +130,7 @@ if os.environ.get(INSIDE):
                 return invocation.return_value(GLib.Variant("(s)", (json.dumps(self.controller.advanced()),)))
             value, = parameters.unpack()
             if method in ("SetLighting", "SetScenes", "SetRules", "SetAlerts", "SetAnimations",
-                          "SetAdvanced"):
+                          "SetAdvanced", "ShowGame"):
                 value = json.loads(value)
             self.commands.append((method, value))
             def done(error=None):
@@ -142,6 +143,7 @@ if os.environ.get(INSIDE):
                     case "SetAdvanced": self.controller.set_advanced(value, done)
                     case "SetProfile": self.controller.set_profile(value, done)
                     case "SetChargeLimit": self.controller.set_charge_limit(value, done)
+                    case "ShowGame": done(self.controller.show_game(value))
                     case "SetLighting": done(self.controller.set_lighting(value))
                     case "SetPauseOnBattery": done(self.controller.set_pause_on_battery(value))
                     case "SetRefresh": self.controller.set_refresh(value, done)
@@ -487,6 +489,52 @@ if os.environ.get(INSIDE):
                 self.wait_for(self.window.get_visible_dialog)
                 self.press_keys("win.close-top")
                 self.wait_for(lambda: not self.window.get_visible_dialog())
+
+        def play(self, name):
+            self.window.is_active = lambda: True
+            self.window.activate_action("win.play", GLib.Variant("s", name))
+            self.wait_for(self.window.get_visible_dialog)
+            return self.window.get_visible_dialog()
+
+        def test_light_chase_plays_on_the_keyboard_and_gives_it_back(self):
+            self.service.controller.set_lighting(RED)
+            shown, dialog = self.service.controller._lights._player.shown, self.play("chase")
+            spin(200)
+            self.assertEqual(self.service.commands, [])  # nothing changes before the first key
+            self.assertTrue(dialog._key_pressed(None, Gdk.KEY_q, 24, 0))
+            self.assertFalse(dialog._key_pressed(None, Gdk.KEY_Escape, 9, 0))
+            self.wait_for(lambda: self.sees("Score: 0"))
+            self.wait_for(lambda: any(any(c) for c in shown[-1].colors) and shown[-1].effect == "static")
+            zone = dialog._game._zone
+            dialog._key_pressed(None, 0, 8 + ZONE_KEYS[zone][0], 0)
+            self.wait_for(lambda: self.sees("Score: 1"))
+            dialog._key_pressed(None, 0, 8 + ZONE_KEYS[zone][0], 0)  # a held key repeats
+            self.assertEqual(len(dialog._held), 2)
+            self.wait_for(lambda: self.sees("Game over. Score: 1"))
+            dialog._key_pressed(None, 0, 8 + 57, 0)
+            self.assertTrue(dialog._game.over)  # too soon for the next game
+            spin(1200)
+            dialog._key_pressed(None, 0, 8 + 30, 0)
+            self.assertFalse(dialog._game.over)
+            dialog.close()
+            self.wait_for(lambda: shown[-1].effect == "breath")
+            self.assertEqual({method for method, _ in self.service.commands}, {"ShowGame"})
+            count = len(self.service.commands)
+            spin(200)
+            self.assertEqual(len(self.service.commands), count)
+
+        def test_snake_follows_the_arrows_and_waits_for_the_window(self):
+            dialog = self.play("snake")
+            self.assertFalse(dialog._key_pressed(None, Gdk.KEY_Tab, 23, 0))
+            dialog._key_pressed(None, Gdk.KEY_Up, 111, 0)
+            self.wait_for(lambda: dialog._game.body[0][1] != 2)
+            self.window.is_active = lambda: False
+            spin(100)
+            body = list(dialog._game.body)
+            spin(500)
+            self.assertEqual(dialog._game.body, body)
+            self.window.is_active = lambda: True
+            self.wait_for(lambda: dialog._game.body != body)
 
         def test_ctrl_w_closes_the_dialog_before_the_window(self):
             self.assertEqual(app.get_actions_for_accel("<Control>w"), ["win.close-top"])
