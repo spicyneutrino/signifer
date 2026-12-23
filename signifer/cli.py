@@ -14,8 +14,8 @@ from .model import PROFILES
 # The window's words. Importing them from the window would load GTK for every shortcut.
 MODES = {"power-saver": "Power Saver", "balanced": "Balanced", "performance": "Performance",
          "max-power": "Max Power", "custom": "Custom Limits"}
-EFFECTS = {"static": "Static", "breath": "Breathing", "smooth": "Color cycle",
-           "wave-left": "Wave left", "wave-right": "Wave right"}
+EFFECTS = {"static": "Static", "breath": "Breathing", "smooth": "Color Cycle",
+           "wave-left": "Wave Left", "wave-right": "Wave Right"}
 RULES = {"game": "A game is running", "battery_below": "Battery is low", "time": "Time of day",
          "battery": "On battery", "ac": "Plugged in"}
 FIRST_LIGHT = {"kind": "builtin", "effect": "static", "colors": [[60, 120, 255]] * 4, "speed": 2, "brightness": 2}

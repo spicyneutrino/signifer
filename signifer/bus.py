@@ -125,7 +125,8 @@ class Client:
                 reply = bus.call_finish(result).unpack()
             except GLib.Error as error:
                 remote = Gio.DBusError.get_remote_error(error)
-                done(None, error.message.removeprefix(f"GDBus.Error:{remote}: "))
+                done(None, error.message.removeprefix(f"GDBus.Error:{remote}: ") if remote == NAME + ".Error"
+                     else "The background service is not answering")
             else:
                 done(reply, None)
         self._bus.call(NAME, PATH, NAME, method, args, None, Gio.DBusCallFlags.NONE, timeout, None, finish)

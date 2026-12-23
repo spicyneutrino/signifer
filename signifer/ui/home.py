@@ -115,7 +115,7 @@ class HomePage(Page):
 
         self._cards = {}
         self._scenes = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, column_spacing=12,
-                                   row_spacing=12, min_children_per_line=2, max_children_per_line=4)
+                                   row_spacing=12, min_children_per_line=2, max_children_per_line=4, vexpand=False)
         self._scenes.connect("child-activated", lambda _, card: window.apply_scene(card.id))
         self._scenes_group = group(self._scenes, title="Scenes")
         self._rule = Adw.ActionRow(use_markup=False)

@@ -15,7 +15,7 @@ SETTLE_MS = 250
 
 CSS = """
 .tile { padding: 6px; border-radius: 12px; font-weight: normal; }
-.tile image { color: white; -gtk-icon-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
+.tile image { color: white; background: rgba(0, 0, 0, 0.5); border-radius: 99px; padding: 4px; }
 .tile:checked { background: alpha(@accent_bg_color, 0.15); box-shadow: inset 0 0 0 2px @accent_color; }
 /* Room for five page names at 360 px. */
 viewswitcherbar viewswitcher.narrow { margin-left: -12px; margin-right: -12px; border-spacing: 0; }
@@ -40,6 +40,7 @@ class Window(Adw.ApplicationWindow):
         self._updating = False  # widgets are being set from state, so their signals are not user choices
         self._generation = 0  # counts user choices; an answer to an older question is stale
         self._settling = 0  # timer id while a lighting choice waits to be sent
+        self._sending = 0  # choices the service has not finished; until then it still reports the old values
         self._fetching = self._fetch_again = False
         self._timer = 0
         self._history_timer = 0
@@ -106,7 +107,7 @@ class Window(Adw.ApplicationWindow):
             if self._fetch_again:
                 self._fetch_again = False
                 self.refresh()
-            if generation != self._generation or self._settling:
+            if generation != self._generation or self._settling or self._sending:
                 return  # the user has chosen something since; that choice ends in its own refresh
             if error:
                 self._show("offline")
@@ -127,7 +128,7 @@ class Window(Adw.ApplicationWindow):
         errors = self.state["errors"]
         if errors:
             self._banner.set_title("\n".join(errors.values()))
-            self._banner.set_button_label("Try Again" if "keyboard" in errors else None)
+            self._banner.set_button_label("Try Again" if "keyboard" in errors and self.state["lighting"] else None)
         self._banner.set_revealed(bool(errors))
 
     def _show(self, name):
@@ -176,16 +177,16 @@ class Window(Adw.ApplicationWindow):
     # Sending what the user chooses
 
     def set_profile(self, profile: str):
-        self._send(self._client.set_profile, profile)
+        self._send_value("profile", self._client.set_profile, profile)
 
     def set_charge_limit(self, enabled: bool):
-        self._send(self._client.set_charge_limit, enabled)
+        self._send_value("charge_limit", self._client.set_charge_limit, enabled)
 
     def set_pause_on_battery(self, enabled: bool):
         self._send(self._client.set_pause_on_battery, enabled)
 
     def set_refresh(self, hz: int):
-        self._send(self._client.set_refresh, hz)
+        self._send_value("refresh_hz", self._client.set_refresh, hz)
 
     def set_cooling(self, enabled: bool):
         self._send(self._client.set_cooling, enabled)
@@ -257,6 +258,12 @@ class Window(Adw.ApplicationWindow):
             GLib.source_remove(self._settling)
             self._send_lighting()
 
+    def _send_value(self, name, method, value):
+        """Remember the choice, because another one can draw the window again before the service has finished."""
+        if not self._updating:
+            self.state = {**self.state, name: value}
+            self._send(method, value)
+
     def _send_list(self, name, method, value, finished=None):
         """Show the new list at once, because the next choice is made from it."""
         if self._updating:
@@ -270,8 +277,12 @@ class Window(Adw.ApplicationWindow):
         if self._updating:
             return
         self._generation += 1
+        waits = not finished  # a dialog can wait minutes for a password, and shows its own progress
+        self._sending += waits
 
         def done(_result, error):
+            self._sending -= waits
+            self._generation += waits
             if finished:
                 finished(error)
             elif error:
