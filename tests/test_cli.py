@@ -110,16 +110,18 @@ class WithService(CliTest):
         self.assertEqual(self.state()["lighting"], RED)
         self.ok("light", "toggle")
         self.assertEqual(self.state()["lighting"], {"kind": "off"})
-        time.sleep(cli.TOGGLE_S)
+        time.sleep(cli.REPEAT_S)
         self.ok("light", "toggle")
         self.assertEqual(self.state()["lighting"], RED)
 
-    def test_held_shortcut_toggles_once(self):
+    def test_held_shortcut_works_once(self):
         self.call("SetLighting", RED)
-        repeats = [self.popen("light", "toggle") for _ in range(8)]
-        for process in repeats:
-            process.communicate(timeout=20)
-        self.assertEqual(sorted(process.returncode for process in repeats), [0] + [1] * 7)
+        for args in (("light", "toggle"), ("mode", "performance"), ("mode", "balanced")):
+            repeats = [self.popen(*args) for _ in range(8)]
+            for process in repeats:
+                process.communicate(timeout=20)
+            self.assertEqual(sorted(process.returncode for process in repeats), [0] + [1] * 7, args)
+        self.assertEqual(self.state()["profile"], "balanced")
         self.assertEqual(self.state()["lighting"], {"kind": "off"})
 
     def test_cooling(self):

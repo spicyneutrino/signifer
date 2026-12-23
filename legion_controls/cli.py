@@ -19,7 +19,7 @@ EFFECTS = {"static": "Static", "breath": "Breathing", "smooth": "Color cycle",
 RULES = {"game": "A game is running", "battery_below": "Battery is low", "time": "Time of day",
          "battery": "On battery", "ac": "Plugged in"}
 FIRST_LIGHT = {"kind": "builtin", "effect": "static", "colors": [[60, 120, 255]] * 4, "speed": 2, "brightness": 2}
-TOGGLE_S = 0.8  # longer than the wait before a held key starts to repeat
+REPEAT_S = 0.8  # longer than the wait before a held key starts to repeat
 
 
 class Failure(Exception):
@@ -94,28 +94,30 @@ def scene(args) -> None:
     call("ApplyScene", "(s)", found[0]["id"])
 
 
-def mode(args) -> None:
-    name = args.name.lower().replace(" ", "-")
-    if name not in PROFILES:
-        raise Failure(f"There is no mode called “{args.name}”. Use one of these: {', '.join(PROFILES)}")
-    call("SetProfile", "(s)", name)
-
-
-def key_held() -> bool:
-    """Whether the last toggle was just now. GNOME repeats a shortcut while its keys are down, which would
-    make the keyboard flash. Every try counts, so holding the keys toggles once."""
-    with open(os.path.join(GLib.get_user_runtime_dir(), "legion-controls-toggle"), "a+") as file:
+def refuse_repeat(command: str) -> None:
+    """GNOME repeats a shortcut while its keys are down. That would make the keyboard flash, and TuneD
+    crashes after about 100 mode changes. Every try counts, so holding the keys works once."""
+    with open(os.path.join(GLib.get_user_runtime_dir(), f"legion-controls-{command}"), "a+") as file:
         fcntl.flock(file, fcntl.LOCK_EX)
         file.seek(0)
         last, now = float(file.read() or "-inf"), time.monotonic()
         file.truncate(0)
         file.write(str(now))
-    return now - last < TOGGLE_S
+    if now - last < REPEAT_S:
+        raise Failure("Ignored, because the same command ran less than a second ago.")
+
+
+def mode(args) -> None:
+    name = args.name.lower().replace(" ", "-")
+    if name not in PROFILES:
+        raise Failure(f"There is no mode called “{args.name}”. Use one of these: {', '.join(PROFILES)}")
+    refuse_repeat(name)
+    call("SetProfile", "(s)", name)
 
 
 def light(args) -> None:
-    if args.to == "toggle" and key_held():
-        raise Failure("Ignored, because the light was toggled less than a second ago.")
+    if args.to == "toggle":
+        refuse_repeat("toggle")
     state = get_state()
     lit = (state["lighting"] or {"kind": "off"})["kind"] != "off"
     if args.to == "off" or args.to == "toggle" and lit:

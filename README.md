@@ -66,7 +66,7 @@ Shortcuts > Custom Shortcuts**, add a shortcut, and enter this command with your
 /home/you/.local/bin/legion-controls light toggle
 ```
 
-Holding the keys down toggles only once. If a command fails, it says why and its exit code is not zero.
+Holding the keys down switches the light or the mode only once. If a command fails, it says why and its exit code is not zero.
 
 ### Smart Cooling
 
