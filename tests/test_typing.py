@@ -85,6 +85,18 @@ class ReaderTest(unittest.TestCase):
         self.press(A, to=self.other)
         self.assertEqual(self.heard(), [])
 
+    def test_number_keys_do_not_say_where_they_are(self):
+        keypad = [71, 72, 73, 75, 76, 77, 79, 80, 81, 82]
+        self.assertEqual({reader.ZONE[key] for key in keypad}, {3})
+        self.run_reader()
+        for key in (2, 11):  # 1 and 0, at both ends
+            zones = set()
+            for _ in range(60):
+                self.now += 5
+                self.press(key)
+                zones.update(self.heard())
+            self.assertEqual(zones, {0, 1, 2, 3})
+
     def test_fast_typing_is_never_reported_key_by_key(self):
         self.run_reader()
         reports = []

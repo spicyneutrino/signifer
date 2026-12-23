@@ -80,7 +80,8 @@ sudo packaging/setup-cooling.sh
 That runs a script from this folder as administrator, so read
 [setup-cooling.sh](packaging/setup-cooling.sh) and the two profiles first. It only copies those two
 files to `/etc/tuned/profiles`. Any program running as you could change files in this folder, so check
-them again before you run it later: `git status packaging` lists changes.
+them again before you run it later: `git status packaging` lists changes. The window shows the
+command for the installed copy in `~/.local/share/signifer`, which `git status` does not check.
 
 Then turn it on in the Performance page. It pauses for 10 minutes when you change the mode yourself.
 The laptop's own temperature protection always stays in charge.
@@ -113,14 +114,21 @@ What keeps it from being a keylogger:
 
 - It sends one byte at most every 0.6 seconds: which quarter of the keyboard, and one of four typing speeds.
   Connecting again, or several times at once, gets no more.
-  It never sends, stores or logs a key. That is far too little to work out what you typed.
-- It runs only while such a lighting shows, and stops when the screen locks. `journalctl -u signifer-typing`
-  lists every time it ran.
+  It never sends, stores or logs a key.
+- For the number row it sends a random quarter, so it cannot help anyone guess a PIN.
+- The app connects only while such a lighting shows, and disconnects when the screen locks.
+  `journalctl -u signifer-typing` lists every time the reader ran.
 - Only your user can connect. It runs without root, network or access to your files, and only root can change it.
+
+What it still gives away: any program running as you could connect too, even while the screen is locked. It would
+learn when you type and, if you type slower than one key in 0.6 seconds, roughly where each letter is.
 
 It cannot protect you from other programs. Bluefin lets every program you run read raw key presses, through
 `/usr/lib/udev/rules.d/92-viia.rules`. This closes that for the built-in keyboard only, so the lighting, game
-controllers and other keyboards keep working. Programs can still set the lighting, but not read from it.
+controllers and other keyboards keep working. Programs, also those of other accounts on
+the laptop, can still set the lighting. They cannot read key
+presses from it, but may be able to tell that a key was pressed. Restart the laptop once afterwards, because programs
+that already had the keyboard open keep their access.
 The raw access of other keyboards stays open:
 
 ```sh
@@ -138,7 +146,8 @@ a minute. Restart the laptop, or run `sudo systemctl restart tuned`.
 
 The installer tells you when your user cannot write to the keyboard (USB `048d:c994`).
 These commands add a [udev rule](packaging/70-signifer.rules) that gives access to
-whoever is logged in at the laptop:
+whoever is logged in at the laptop. Programs you run can then also read raw key presses from that device,
+unless you use `--private` above:
 
 ```sh
 sudo install -m 644 packaging/70-signifer.rules /etc/udev/rules.d/
@@ -177,6 +186,25 @@ systemctl --user stop signifer
 
 `packaging/install.sh --no-start` copies the files without starting the service.
 If something goes wrong, read the log with `journalctl --user -u signifer`.
+
+## Privacy and access
+
+Signifer has no accounts, tracking or update checks, and makes no internet connections.
+
+- **What runs:** the window and the background service run as you, not as root. Advanced settings use a small root
+  helper that runs once for each change, after your password.
+- **What it stores:** your settings, scenes, rules and animations, and when your last 14 longer sleeps on battery began
+  and ended. They are in `~/.config/signifer`, in a file only your account can read. `packaging/uninstall.sh --purge`
+  deletes them.
+- **What it looks at:** hardware readings, and whether the screen is locked or you are away. With a game rule, it looks
+  for running Steam games. While the NVIDIA GPU is awake, it can list your apps that use it. It saves neither.
+- **Music** lighting listens to what the laptop plays, not the microphone, and saves nothing.
+- **Lighting that follows your typing** is optional, and [explained above](#lighting-that-follows-your-typing).
+- **System log:** it shows when the typing reader ran and which advanced settings you changed. Uninstalling does not
+  remove those entries.
+
+Other programs running as you can control the app and read its settings. It cannot protect you from a harmful
+program in your own account.
 
 ## License
 
