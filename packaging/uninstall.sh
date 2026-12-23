@@ -25,8 +25,8 @@ unit=$data/systemd/user/legion-controls.service
 if $systemd && [[ -e $unit ]]; then
     systemctl --user disable --now legion-controls.service
 fi
-rm -rf "$app/legion_controls" "$app/.staging"
-rm -f "$unit" \
+rm -rf "$app/legion_controls" "$app/tuned" "$app/.staging"
+rm -f "$unit" "$app/setup-cooling.sh" \
     "$data/dbus-1/services/org.legioncontrols.Service.service" \
     "$data/applications/org.legioncontrols.App.desktop" \
     "$data/icons/hicolor/scalable/apps/org.legioncontrols.App.svg"
@@ -40,6 +40,9 @@ if $purge; then
     echo "Removed Legion Controls and its settings."
 else
     echo "Removed Legion Controls. Settings, if any, are still in $config/legion-controls"
+fi
+if [[ -e /etc/tuned/profiles/legion-warm ]]; then
+    echo "To remove the cooling profiles too: sudo rm -r /etc/tuned/profiles/legion-{warm,hot}"
 fi
 if [[ -e /etc/udev/rules.d/70-legion-controls.rules ]]; then
     echo "To remove the keyboard rule too: sudo rm /etc/udev/rules.d/70-legion-controls.rules"

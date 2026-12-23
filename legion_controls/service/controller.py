@@ -261,9 +261,12 @@ class Controller:
         # UPower's signal can come before /sys shows the change, or after.
         on_ac = reading.on_ac if self._on_battery is None else not self._on_battery
         before = self._active_rule, self._lights.error
+        rule_error = self.errors.pop("rules", None)
         self._active_rule = self._automation.update(self._settings.rules, self._settings.scenes, {
             "on_ac": on_ac, "battery_pct": reading.battery_pct, "game": self._games.running,
             "time": datetime.now().strftime("%H:%M")})
+        if rule_error and self._active_rule == before[0]:
+            self.errors.setdefault("rules", rule_error)  # still about the active rule
         if self._settings.held != self._automation.held:
             self._settings.held = self._automation.held
             self._save()

@@ -135,9 +135,15 @@ class CoolingTest(unittest.TestCase):
         laptop = self.at(HOT)
         laptop.heat = lambda _: 60
         laptop.run(600)
-        self.assertEqual(laptop.names, [HOT, WARM, TUNED["performance"]])
+        self.assertEqual(laptop.names, [WARM, HOT, WARM, TUNED["performance"]])
         self.assertIsNone(laptop.saved)
         self.assertEqual(laptop.cooling.base, "performance")
+
+    def test_a_burst_of_heat_that_warm_can_handle_never_reaches_hot(self):
+        laptop = self.laptop()
+        laptop.heat = lambda l: 97 if l.tuned != WARM else 70
+        laptop.run(60)
+        self.assertEqual(laptop.names, [WARM])
 
     def test_balanced_uses_only_hot(self):
         laptop = self.laptop("balanced", temperature=90)
@@ -324,7 +330,7 @@ class CoolingTest(unittest.TestCase):
         laptop = self.at(HOT)
         laptop.cooling.power_source_changed()
         laptop.run(60)
-        self.assertEqual(laptop.names, [HOT, TUNED["performance"]])
+        self.assertEqual(laptop.names, [WARM, HOT, TUNED["performance"]])
         self.assertFalse(laptop.cooling.state()["paused"])
         laptop.heat = lambda _: 95
         laptop.run(20)

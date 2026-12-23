@@ -157,6 +157,17 @@ class ControllerTest(unittest.TestCase):
         self.games.changed()
         self.assertEqual((self.power.profile, c.state()["active_rule"]), ("balanced", None))
 
+    def test_rule_problem_is_shown_until_the_rule_ends(self):
+        c = self.started()
+        working, self.display.set_refresh = self.display.set_refresh, lambda _hz, done: done("The screen is off")
+        c.set_rules([{"trigger": "battery", "scene": "travel"}])
+        c.set_condition("battery", True)
+        c.tick()
+        self.assertEqual(c.state()["errors"], {"rules": "Travel: The screen is off"})
+        self.display.set_refresh = working
+        c.set_condition("battery", False)
+        self.assertEqual(c.state()["errors"], {})
+
     def test_unplugging_and_plugging_in_follow_the_rules(self):
         c = self.started()
         c.set_rules([{"trigger": "battery", "scene": "travel"}])

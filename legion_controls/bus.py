@@ -10,7 +10,7 @@ PATH = "/org/legioncontrols/Service"
 
 # State JSON: {"reading": {Reading fields}, "profile": str|null, "charge_limit": bool|null,
 #   "lighting": {lighting}|null, "last_lit": {lighting}|null, "paused": [reasons], "pause_on_battery": bool,
-#   "animations": [{"id": str, "name": str}], "errors": {"keyboard"|"power"|"battery"|"config": str}}
+#   "animations": [{"id": str, "name": str}], "errors": {"keyboard"|"power"|"battery"|"config"|"rules": str}}
 # "profile" is null with no "power" error when a TuneD profile outside our three is active.
 # Automation and cooling:
 #   "refresh_hz": int|null, "refresh_rates": [int],
@@ -91,8 +91,8 @@ class Client:
             try:
                 reply = bus.call_finish(result).unpack()
             except GLib.Error as error:
-                Gio.DBusError.strip_remote_error(error)
-                done(None, error.message)
+                remote = Gio.DBusError.get_remote_error(error)
+                done(None, error.message.removeprefix(f"GDBus.Error:{remote}: "))
             else:
                 done(reply, None)
         self._bus.call(NAME, PATH, NAME, method, args, None, Gio.DBusCallFlags.NONE, TIMEOUT_MS, None, finish)

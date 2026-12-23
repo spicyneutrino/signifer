@@ -181,7 +181,8 @@ class Cooling:
         base = self.base
         can_heat = self._power.cooling_available and now >= self._retry_at
         if hot and can_heat and self._level != HOT and base in ("balanced", "performance"):
-            self._raise(HOT, now)
+            # Warm costs little speed and is often enough, so Performance tries it first.
+            self._raise(WARM if base == "performance" and not self._level else HOT, now)
         elif warm and can_heat and not self._level and base == "performance":
             self._raise(WARM, now)
         elif cool and self._level:
