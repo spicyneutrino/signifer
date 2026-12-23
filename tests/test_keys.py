@@ -1,5 +1,5 @@
-import os
 import random
+import socket
 import tempfile
 import time
 import unittest
@@ -9,124 +9,92 @@ from gi.repository import GLib
 
 from legion_controls.model import Animated, Builtin, HardwareError
 from legion_controls.service.keyboard import encode
-from legion_controls.service.keys import KEYBOARD, ZONE_KEYS, Keys, typing
+from legion_controls.service.keys import Keys, typing
 from legion_controls.service.lights import Lights
 from legion_controls.service.player import Player
 from tests.test_animations import most_flashes_in_a_second
 
 DARK = ((0, 0, 0),) * 4
-A, B, L, SHIFT, KEYPAD_5, F24 = 4, 5, 15, 225, 93, 115
-
-
-def report(*keys, listed=6, bitmap=False):
-    """What the keyboard sends while these keys are down."""
-    data = bytearray(3 + listed + 28)
-    data[0] = 1
-    data[1] = sum(1 << key - 224 for key in keys if key >= 224)
-    for n, key in enumerate(key for key in keys if key < 224):
-        if bitmap:
-            data[3 + listed + key // 8] |= 1 << key % 8
-        else:
-            data[3 + n] = key
-    return bytes(data)
 
 
 class KeysTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.root, self.pressed = Path(folder.name), []
-        (self.root / "dev").mkdir()
-        self.keyboard = self.add("hidraw0", "0000048D:0000C992")
-        self.keys = Keys(self.root)
+        path = str(Path(folder.name) / "reader")
+        self.reader = socket.socket(socket.AF_UNIX)
+        self.addCleanup(self.reader.close)
+        self.reader.bind(path)
+        self.reader.listen()
+        self.reader.settimeout(1)
+        self.keys, self.pressed = Keys(path), []
         self.addCleanup(self.keys.stop)
 
-    def add(self, name, id, descriptor=KEYBOARD):
-        """A pipe in place of the device. Returns its other end."""
-        device = self.root / "sys/class/hidraw" / name / "device"
-        device.mkdir(parents=True)
-        (device / "uevent").write_text(f"HID_ID=0003:{id}\n")
-        (device / "report_descriptor").write_bytes(descriptor)
-        os.mkfifo(self.root / "dev" / name)
-        fd = os.open(self.root / "dev" / name, os.O_RDWR)
-        self.addCleanup(lambda: fd in self.closed or os.close(fd))
-        self.closed = set()
-        return fd
+    def start(self):
+        self.keys.start(lambda *press: self.pressed.append(press))
+        connection = self.reader.accept()[0]
+        self.addCleanup(connection.close)
+        return connection
 
-    def send(self, *reports, to=None):
-        """The zones pressed by these reports."""
-        self.pressed.clear()
-        for data in reports:
-            os.write(to or self.keyboard, data)
-            late = time.monotonic() + .02
-            while time.monotonic() < late:
-                GLib.MainContext.default().iteration(False)
-        return self.pressed
+    def wait_for(self, ready):
+        late = time.monotonic() + 1
+        while not ready():
+            self.assertLess(time.monotonic(), late, "timed out")
+            GLib.MainContext.default().iteration(False)
 
-    def test_a_press_becomes_its_zone_once(self):
-        self.keys.start(self.pressed.append)
-        for keys, zones in (((A,), [0]), ((A, B), [1]), ((A, B, L), [2]), ((A, KEYPAD_5), [3]), ((), []),
-                            ((SHIFT,), [0]), ((SHIFT, A), [0]), ((F24,), [])):
-            with self.subTest(keys):
-                self.assertEqual(self.send(report(*keys)), zones)
+    def test_hears_zone_and_speed(self):
+        self.start().send(bytes((0, 3, 1 + 4 * 2, 2 + 4 * 3)))
+        self.wait_for(lambda: len(self.pressed) == 4)
+        self.assertEqual(self.pressed, [(0, 0), (3, 0), (1, 2), (2, 3)])
 
-    def test_both_kinds_of_report(self):
-        self.keys.start(self.pressed.append)
-        self.assertEqual(self.send(report(L, listed=12), report(), report(L, bitmap=True)), [2, 2])
-        self.assertEqual(self.send(b"\2\4\0", b"\1"), [])
-
-    def test_every_key_has_one_zone(self):
-        keys = [key for zone in ZONE_KEYS for key in zone]
-        self.assertEqual(len(keys), len(set(keys)))
-        self.assertLessEqual({*range(4, 50), *range(51, 71), 73, *range(74, 100), *range(224, 232)}, set(keys))
-
-    def test_only_the_built_in_keyboard_is_opened(self):
-        other = self.add("hidraw1", "0000046D:0000C52B")
-        lighting = self.add("hidraw2", "0000048D:0000C994", b"\6\x89\xff")
-        self.keys.start(self.pressed.append)
-        self.assertEqual(self.send(report(A), to=other) + self.send(report(A), to=lighting), [])
-
-    def test_nothing_is_read_before_the_start_or_after_the_stop(self):
-        self.assertEqual(self.send(report(A)), [])
-        self.keys.start(self.pressed.append)
-        self.send(report())
+    def test_stop_hangs_up_so_the_reader_ends(self):
+        connection = self.start()
         self.keys.stop()
-        self.assertEqual(self.send(report(A)), [])
+        connection.settimeout(1)
+        self.assertEqual(connection.recv(1), b"")
 
-    def test_missing_or_forbidden_keyboard_is_explained(self):
-        (self.root / "dev/hidraw0").unlink()
+    def test_missing_reader_is_explained(self):
+        self.keys = Keys("/nonexistent/reader")
         with self.assertLogs(level="WARNING"):
-            self.keys.start(self.pressed.append)
-        with self.assertRaisesRegex(HardwareError, "permission"):
+            self.keys.start(self.fail)
+        with self.assertRaisesRegex(HardwareError, "setup-typing.sh"):
             typing(self.keys)[0].render(0)
         self.keys.stop()
         self.assertEqual(typing(self.keys)[0].render(0), DARK)
 
-    def test_unplugged_keyboard_is_explained(self):
-        self.keys.start(self.pressed.append)
-        os.close(self.keyboard)
-        self.closed.add(self.keyboard)
-        late = time.monotonic() + 1
-        while not self.keys.failure and time.monotonic() < late:
-            GLib.MainContext.default().iteration(False)
-        self.assertEqual(self.keys.failure, "The keyboard was disconnected")
+    def test_reader_that_ends_is_explained(self):
+        self.start().close()
+        self.wait_for(lambda: self.keys.failure)
+        self.keys.stop()
+        self.assertIsNone(self.keys.failure)
+        self.start()
 
-    def test_lock_stops_reading_and_never_holds_half_a_wave(self):
+    def test_lock_stops_listening_and_never_holds_half_a_wave(self):
         sent, now = [], [0.0]
         dark = next(a for a in typing(self.keys, lambda: now[0]) if a.id == "ripple-dark")
         lights = Lights(Player(sent.append, self.fail), {dark.id: dark})
         lights.set(Animated(dark.id))
-        calm = sent[-1]
-        self.assertEqual(self.send(report(A)), [])  # it goes to the animation
+        calm, connection = sent[-1], self.reader.accept()[0]
+        self.addCleanup(connection.close)
+        connection.send(b"\0")
+        late = time.monotonic() + .1
+        self.wait_for(lambda: time.monotonic() > late)
         now[0] = .1
         self.assertNotEqual(encode(Builtin("static", dark.render(0))), calm)
         lights.set_condition("locked", True)
         self.assertEqual(sent[-1], calm)
-        self.assertEqual(self.keys._open, {})
-        lights.set_condition("locked", False)
-        self.assertTrue(self.keys._open)
+        connection.settimeout(1)
+        self.assertEqual(connection.recv(1), b"")
+
+    def test_own_colors(self):
+        sent, own = [], next(a for a in typing(self.keys) if a.id == "ripple-own")
+        lights = Lights(Player(sent.append, self.fail), {own.id: own})
+        pair = (10, 20, 30), (200, 100, 0)
+        lights.set(Animated(own.id, colors=pair))
+        self.assertEqual(sent[-1], encode(Builtin("static", (pair[0],) * 4)))
+        lights.set(Animated(own.id))
+        self.assertEqual(sent[-1], encode(Builtin("static", own.render(0))))
         lights.set(Builtin("static", DARK))
-        self.assertEqual(self.keys._open, {})
 
 
 class TypingTest(unittest.TestCase):
@@ -139,14 +107,14 @@ class TypingTest(unittest.TestCase):
         self.now = 1000.0
         self.effects = {a.id: a for a in typing(self, lambda: self.now)}
 
-    def play(self, id, presses, seconds):
+    def play(self, id, presses, seconds, speed=0):
         """The colors while pressing a zone at each (time, zone)."""
         effect, frames, begin, waiting = self.effects[id], [], self.now, list(presses)
         effect.start()
         for frame in range(round(seconds * effect.fps)):
             self.now = begin + frame / effect.fps
             while waiting and begin + waiting[0][0] <= self.now:
-                self.press(waiting.pop(0)[1])
+                self.press(waiting.pop(0)[1], speed)
             frames.append(effect.render(0))
             Builtin("static", frames[-1])
         return frames
@@ -168,6 +136,12 @@ class TypingTest(unittest.TestCase):
         self.assertGreater(min(self.effects["ripple-dark"].render(0)[1]), 200)
         self.assertLess(min(max(frame[1]) for frame in self.play("ripple-dark", [(0, 1)], 1)), 60)
 
+    def test_own_waves_have_the_chosen_color(self):
+        self.effects["mine"] = self.effects["ripple-own"].recolor(((0, 0, 50), (250, 0, 0)))
+        frames = self.play("mine", [(0, 1)], 3)
+        self.assertEqual(frames[0], ((0, 0, 50),) * 4)
+        self.assertGreater(max(frame[1][0] for frame in frames), 200)
+
     def test_paint_stays(self):
         before = self.effects["paint"].render(0)
         frames = self.play("paint", [(0, 3)], 5)
@@ -175,7 +149,7 @@ class TypingTest(unittest.TestCase):
         self.assertNotEqual(frames[-1], before)
 
     def test_heat_follows_speed(self):
-        red, blue = ([zone[c] for zone in self.play("heat", [(n / 10, 1) for n in range(80)], 8)[-1]][0] for c in (0, 2))
+        red, blue = ([zone[c] for zone in self.play("heat", [(n * .6, 1) for n in range(14)], 8, speed=3)[-1]][0] for c in (0, 2))
         self.assertGreater(red, 150)
         self.setUp()
         red, _, blue = self.play("heat", [(n, 1) for n in range(8)], 8)[-1][0]

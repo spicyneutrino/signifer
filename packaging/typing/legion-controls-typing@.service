@@ -1,0 +1,38 @@
+[Unit]
+Description=Legion Controls: following where you type
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/usr/local/libexec/legion-controls-typing
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+# An account that exists only while this runs, and may read input devices but nothing else.
+DynamicUser=yes
+SupplementaryGroups=input
+DevicePolicy=closed
+DeviceAllow=char-input r
+CapabilityBoundingSet=
+IPAddressDeny=any
+LimitCORE=0
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+MemoryMax=64M
+MemorySwapMax=0
+PrivateNetwork=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+RestrictAddressFamilies=none
+RestrictNamespaces=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+TasksMax=4
+UMask=0077

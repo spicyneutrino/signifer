@@ -5,7 +5,7 @@ import random
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from ..model import Colors, OwnAnimation, colors_at
+from ..model import ColorPair, Colors, OwnAnimation, colors_at
 
 _KNOTS = random.Random(16).choices([n / 255 for n in range(256)], k=4096)
 
@@ -20,6 +20,7 @@ class Animation:
     stop: Callable[[], None] = lambda: None  # called when it no longer runs
     live: bool = False  # follows something other than time, so it keeps going while you are away
     still: Colors | None = None  # shown while paused, instead of the last colors
+    recolor: Callable[[ColorPair], "Animation"] | None = None  # the same with the user's own two colors
 
 
 def own(animation: OwnAnimation) -> Animation:

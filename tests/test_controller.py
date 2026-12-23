@@ -132,7 +132,7 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual(c.state()["errors"], {})  # the caller was told, and the old lighting still works
 
     def test_lighting_round_trip(self):
-        for value in (Animated("aurora", 1), Builtin("breath", ((1, 2, 3),) * 4, 3, 1)):
+        for value in (Animated("aurora", 1), Animated("ripple-own", 2, ((1, 2, 3), (4, 5, 6))), Builtin("breath", ((1, 2, 3),) * 4, 3, 1)):
             self.assertEqual(lighting_from_dict(json.loads(json.dumps(lighting_to_dict(value)))), value)
 
     def test_scene_applies_everything_it_names(self):

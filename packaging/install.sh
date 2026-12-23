@@ -31,8 +31,8 @@ cp -R "$packaging/../legion_controls" "$staging/"
 find "$staging" -name __pycache__ -prune -exec rm -rf {} +
 /usr/bin/python3 -I -m compileall -q "$staging/legion_controls"
 cp "$packaging/org.legioncontrols.App.svg" "$packaging/setup-cooling.sh" \
-    "$packaging/setup-advanced.sh" "$packaging/legion-controls-helper" "$staging/"
-cp -R "$packaging/tuned" "$staging/"
+    "$packaging/setup-advanced.sh" "$packaging/setup-typing.sh" "$packaging/legion-controls-helper" "$staging/"
+cp -R "$packaging/tuned" "$packaging/typing" "$staging/"
 
 # systemd: C-style escapes inside quotes, and %% for a literal percent sign.
 path=${app//\\/\\\\}
@@ -93,9 +93,9 @@ if [[ -e $app/legion_controls ]]; then
 else
     mv -T "$staging/legion_controls" "$app/legion_controls"
 fi
-rm -rf "$app/tuned"
-mv "$staging/tuned" "$app/"
-mv -f "$staging/setup-cooling.sh" "$staging/setup-advanced.sh" "$staging/legion-controls-helper" "$app/"
+rm -rf "$app/tuned" "$app/typing"
+mv "$staging/tuned" "$staging/typing" "$app/"
+mv -f "$staging/setup-cooling.sh" "$staging/setup-advanced.sh" "$staging/setup-typing.sh" "$staging/legion-controls-helper" "$app/"
 mv -f "$staging/org.legioncontrols.App.svg" "$icons/scalable/apps/"
 mv -f "$staging/legion-controls.service" "$data/systemd/user/"
 mv -f "$staging/org.legioncontrols.Service.service" "$data/dbus-1/services/"

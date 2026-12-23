@@ -1,100 +1,74 @@
-"""Lighting that follows typing. Only the zone of a pressed key gets past Keys: never which key it was."""
+"""Lighting that follows where you type."""
 import colorsys
 import logging
 import math
-import os
+import socket
 import time
 from collections import deque
 from collections.abc import Callable
-from pathlib import Path
+from dataclasses import replace
 
 from gi.repository import GLib, GLibUnix
 
-from ..model import Colors, HardwareError
+from ..model import MY_COLORS, Colors, HardwareError
 from .animations import Animation, colors, mix, ripple
 
-PLACES = ("0000048D:0000C992", "0000048D:0000C994")  # the built-in keyboard shows up as both
-KEYBOARD = bytes.fromhex("05010906a101")  # starts the description of a device that sends keys
-REPORT, BITMAP = 1, 28  # a report: this number, modifiers, 0, a list of keys, then a bitmap of keys
-# Which zone each key is in, by USB key code.
-ZONE_KEYS = (
-    (41, 58, 59, 60, 61, 53, 30, 31, 32, 33, 43, 20, 26, 8, 57, 4, 22, 7, 29, 27, 224, 225, 226, 227),
-    (62, 63, 64, 65, 66, 67, 34, 35, 36, 37, 38, 21, 23, 28, 24, 12, 9, 10, 11, 13, 14, 6, 25, 5, 17, 16, 54, 44, 230),
-    (68, 69, 70, 73, 76, 39, 45, 46, 42, 18, 19, 47, 48, 40, 15, 51, 52, 49, 50, 55, 56, 79, 80, 81, 82, 101, 228, 229, 231),
-    (74, 75, 77, 78, *range(83, 100)))
-ZONE = {key: zone for zone, keys in enumerate(ZONE_KEYS) for key in keys}
+READER = "/run/legion-controls-typing.sock"
 
 # Flash safety: a new wave starts at most this often, however fast you type.
-WAVE_S = .6
-COOL_S = 3  # how much typing the heat remembers
-FAST = 8  # keys a second for full heat
+WAVE_S = .55  # a little less than the gap between the reader's reports, so none is lost to jitter
+PAUSE_S = 1.2  # without typing, before the heat falls
 
 
 class Keys:
-    """Calls press(zone) for each key pressed on the built-in keyboard, from the GLib main loop."""
+    """Hears where you type from a separate program, packaging/typing. The app never gets the keys."""
 
-    def __init__(self, root: Path = Path("/")):
-        self._root = root
-        self._open: dict[int, tuple[int, set[int]]] = {}  # file: (its watch, the keys held down)
-        self._press: Callable[[int], None] = lambda zone: None
+    def __init__(self, reader: str = READER):
+        self._reader = reader
+        self._socket: socket.socket | None = None
+        self._watch = 0
+        self._press: Callable[[int, int], None] = lambda zone, speed: None
         self.failure: str | None = None  # until the next stop
 
-    def start(self, press: Callable[[int], None]) -> None:
+    def start(self, press: Callable[[int, int], None]) -> None:
+        """press(zone, speed) follows typing; speed is 0 to 3."""
         self._press = press
-        for node in self._nodes():
-            try:
-                fd = os.open(node, os.O_RDONLY | os.O_NONBLOCK)
-            except OSError as error:
-                logging.warning("cannot follow typing on %s: %s", node, error.strerror)
-                continue
-            watch = GLibUnix.fd_add_full(GLib.PRIORITY_DEFAULT, fd, GLib.IOCondition.IN | GLib.IOCondition.HUP,
-                                         self._read)
-            self._open[fd] = watch, set()
-        if not self._open:
-            self.failure = "This lighting follows your typing, but the app has no permission to notice key presses"
+        self._socket = socket.socket(socket.AF_UNIX)
+        self._socket.setblocking(False)
+        try:
+            self._socket.connect(self._reader)
+        except OSError as error:
+            logging.warning("cannot follow typing: %s", error.strerror)
+            self._end()
+            self.failure = "This lighting needs one more step. Run setup-typing.sh, as the README explains"
+            return
+        self._watch = GLibUnix.fd_add_full(GLib.PRIORITY_DEFAULT, self._socket.fileno(),
+                                           GLib.IOCondition.IN | GLib.IOCondition.HUP, self._read)
 
     def stop(self) -> None:
         self.failure = None
-        for fd, (watch, _) in self._open.items():
-            GLib.source_remove(watch)
-            os.close(fd)
-        self._open.clear()
+        if self._socket:
+            GLib.source_remove(self._watch)
+            self._end()
 
-    def _nodes(self):
-        for device in sorted((self._root / "sys/class/hidraw").glob("hidraw*/device")):
-            try:
-                if any(place in (device / "uevent").read_text() for place in PLACES) and \
-                        KEYBOARD in (device / "report_descriptor").read_bytes():
-                    yield self._root / "dev" / device.parent.name
-            except OSError:
-                continue  # it has just gone
+    def _end(self) -> None:
+        self._socket.close()
+        self._socket = None
 
-    def _read(self, fd: int, _condition) -> bool:
+    def _read(self, _fd: int, _condition) -> bool:
         try:
-            report = os.read(fd, 64)
+            data = self._socket.recv(64)
         except BlockingIOError:
             return GLib.SOURCE_CONTINUE
         except OSError:
-            report = b""
-        if not report:  # the keyboard left, for example during sleep
-            os.close(fd)
-            del self._open[fd]
-            if not self._open:
-                self.failure = "The keyboard was disconnected"
+            data = b""
+        if not data:
+            self._end()
+            self.failure = "The lighting can no longer follow your typing. Choose it again"
             return GLib.SOURCE_REMOVE
-        if report[0] == REPORT and len(report) > 3 + BITMAP:
-            watch, before = self._open[fd]
-            held = _held(report)
-            self._open[fd] = watch, held
-            for zone in {ZONE[key] for key in held - before if key in ZONE}:
-                self._press(zone)
+        for byte in data:
+            self._press(byte & 3, byte >> 2 & 3)
         return GLib.SOURCE_CONTINUE
-
-
-def _held(report: bytes) -> set[int]:
-    modifiers, listed, bitmap = report[1], report[3:-BITMAP], report[-BITMAP:]
-    return {224 + bit for bit in range(8) if modifiers >> bit & 1} | set(listed) | {
-        8 * n + bit for n, byte in enumerate(bitmap) if byte for bit in range(8) if byte >> bit & 1}
 
 
 class Waves:
@@ -105,7 +79,7 @@ class Waves:
         self._waves = deque(maxlen=6)  # (when it started, zone, its number)
         self._count = 0
 
-    def press(self, zone: int) -> None:
+    def press(self, zone: int, _speed: int) -> None:
         now = self._clock()
         if not self._waves or now - self._waves[-1][0] >= WAVE_S:
             self._count += 1
@@ -129,14 +103,16 @@ def _on_dark(waves, _now):
     return colors(zone(z) for z in range(4))
 
 
-def _on_light(waves, _now):
-    return colors(mix((255, 235, 210), (0, 0, 0), max((v for v, _ in waves.levels(z)), default=0)) for z in range(4))
+def _on(ground, wave):
+    """Waves of one color on another."""
+    return lambda waves, _now: colors(
+        mix(ground, wave, max((v for v, _ in waves.levels(z)), default=0)) for z in range(4))
 
 
-def _on_color(waves, now):
+def _on_opposite(waves, now):
     # The background drifts through every color in two minutes, and waves have the opposite one.
     ground, wave = ([255 * c for c in colorsys.hsv_to_rgb((now / 120 + shift) % 1, 1, 1)] for shift in (0, .5))
-    return colors(mix(ground, wave, max((v for v, _ in waves.levels(z)), default=0)) for z in range(4))
+    return _on(ground, wave)(waves, now)
 
 
 class Paint:
@@ -162,17 +138,18 @@ class Heat:
     """Blue at rest, red when typing fast."""
 
     def __init__(self, clock):
-        self._clock, self._presses = clock, deque(maxlen=COOL_S * FAST)
+        self._clock, self._speed = clock, 0
+        self._pressed_at = -math.inf
         self._heat, self._drawn_at = 0.0, clock()
 
-    def press(self, _zone: int) -> None:
-        self._presses.append(self._clock())
+    def press(self, _zone: int, speed: int) -> None:
+        self._speed, self._pressed_at = speed, self._clock()
 
     def render(self) -> Colors:
         now = self._clock()
         passed, self._drawn_at = now - self._drawn_at, now
-        target = sum(now - pressed < COOL_S for pressed in self._presses) / (COOL_S * FAST)
-        self._heat += (target - self._heat) * (1 - math.exp(-passed))
+        target = (self._speed + 1) / 4 if now - self._pressed_at < PAUSE_S else 0
+        self._heat += (target - self._heat) * (1 - math.exp(-passed / 1.5))
         return colors([[255 * c for c in colorsys.hsv_to_rgb((1 - self._heat) * 2 / 3, 1, .35 + .65 * self._heat)]] * 4)
 
 
@@ -184,11 +161,16 @@ def typing(keys: Keys, clock=time.monotonic) -> tuple[Animation, ...]:
             return draw()
         return Animation(id, name, 30, render, lambda: keys.start(press), keys.stop, still=still)
 
-    def waves(id, name, draw):
+    def waves(id, name, draw, recolor=None):
         found = Waves(clock)
         calm = draw(found, clock())  # so that a pause never holds half a wave
-        return animation(id, name, found.press, lambda: draw(found, clock()), calm)
+        return replace(animation(id, name, found.press, lambda: draw(found, clock()), calm), recolor=recolor)
+
+    def mine(pair=MY_COLORS):
+        return waves("ripple-own", "My Ripple", _on(*pair), mine)
     paint, heat = Paint(clock), Heat(clock)
-    return (waves("ripple-light", "Light Ripple", _on_dark), waves("ripple-dark", "Dark Ripple", _on_light),
-            waves("ripple-color", "Color Ripple", _on_color), animation("paint", "Paint", paint.press, paint.render),
+    return (waves("ripple-light", "Light Ripple", _on_dark),
+            waves("ripple-dark", "Dark Ripple", _on((255, 235, 210), (0, 0, 0))),
+            waves("ripple-color", "Color Ripple", _on_opposite), mine(),
+            animation("paint", "Paint", paint.press, paint.render),
             animation("heat", "Typing Heat", heat.press, heat.render))

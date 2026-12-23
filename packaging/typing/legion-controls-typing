@@ -1,0 +1,66 @@
+#!/usr/bin/python3 -I
+"""Tells Legion Controls where on the built-in keyboard you type, never what.
+
+systemd runs this for each connection, without root and without network or file access. It answers with
+one byte: which quarter of the keyboard, and how fast you type in four steps. It sends at most one byte
+in GAP_S, so most key presses are never reported. It takes no input and keeps no keys."""
+import os
+import select
+import struct
+import sys
+import time
+from collections import deque
+from pathlib import Path
+
+GAP_S = .6
+SPEEDS = (3, 5, 8)  # presses in the last second for steps 1, 2 and 3
+BUILT_IN = {("0003", "048d", "c992"), ("0003", "048d", "c994"), ("0011", "0001", "0001")}  # bus, vendor, product
+EVENT = struct.Struct("llHHi")  # struct input_event: time, type, code, value
+KEY, PRESSED = 1, 1
+ZONE_KEYS = (  # from linux/input-event-codes.h, left to right
+    (1, *range(59, 63), 41, *range(2, 6), *range(15, 19), 58, *range(30, 33), 42, 44, 45, 86, 29, 125, 56),
+    (*range(63, 69), *range(6, 11), *range(19, 24), *range(33, 38), *range(46, 52), 57, 100),
+    (70, 87, 88, 99, 110, 111, *range(11, 15), *range(24, 29), *range(38, 41), 43, *range(52, 55), 97, 126, 127,
+     103, 105, 106, 108),
+    (102, 104, 107, 109, 55, 69, *range(71, 84), 96, 98))
+ZONE = {key: zone for zone, keys in enumerate(ZONE_KEYS) for key in keys}
+
+
+def keyboards(root: Path):
+    for ids in sorted((root / "sys/class/input").glob("event*/device/id")):
+        if tuple((ids / name).read_text().strip() for name in ("bustype", "vendor", "product")) in BUILT_IN:
+            yield root / "dev/input" / ids.parent.parent.name
+
+
+def follow(out: int, root: Path = Path("/"), clock=time.monotonic) -> None:
+    """Returns when the other side hangs up or a keyboard goes away."""
+    os.set_blocking(out, False)
+    files = [os.open(path, os.O_RDONLY | os.O_NONBLOCK) for path in keyboards(root)]
+    poll = select.poll()
+    poll.register(out, 0)  # only to hear about the end
+    for fd in files:
+        poll.register(fd, select.POLLIN)
+    recent, sent = deque(maxlen=SPEEDS[-1]), -GAP_S
+    while files:
+        for fd, what in poll.poll():
+            if fd == out or what & ~select.POLLIN:
+                return
+            for _, _, kind, code, value in EVENT.iter_unpack(os.read(fd, 64 * EVENT.size)):
+                if kind != KEY or value != PRESSED or code not in ZONE:
+                    continue
+                now = clock()
+                recent.append(now)
+                if now - sent >= GAP_S:
+                    sent = now
+                    pressed = sum(now - when < 1 for when in recent)
+                    try:
+                        os.write(out, bytes([ZONE[code] + 4 * sum(pressed >= speed for speed in SPEEDS)]))
+                    except BlockingIOError:
+                        pass  # nobody is listening right now
+
+
+if __name__ == "__main__":
+    try:
+        follow(sys.stdout.fileno())
+    except OSError as error:  # its own text could never hold a key
+        sys.exit(f"stopped: {error.strerror}")

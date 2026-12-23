@@ -20,7 +20,8 @@ PATH = "/org/legioncontrols/Service"
 # Own animations, live lighting and history:
 #   "own_animations": [{"id", "name", "frames": [{"colors", "hold_ms", "fade_ms"}]}]; they are also in "animations".
 #   "temperature", "battery" and "music" in "animations" follow the laptop. "ripple-light", "ripple-dark",
-#   "ripple-color", "paint" and "heat" follow typing.
+#   "ripple-color", "ripple-own", "paint" and "heat" follow typing.
+#   {lighting} of kind "animated" may have "colors": [background, wave]. Only "ripple-own" uses them.
 # History JSON, over the last 24 hours, times in Unix seconds:
 #   {"battery": [[time, percent]], "power": [[time, watts]], "temperature": [[time, °C]],
 #    "sleeps": [{"start", "end", "asleep_s", "lost_pct", "watts"}]}   newest last; temperature starts at login
