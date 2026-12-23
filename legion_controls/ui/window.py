@@ -2,8 +2,10 @@
 from gi.repository import Adw, Gio, GLib, Gtk
 
 from ..bus import Client
+from .automation import AutomationPage
+from .home import HomePage
 from .keyboard import KeyboardPage
-from .pages import BatteryPage, HomePage, PerformancePage
+from .pages import BatteryPage, PerformancePage
 
 REFRESH_SECONDS = 2
 SETTLE_MS = 250
@@ -12,6 +14,12 @@ CSS = """
 .tile { padding: 6px; border-radius: 12px; font-weight: normal; }
 .tile image { color: white; -gtk-icon-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
 .tile:checked { background: alpha(@accent_bg_color, 0.15); box-shadow: inset 0 0 0 2px @accent_color; }
+/* Room for five page names at 360 px. */
+viewswitcherbar viewswitcher.narrow { margin-left: -12px; margin-right: -12px; border-spacing: 0; }
+viewswitcherbar viewswitcher button.toggle > stack > box.narrow { font-size: 0.68rem; }
+viewswitcherbar viewswitcher button.toggle > stack > box.narrow > label { padding-left: 0; padding-right: 0; }
+.scene { padding: 12px; }
+.scene.current { box-shadow: inset 0 0 0 2px @accent_color; }
 """
 
 
@@ -36,6 +44,7 @@ class Window(Adw.ApplicationWindow):
             "keyboard": (KeyboardPage(self), "Keyboard", "input-keyboard-symbolic"),
             "battery": (BatteryPage(self), "Battery", "battery-symbolic"),
             "performance": (PerformancePage(self), "Performance", "power-profile-performance-symbolic"),
+            "automation": (AutomationPage(self), "Automation", "media-playlist-repeat-symbolic"),
         }
         self.views = Adw.ViewStack()
         for name, (page, title, icon) in self._pages.items():
@@ -65,7 +74,7 @@ class Window(Adw.ApplicationWindow):
         self.set_content(toolbar)
 
         self._narrow = False
-        breakpoint = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 600sp"))
+        breakpoint = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 840sp"))
         breakpoint.connect("apply", lambda *_: self._place_switcher(narrow=True))
         breakpoint.connect("unapply", lambda *_: self._place_switcher(narrow=False))
         self.add_breakpoint(breakpoint)
@@ -149,6 +158,32 @@ class Window(Adw.ApplicationWindow):
     def set_pause_on_battery(self, enabled: bool):
         self._send(self._client.set_pause_on_battery, enabled)
 
+    def set_refresh(self, hz: int):
+        self._send(self._client.set_refresh, hz)
+
+    def set_cooling(self, enabled: bool):
+        self._send(self._client.set_cooling, enabled)
+
+    def set_charge_full_once(self, enabled: bool):
+        self._send(self._client.set_charge_full_once, enabled)
+
+    def apply_scene(self, id: str):
+        self._settle()  # an older lighting choice must not arrive after the scene's
+        self._send(self._client.apply_scene, id)
+
+    def set_scenes(self, scenes: list[dict], finished=None):
+        self._send_list("scenes", self._client.set_scenes, scenes, finished)
+
+    def set_rules(self, rules: list[dict], finished=None):
+        self._send_list("rules", self._client.set_rules, rules, finished)
+
+    def set_alerts(self, alerts: list[str]):
+        self._send_list("alerts", self._client.set_alerts, alerts)
+
+    def copy(self, text: str):
+        self.get_clipboard().set(text)
+        self._toasts.add_toast(Adw.Toast(title="Copied"))
+
     def set_lighting(self, lighting: dict):
         """Show the choice at once, but send it only when the user has settled on it."""
         if self._updating:
@@ -167,20 +202,36 @@ class Window(Adw.ApplicationWindow):
         self._send(self._client.set_lighting, self.state["lighting"])
         return GLib.SOURCE_REMOVE
 
-    def _send(self, method, value):
+    def _settle(self):
+        """Send a waiting lighting choice now."""
+        if self._settling:
+            GLib.source_remove(self._settling)
+            self._send_lighting()
+
+    def _send_list(self, name, method, value, finished=None):
+        """Show the new list at once, because the next choice is made from it."""
+        if self._updating:
+            return
+        self.state = {**self.state, name: value}
+        self._send(method, value, finished)
+        self._render()
+
+    def _send(self, method, value, finished=None):
+        """finished receives the error, if any. Without it, the error is shown here."""
         if self._updating:
             return
         self._generation += 1
 
         def done(_result, error):
-            if error:
+            if finished:
+                finished(error)
+            elif error:
                 self._toasts.add_toast(Adw.Toast(title=error, use_markup=False))
             self.refresh()  # also puts the control back if the command failed
         method(value, done)
 
     def _closing(self, *_):
         if self._settling:
-            GLib.source_remove(self._settling)
-            self._send_lighting()
+            self._settle()
             Gio.bus_get_sync(Gio.BusType.SESSION).flush_sync()
         return False

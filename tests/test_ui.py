@@ -39,7 +39,7 @@ class PrivateSession(unittest.TestCase):
                 result = subprocess.run(
                     ["dbus-run-session", f"--config-file={config}", "--",
                      sys.executable, "-m", "unittest", "tests.test_ui"],
-                    cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
+                    cwd=ROOT, env=env, capture_output=True, text=True, timeout=240)
             finally:
                 display.terminate()
                 display.wait()
@@ -56,6 +56,9 @@ if os.environ.get(INSIDE):
     from legion_controls.service.controller import Controller
     from legion_controls.service.animations import ANIMATIONS
     from legion_controls.service.fake import FakeDisplay, FakeGames, FakePlayer, FakePower, FakeSensors
+    from legion_controls.ui.automation import new_id
+    from legion_controls.ui.home import Heat, SceneCard, insights
+    from legion_controls.ui.pages import cooling_status
     from legion_controls.ui.window import Window
 
     RED = {"kind": "builtin", "effect": "breath", "colors": [[255, 0, 0]] * 4, "speed": 1, "brightness": 2}
@@ -106,7 +109,7 @@ if os.environ.get(INSIDE):
                     invocation.return_value(reply)
                 return
             value, = parameters.unpack()
-            if method == "SetLighting":
+            if method in ("SetLighting", "SetScenes", "SetRules", "SetAlerts"):
                 value = json.loads(value)
             self.commands.append((method, value))
             def done(error=None):
@@ -120,7 +123,14 @@ if os.environ.get(INSIDE):
                     case "SetChargeLimit": self.controller.set_charge_limit(value, done)
                     case "SetLighting": done(self.controller.set_lighting(value))
                     case "SetPauseOnBattery": done(self.controller.set_pause_on_battery(value))
-            except HardwareError as error:
+                    case "SetRefresh": self.controller.set_refresh(value, done)
+                    case "SetCooling": done(self.controller.set_cooling(value))
+                    case "SetChargeFullOnce": self.controller.set_charge_full_once(value, done)
+                    case "ApplyScene": self.controller.apply_scene(value, done)
+                    case "SetScenes": done(self.controller.set_scenes(value))
+                    case "SetRules": done(self.controller.set_rules(value))
+                    case "SetAlerts": done(self.controller.set_alerts(value))
+            except (HardwareError, ValueError) as error:
                 done(str(error))
 
         def release(self):
@@ -137,7 +147,8 @@ if os.environ.get(INSIDE):
             self.addCleanup(lambda: self.service.connection.unregister_object(self.service.object))
             self.addCleanup(self.service.stop)
             self.window = Window(app)
-            self.addCleanup(lambda: (self.window.close(), spin(100)))  # closing sends a pending choice
+            self.addCleanup(lambda: ([d.force_close() for d in self.window.get_dialogs()],
+                                     self.window.close(), spin(100)))  # closing sends a pending choice
             self.window.present()
             self.wait_for(lambda: self.sees("64%"))
 
@@ -196,6 +207,7 @@ if os.environ.get(INSIDE):
             self.open("battery")
             self.row("Limit charging").set_active(False)
             self.wait_for(lambda: self.sees("The battery refused"))
+            self.assertFalse(self.sees("GDBus"))
             self.wait_for(lambda: self.row("Limit charging").get_active())
             self.assertEqual(self.service.commands, [("SetChargeLimit", False)])
 
@@ -294,7 +306,7 @@ if os.environ.get(INSIDE):
             self.service.controller.set_lighting({"kind": "animated", "id": "aurora", "brightness": 1})
             self.service.controller.set_lighting({"kind": "off"})
             self.open("keyboard")
-            self.wait_for(lambda: self.sees("Backlight off"))
+            self.wait_for(lambda: any(l.get_label() == "Backlight off" for l in self.widgets(Gtk.Label)))
             self.row("Backlight").set_active(True)
             self.wait_for(lambda: self.service.commands)
             self.assertEqual(self.service.commands[0][1], {"kind": "animated", "id": "aurora", "brightness": 1})
@@ -328,6 +340,245 @@ if os.environ.get(INSIDE):
             self.button("Use Balanced").emit("clicked")
             self.wait_for(lambda: not self.sees("Performance is on while on battery"))
             self.assertEqual(self.service.power.profile, "balanced")
+
+        # Scenes and rules
+
+        def card(self, name):
+            return next(c for c in self.widgets(SceneCard) if any(
+                l.get_label() == name for l in self.widgets(Gtk.Label, c)))
+
+        def dialog(self):
+            """The open dialog, once its content is on screen."""
+            dialog = self.window.get_visible_dialog()
+            return dialog if dialog and any(self.widgets(Adw.PreferencesRow, dialog)) else None
+
+        def in_dialog(self, title):
+            return next(r for r in self.widgets(Adw.PreferencesRow, self.dialog()) if r.get_title() == title)
+
+        def press(self, text):
+            next(b for b in self.widgets(Gtk.Button, self.dialog()) if b.get_label() == text).emit("clicked")
+
+        def edit(self, title):
+            self.open("automation")
+            self.wait_for(lambda: any(r.get_title() == title for r in self.widgets(Adw.ActionRow)))
+            self.row(title).emit("activated")
+            self.wait_for(self.dialog)
+
+        def scenes(self):
+            return {scene.id: scene for scene in self.service.controller._settings.scenes}
+
+        def rules(self):
+            return {rule.trigger: rule for rule in self.service.controller._settings.rules}
+
+        def set_rules(self, *rules):
+            self.service.controller.set_rules(list(rules))
+            self.service.controller.tick()
+
+        def test_pressing_a_scene_applies_it_and_marks_it(self):
+            self.assertFalse(self.card("Travel").has_css_class("current"))
+            self.card("Travel").activate()
+            self.wait_for(lambda: self.card("Travel").has_css_class("current"))
+            self.assertEqual(self.service.commands, [("ApplyScene", "travel")])
+            self.service.display.set_refresh(165, print_error)
+            self.wait_for(lambda: not self.card("Travel").has_css_class("current"))
+
+        def test_scene_is_newer_than_a_waiting_lighting_choice(self):
+            self.open("keyboard")
+            self.button("Aurora", Gtk.ToggleButton).set_active(True)
+            self.window.apply_scene("travel")
+            spin(500)
+            self.assertEqual([method for method, _ in self.service.commands], ["SetLighting", "ApplyScene"])
+            self.assertEqual(self.service.controller.state()["lighting"], {"kind": "off"})
+
+        def test_refreshing_keeps_focus_and_scroll(self):
+            self.window.set_default_size(360, 400)
+            self.wait_for(lambda: self.window.get_width() == 360)
+            spin(1500)  # the frame clock is slow without a viewer
+            card = self.card("Night")
+            card.grab_focus()
+            spin(1500)
+            scroll = next(self.widgets(Gtk.ScrolledWindow)).get_vadjustment()
+            scroll.set_value(scroll.get_value() + 20)
+            place = scroll.get_value()
+            self.assertGreater(place, 0)
+            self.service.controller.set_scenes(self.service.controller.state()["scenes"] + [
+                {"id": "new", "name": "New", "refresh_hz": 60}])
+            self.wait_for(lambda: self.sees("New"))
+            spin(2300)
+            self.assertIs(self.window.get_focus(), card)
+            self.assertEqual(scroll.get_value(), place)
+
+        def test_new_scene_from_current_settings(self):
+            self.open("automation")
+            self.button("Add").emit("clicked")
+            self.wait_for(self.dialog)
+            save = next(b for b in self.widgets(Gtk.Button, self.dialog()) if b.get_label() == "Save")
+            self.in_dialog("Name").set_text("Wörk")
+            self.assertFalse(save.get_sensitive())
+            self.in_dialog("Use Current Settings").emit("activated")
+            self.assertTrue(save.get_sensitive())
+            self.in_dialog("Name").set_text("Work")
+            self.press("Save")
+            self.wait_for(lambda: not self.dialog())
+            scene = self.scenes()["work-2"]
+            self.assertEqual((scene.name, scene.profile, scene.refresh_hz, scene.lighting, scene.charge_limit),
+                             ("Work", "balanced", 165, None, True))
+            self.assertTrue(self.sees("Balanced, 165 Hz, Charge limit on"))
+
+        def test_renaming_keeps_the_id_and_the_other_settings(self):
+            before = self.scenes()["work"]
+            self.edit("Work")
+            self.in_dialog("Name").set_text("Office")
+            self.press("Save")
+            self.wait_for(lambda: not self.dialog())
+            self.assertEqual(self.scenes()["work"], replace(before, name="Office"))
+            self.assertEqual(len(self.scenes()), 4)
+
+        def test_refresh_leaves_a_half_finished_edit_alone(self):
+            self.edit("Work")
+            self.in_dialog("Name").set_text("Off")
+            self.in_dialog("Power mode").set_selected(3)
+            self.service.controller.set_scenes([])
+            self.service.power.set_profile("power-saver", print_error)
+            spin(2300)
+            self.assertEqual(self.in_dialog("Name").get_text(), "Off")
+            self.assertEqual(self.in_dialog("Power mode").get_selected(), 3)
+
+        def test_failed_save_keeps_the_dialog_and_restores_the_list(self):
+            def refuse(_):
+                raise ValueError("The service refused")
+            set_scenes, self.service.controller.set_scenes = self.service.controller.set_scenes, refuse
+            self.open("automation")
+            self.button("Add").emit("clicked")
+            self.wait_for(self.dialog)
+            self.in_dialog("Name").set_text("Movies")
+            self.in_dialog("Refresh rate").set_selected(1)
+            self.press("Save")
+            self.wait_for(lambda: self.sees("The service refused"))
+            self.wait_for(lambda: not any(r.get_title() == "Movies" for r in self.widgets(Adw.ActionRow)))
+            self.service.controller.set_scenes = set_scenes
+            self.press("Save")
+            self.wait_for(lambda: not self.dialog())
+            self.assertEqual(self.scenes()["movies"].refresh_hz, 60)
+
+        def test_deleting_a_used_scene_says_so_and_removes_the_rule(self):
+            self.set_rules({"trigger": "game", "scene": "gaming"}, {"trigger": "ac", "scene": "work"})
+            self.edit("Gaming")
+            self.in_dialog("Delete Scene").emit("activated")
+            self.wait_for(lambda: self.sees("The rule “A game is running” uses it and will be turned off."))
+            self.window.get_visible_dialog().emit("response::delete", "delete")
+            self.wait_for(lambda: "gaming" not in self.scenes())
+            self.assertEqual(list(self.rules()), ["ac"])
+            self.wait_for(lambda: not self.dialog())
+
+        def test_two_quick_list_choices_both_count(self):
+            self.open("automation")
+            self.wait_for(lambda: self.sees("Keyboard Alerts"))
+            self.row("Low battery").set_active(True)
+            self.row("Very hot").set_active(True)
+            spin(300)
+            self.assertEqual(self.service.controller.state()["alerts"], ["low_battery", "hot"])
+            self.assertEqual(len(self.service.commands), 2)
+
+        def test_rule_dialogs_set_and_clear_rules(self):
+            self.edit("Battery is low")
+            self.in_dialog("Scene").set_selected(1)
+            self.in_dialog("Below this charge (%)").set_text("35")  # typed, not yet confirmed
+            self.press("Save")
+            self.wait_for(lambda: self.sees("Travel below 35%"))
+            self.edit("Time of day")
+            self.in_dialog("Scene").set_selected(4)
+            self.press("Save")
+            self.wait_for(lambda: self.sees("Night from 22:00 to 07:00"))
+            spin(300)
+            self.assertEqual(self.rules()["battery_below"].percent, 35)
+            self.edit("Time of day")
+            self.in_dialog("Scene").set_selected(0)
+            self.press("Save")
+            self.wait_for(lambda: "time" not in self.rules())
+
+        def test_active_rule_is_explained(self):
+            self.set_rules({"trigger": "battery", "scene": "travel"})
+            self.wait_for(lambda: self.sees("Travel is on because the laptop is on battery"))
+            self.open("automation")
+            self.assertTrue(self.sees("Active now"))
+            self.set_rules()
+            self.open("home")
+            self.wait_for(lambda: not self.sees("Travel is on because"))
+
+        def test_rule_with_a_deleted_scene_is_explained(self):
+            self.set_rules({"trigger": "battery", "scene": "gone"})
+            self.open("automation")
+            self.wait_for(lambda: self.sees("its scene was deleted"))
+
+        def test_smart_cooling_setup_and_refresh_rate(self):
+            self.service.power.cooling_available = False
+            self.service.changed()
+            self.open("performance")
+            self.wait_for(lambda: self.sees("sudo ~/.local/share/legion-controls/setup-cooling.sh"))
+            self.assertFalse(self.row("Smart Cooling").is_sensitive())
+            self.service.power.cooling_available = True
+            self.service.changed()
+            self.wait_for(lambda: self.row("Smart Cooling").is_sensitive())
+            self.assertFalse(self.sees("setup-cooling.sh"))
+            self.row("Smart Cooling").set_active(True)
+            self.wait_for(lambda: self.sees("Watching the temperature"))
+            self.row("Refresh rate").set_selected(0)
+            self.wait_for(lambda: self.service.display.refresh_hz == 60)
+            self.assertEqual(self.service.commands, [("SetCooling", True), ("SetRefresh", 60)])
+
+        def test_charge_to_full_once_needs_the_limit(self):
+            self.open("battery")
+            self.wait_for(lambda: self.sees("Charge to full once"))
+            self.row("Charge to full once").set_active(True)
+            self.wait_for(lambda: self.sees("Comes back after this full charge"))
+            self.assertTrue(self.row("Limit charging").get_active())
+            self.assertFalse(self.service.power.charge_limit)
+            self.row("Charge to full once").set_active(False)
+            self.wait_for(lambda: self.service.power.charge_limit)
+            self.service.power.set_charge_limit(False, print_error)
+            self.wait_for(lambda: not self.sees("Charge to full once"))
+
+        def test_home_shows_two_insights_at_most(self):
+            self.service.sensors.read = lambda: replace(
+                FakeSensors().read(), gpu_awake=True, firmware_profile="performance")
+            self.service.gpu_users = ["Steam"]
+            self.service.power.set_profile("performance", print_error)
+            self.wait_for(lambda: self.sees("This uses extra power. Apps using the NVIDIA GPU: Steam."))
+            self.assertFalse(self.sees("165 Hz on battery"))
+            self.button("Use Balanced").emit("clicked")
+            self.wait_for(lambda: self.sees("The selected mode is not active"))
+
+        def test_insights_stay_quiet_when_nothing_helps(self):
+            state = self.service.controller.state()
+            state["refresh_hz"] = 60
+            self.assertEqual(insights(state, hot=False), {})
+            self.assertEqual(list(insights(state, hot=True)), ["cooling"])
+            for changes in ({"enabled": True}, {"available": False}):
+                self.assertEqual(insights({**state, "cooling": {**state["cooling"], **changes}}, hot=True), {})
+            hot = {**state["cooling"], "enabled": True, "level": "hot"}
+            state["reading"] |= {"on_ac": True}
+            self.assertEqual(insights({**state, "profile": "performance", "cooling": hot}, hot=True), {})
+
+        def test_heat_ignores_spikes_and_short_dips(self):
+            heat = Heat()
+            self.assertEqual([heat.update(c, t) for t, c in (
+                (0, 95), (5, 60), (10, 95), (15, 90), (20, 86), (25, 80), (30, 70), (35, 80), (40, 70), (50, 70))],
+                [False] * 4 + [True] * 5 + [False])
+            self.assertFalse(heat.update(None, 60))
+
+        def test_cooling_status(self):
+            state = {"available": True, "enabled": True, "level": None, "paused": False, "problem": None}
+            for changes, text in (({}, "Watching"), ({"level": "warm"}, "Warm"), ({"level": "hot"}, "Hot"),
+                                  ({"paused": True}, "because you changed"), ({"enabled": False}, "Off"),
+                                  ({"problem": "No sensor", "level": "hot"}, "No sensor")):
+                self.assertIn(text, cooling_status({**state, **changes}))
+
+        def test_scene_ids_are_unique_and_valid(self):
+            state = {"scenes": [{"id": "night"}, {"id": "night-2"}], "rules": [{"scene": "gone"}]}
+            for name, id in (("Night", "night-3"), ("Gone", "gone-2"), ("日本", "scene"), ("  Café & Co ", "cafe-co"),
+                             ("a" * 40, "a" * 30)):
+                self.assertEqual(new_id(name, state), id)
 
 
 if __name__ == "__main__":
