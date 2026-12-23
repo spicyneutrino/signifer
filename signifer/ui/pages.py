@@ -97,11 +97,12 @@ class ValueRow(Adw.ActionRow):
             self.add_prefix(Gtk.Image(icon_name=icon))
         self._value = Gtk.Label(css_classes=["numeric"])
         self.add_suffix(self._value)
+        self.reset_relation(Gtk.AccessibleRelation.LABELLED_BY)  # it would hide the name that has the value
 
     def set_value(self, text):
         self._value.set_label(text)
         self._value.set_css_classes(["numeric", "dim-label"] if text == "Unavailable" else ["numeric"])
-        self.update_property([Gtk.AccessibleProperty.DESCRIPTION], [text])
+        self.update_property([Gtk.AccessibleProperty.LABEL], [f"{self.get_title()}, {text}"])
 
 
 def group(*rows, **properties) -> Adw.PreferencesGroup:

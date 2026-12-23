@@ -238,6 +238,7 @@ class RuleDialog(EditDialog):
         if trigger == "battery_below":
             self._percent = Adw.SpinRow.new_with_range(1, 99, 1)
             self._percent.set_title("Below this charge (%)")
+            self._percent.set_accessible_role(Gtk.AccessibleRole.GROUP)  # libadwaita hides this kind of row from screen readers
             self._percent.set_value(rule.get("percent") or 20)
             self._details = [self._percent]
         elif trigger == "time":
@@ -276,7 +277,7 @@ class RuleDialog(EditDialog):
 class AutomationPage(Page):
     def __init__(self, window):
         self._window = window
-        add = Gtk.Button(child=Adw.ButtonContent(icon_name="list-add-symbolic", label="Add"),
+        add = Gtk.Button(child=Adw.ButtonContent(icon_name="list-add-symbolic", label="New Scene"),
                          css_classes=["flat"], valign=Gtk.Align.CENTER)
         add.connect("clicked", lambda _: SceneDialog(window).present(window))
         self._scenes = {}

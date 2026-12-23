@@ -37,6 +37,7 @@ class FrameRow(Adw.ExpanderRow):
             row.set_title(title)
             row.set_digits(1)
             row.set_numeric(True)
+            row.set_accessible_role(Gtk.AccessibleRole.GROUP)  # libadwaita hides this kind of row from screen readers
             row.set_value(ms / 1000)
             row.connect("notify::value", self._update)
             self._times.append(row)

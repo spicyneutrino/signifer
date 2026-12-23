@@ -1,13 +1,13 @@
 """The keyboard page: a four-zone preview, its settings and the gallery."""
-from gi.repository import Adw, Gdk, Graphene, Gsk, Gtk, Pango
+from gi.repository import Adw, Gdk, GLib, Graphene, Gsk, Gtk, Pango
 
 from ..model import MY_COLORS
 from .pages import Page, group, match_rows
 
 MINE = "ripple-own"  # the animation with the user's own two colors
 ZONES = ("Left", "Center left", "Center right", "Number pad")
-EFFECTS = {"static": "Static", "breath": "Breathing", "smooth": "Color cycle",
-           "wave-left": "Wave left", "wave-right": "Wave right"}
+EFFECTS = {"static": "Static", "breath": "Breathing", "smooth": "Color Cycle",
+           "wave-left": "Wave Left", "wave-right": "Wave Right"}
 ARROWS = {"wave-left": "go-previous-symbolic", "wave-right": "go-next-symbolic"}
 COLORED = ("static", "breath")
 RAINBOW = ((255, 60, 60), (240, 200, 40), (40, 210, 130), (70, 110, 255))
@@ -195,7 +195,7 @@ class KeyboardPage(Page):
         self._window = window
         self._builtin = {"kind": "builtin", "effect": "static", "colors": [[60, 120, 255]] * 4,
                          "speed": 2, "brightness": 2}  # what choosing an effect starts from
-        self._last = self._builtin  # what turning the light back on restores
+        self._last = self._first = self._builtin  # what turning the light back on restores
         self._pair = [list(color) for color in MY_COLORS]  # the colors of My Ripple
 
         self._preview = Preview()
@@ -254,7 +254,8 @@ class KeyboardPage(Page):
         for effect, name in EFFECTS.items():
             picture = Gtk.Overlay(child=self._own_colors.get(effect) or Swatch(RAINBOW, effect))
             if effect in ARROWS:
-                picture.add_overlay(Gtk.Image(icon_name=ARROWS[effect], pixel_size=24))
+                picture.add_overlay(Gtk.Image(icon_name=ARROWS[effect], pixel_size=24,
+                                              halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER))
             self._effect_tiles[effect] = self._add_tile(
                 self._effects, name, picture, lambda e=effect: {**self._builtin, "effect": e})
         self._animations = self._gallery()
@@ -263,12 +264,15 @@ class KeyboardPage(Page):
                          css_classes=["flat"], valign=Gtk.Align.CENTER)
         new.connect("clicked", lambda _: window.edit_animation())
         self._animations_group = group(self._animations, title="Animations", header_suffix=new)
+        self._live = self._gallery()
 
         self._pause = Adw.SwitchRow(title="Pause animations on battery",
                                     subtitle="The colors hold still until you plug in")
         self._pause.connect("notify::active", lambda row, _: window.set_pause_on_battery(row.get_active()))
-        super().__init__(top, group(self._on, self._one_color, *self._pair_rows, self._brightness_row, self._speed_row),
-                         group(self._effects, title="Effects"), self._animations_group, group(self._pause))
+        super().__init__(top, group(self._on, self._one_color, *self._pair_rows, self._brightness_row, self._speed_row,
+                                    self._pause),
+                         group(self._effects, title="Effects"), self._animations_group,
+                         group(self._live, title="Follow Your Typing or the Laptop"))
 
     def update(self, state):
         lighting = state["lighting"] or {"kind": "off"}
@@ -276,7 +280,7 @@ class KeyboardPage(Page):
         effect = lighting.get("effect")
         names = {a["id"]: a["name"] for a in state["animations"]}
         own = {a["id"]: a for a in state["own_animations"]}
-        self._last = state["last_lit"] or self._last
+        self._last = state["last_lit"] or self._first
         if self._last["kind"] == "builtin":
             self._builtin = self._last
         if self._last.get("id") == MINE:
@@ -301,10 +305,11 @@ class KeyboardPage(Page):
                 button.set_rgba(rgba(color))
 
         match_rows(self._animation_tiles, list(names), lambda id: self._add_animation(id, id in own),
-                   lambda tile: self._animations.remove(tile.cell))
+                   lambda tile: tile.cell.get_parent().remove(tile.cell))
         for id, tile in self._animation_tiles.items():
             tile.swatch.set_colors(self._look(id, own))
             self._name_tile(tile, names[id])
+            tile.set_tooltip_text(FOLLOWS.get(id))
         for swatch in self._own_colors.values():
             swatch.set_colors(colors)
         chosen = self._effect_tiles.get(effect) or self._animation_tiles.get(lighting.get("id"))
@@ -340,7 +345,7 @@ class KeyboardPage(Page):
 
     def _add_animation(self, id, own):
         swatch = Swatch(UNKNOWN)
-        tile = self._add_tile(self._animations, "", swatch, lambda: {
+        tile = self._add_tile(self._live if id in FOLLOWS else self._animations, "", swatch, lambda: {
             "kind": "animated", "id": id, "brightness": self._last["brightness"],
             **({"colors": self._pair} if id == MINE else {})})
         tile.swatch, tile.edit = swatch, None
@@ -376,9 +381,17 @@ class KeyboardPage(Page):
         cell.update_state([Gtk.AccessibleState.SELECTED], [0])
         tile.connect("notify::active", lambda t, _: cell.update_state(
             [Gtk.AccessibleState.SELECTED], [int(t.get_active())]))
-        tile.connect("toggled", lambda t: t.get_active() and self._window.set_lighting(lighting()))
+        tile.connect("toggled", lambda t: t.get_active() and self._choose(lighting()))
         gallery.append(cell)
         return tile
+
+    def _choose(self, lighting):
+        """Settings above the tiles come and go with a choice. The tiles stay where they are on screen."""
+        scroll = self.get_child().get_vadjustment()
+        value, height = scroll.get_value(), scroll.get_upper()
+        self._window.set_lighting(lighting)
+        if value:
+            GLib.timeout_add(50, lambda: scroll.set_value(value + scroll.get_upper() - height))  # after the layout
 
     def _label_colors(self):
         one = self._one_color.get_active()

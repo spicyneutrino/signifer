@@ -1,5 +1,5 @@
 """Settings that need the user's password: more power, own limits, and switches in the firmware."""
-from gi.repository import Adw, GLib
+from gi.repository import Adw, GLib, Gtk
 
 from .pages import ADVANCED, ADVANCED_SETUP, Page, group, setup_row
 
@@ -23,7 +23,7 @@ class AdvancedDialog(Adw.Dialog):
         super().__init__(title="Advanced Settings", content_width=520, content_height=720)
         self._window, self._updating, self._busy = window, False, True
         self._message = Adw.Banner(use_markup=False)
-        self._setup = group(setup_row(window, ADVANCED_SETUP))
+        self._setup = group(setup_row(self, ADVANCED_SETUP))
 
         self._power = {}
         for mode, detail in (("max-power", "The highest speed the laptop allows, and the loudest fan"),
@@ -40,6 +40,7 @@ class AdvancedDialog(Adw.Dialog):
             row = Adw.SpinRow.new_with_range(0, 1, 1)
             row.set_title(f"{title} ({unit})")
             row.set_numeric(True)
+            row.set_accessible_role(Gtk.AccessibleRole.GROUP)  # libadwaita hides this kind of row from screen readers
             row.connect("notify::value", self._limit_changed)
             self._limits[name] = row
         self._apply = Adw.ButtonRow(title="Apply Limits")
@@ -62,7 +63,8 @@ class AdvancedDialog(Adw.Dialog):
                                             self._switches_group, self._reset_group))
         view.add_top_bar(Adw.HeaderBar())
         view.add_top_bar(self._message)
-        self.set_child(view)
+        self._toasts = Adw.ToastOverlay(child=view)
+        self.set_child(self._toasts)
         self._groups = self._power_group, self._limits_group, self._switches_group, self._reset_group
         self._setup.set_visible(False)
         self._allow(False)
@@ -70,6 +72,10 @@ class AdvancedDialog(Adw.Dialog):
         # Fn+Esc, unplugging and Fn+Q change these too, and not all of them send a signal.
         timer = GLib.timeout_add_seconds(REFRESH_SECONDS, self._follow)
         self.connect("closed", lambda _: GLib.source_remove(timer))
+
+    def copy(self, text):
+        self.get_clipboard().set(text)
+        self._toasts.add_toast(Adw.Toast(title="Copied"))
 
     def _load(self, problem=None, limits=False):
         """After opening, and after every change. limits also puts the limits back to what is in use."""
@@ -82,9 +88,15 @@ class AdvancedDialog(Adw.Dialog):
         self._window.get_advanced(show)
 
     def _follow(self):
-        if not self._busy:
-            self._window.get_advanced(
-                lambda advanced, error: None if error or self._busy else self._show(advanced, limits=False))
+        def show(advanced, error):
+            if self._busy:
+                return
+            if error:
+                self._allow(False)
+            else:
+                self._show(advanced, limits=False)
+        if not self._busy and self.get_mapped() and not self._window.is_suspended():
+            self._window.get_advanced(show)
         return GLib.SOURCE_CONTINUE
 
     def _show(self, advanced, limits):

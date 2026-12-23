@@ -432,7 +432,7 @@ if os.environ.get(INSIDE):
 
         def test_new_scene_from_current_settings(self):
             self.open("automation")
-            self.button("Add").emit("clicked")
+            self.button("New Scene").emit("clicked")
             self.wait_for(self.dialog)
             save = next(b for b in self.widgets(Gtk.Button, self.dialog()) if b.get_label() == "Save")
             self.in_dialog("Name").set_text("Wörk")
@@ -471,7 +471,7 @@ if os.environ.get(INSIDE):
                 raise ValueError("The service refused")
             set_scenes, self.service.controller.set_scenes = self.service.controller.set_scenes, refuse
             self.open("automation")
-            self.button("Add").emit("clicked")
+            self.button("New Scene").emit("clicked")
             self.wait_for(self.dialog)
             self.in_dialog("Name").set_text("Movies")
             self.in_dialog("Refresh rate").set_selected(1)
@@ -829,6 +829,55 @@ if os.environ.get(INSIDE):
             self.card("Calm").activate()
             self.wait_for(lambda: self.card("Calm").has_css_class("current"))
             self.assertFalse(self.card("Waves").has_css_class("current"))
+
+        def test_slow_choices_do_not_jump_back(self):
+            waiting, power = [], self.service.power
+            for name in ("set_profile", "set_charge_limit"):
+                setattr(power, name, lambda value, done, real=getattr(power, name): waiting.append(
+                    lambda: real(value, done)))
+            self.open("performance")
+            self.mode("Performance").set_active(True)
+            self.wait_for(lambda: waiting)
+            self.service.changed()  # the service still reports the old mode
+            spin(400)
+            self.assertTrue(self.mode("Performance").get_active())
+            self.open("battery")
+            self.row("Limit charging").set_active(False)
+            self.wait_for(lambda: len(waiting) == 2)
+            waiting.pop(0)()
+            self.service.changed()
+            spin(400)
+            self.assertFalse(self.row("Limit charging").get_active())
+            waiting.pop()()
+            self.service.power.set_profile = lambda *_: self.fail("sent twice")
+            spin(400)
+            self.assertFalse(self.row("Limit charging").get_active())
+            self.service.controller.set_lighting(RED)
+            self.service.power.profile = self.service.power.tuned = "power-saver"  # and it follows again
+            self.service.changed()
+            self.open("performance")
+            self.wait_for(lambda: self.mode("Power Saver").get_active())
+
+        def test_service_that_is_away_is_explained_without_bus_text(self):
+            self.open("battery")
+            self.service.stop()
+            self.window.set_charge_limit(False)
+            self.wait_for(lambda: self.sees("The background service is not answering"))
+            self.assertFalse(self.sees("freedesktop"))
+
+        def test_lighting_that_follows_something_has_its_own_group(self):
+            self.service.controller._animations["paint"] = replace(ANIMATIONS["aurora"], id="paint", name="Paint")
+            self.open("keyboard")
+            page = self.window._pages["keyboard"][0]
+            self.service.changed()
+            self.wait_for(lambda: "paint" in page._animation_tiles)
+            tiles = page._animation_tiles
+            self.assertIs(tiles["paint"].cell.get_parent(), page._live)
+            self.assertIs(tiles["aurora"].cell.get_parent(), page._animations)
+            self.assertIn("never which key", tiles["paint"].get_tooltip_text())
+            del self.service.controller._animations["paint"]
+            self.service.changed()
+            self.wait_for(lambda: "paint" not in page._animation_tiles)
 
         def test_own_ripple_colors(self):
             self.service.controller._animations["ripple-own"] = replace(ANIMATIONS["aurora"], id="ripple-own", name="My Ripple")
