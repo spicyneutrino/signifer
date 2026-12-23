@@ -1,0 +1,102 @@
+"""The whole service on a private bus, with simulated hardware."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from gi.repository import GLib
+
+from legion_controls import bus
+from legion_controls.service.animations import ANIMATIONS
+from legion_controls.service.fake import FakePlayer, FakePower, FakeSensors, FakeSession
+from legion_controls.service.server import Server
+
+from .test_power import connect, private_bus, wait_for
+
+AURORA = {"kind": "animated", "id": "aurora", "brightness": 2}
+
+
+class ServerTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.settings = Path(folder.name) / "config.json"
+        self.address = private_bus(self)
+        self.client = connect(self.address)
+        self.lost = []
+
+    def start(self):
+        made = {}
+
+        def keep(name, cls):
+            def make(*args):
+                made[name] = cls(*args)
+                return made[name]
+            return make
+        self.server = Server(connect(self.address), FakeSensors(), keep("power", FakePower), keep("player", FakePlayer),
+                             keep("session", FakeSession), ANIMATIONS, self.settings)
+        self.server.start(lambda: self.lost.append(True))
+        self.power, self.player, self.session = made["power"], made["player"], made["session"]
+        wait_for(self, lambda: self.session.started or self.lost)
+
+    def call(self, method, signature=None, *args):
+        """Returns (reply, error message)."""
+        result = []
+
+        def finish(client, reply):
+            try:
+                result.append((client.call_finish(reply).unpack(), None))
+            except GLib.Error as error:
+                result.append((None, error.message))
+        self.client.call(bus.NAME, bus.PATH, bus.NAME, method, GLib.Variant(signature, args) if signature else None,
+                         None, 0, 2000, None, finish)
+        wait_for(self, lambda: result)
+        return result[0]
+
+    def state(self):
+        return json.loads(self.call("GetState")[0][0])
+
+    def test_commands_reach_the_hardware(self):
+        self.start()
+        self.call("SetProfile", "(s)", "performance")
+        self.call("SetChargeLimit", "(b)", False)
+        self.call("SetLighting", "(s)", json.dumps(AURORA))
+        self.call("SetPauseOnBattery", "(b)", False)
+        self.assertEqual((self.power.profile, self.power.charge_limit), ("performance", False))
+        self.assertEqual(self.player.shown, [("aurora", 2)])
+        state = self.state()
+        self.assertEqual((state["profile"], state["charge_limit"], state["lighting"], state["pause_on_battery"]),
+                         ("performance", False, AURORA, False))
+
+    def test_refusals_reach_the_window(self):
+        self.start()
+        self.power.set_profile = lambda _profile, done: done("TuneD refused")
+        self.assertIn("TuneD refused", self.call("SetProfile", "(s)", "balanced")[1])
+        self.assertIn("unknown power mode", self.call("SetProfile", "(s)", "turbo")[1])
+        self.assertTrue(self.call("SetLighting", "(s)", "{")[1])
+
+    def test_lighting_returns_after_restart_and_sleep(self):
+        self.settings.write_text(json.dumps({"lighting": AURORA}))
+        self.start()
+        self.assertEqual(self.player.shown, [("aurora", 2)])
+        self.session.on_resume()
+        self.assertEqual(self.player.shown, [("aurora", 2)] * 2)
+        wait_for(self, lambda: len(self.player.shown) == 3, seconds=5)  # for a keyboard slow to reconnect
+
+    def test_session_and_keyboard_events_reach_the_state(self):
+        self.start()
+        self.call("SetLighting", "(s)", json.dumps(AURORA))
+        self.session.on_condition("battery", True)
+        self.player.on_error("unplugged")
+        state = self.state()
+        self.assertEqual((state["paused"], state["errors"]), (["battery"], {"keyboard": "unplugged"}))
+
+    def test_second_copy_leaves_the_hardware_alone(self):
+        self.settings.write_text(json.dumps({"lighting": AURORA}))
+        self.start()
+        self.start()
+        self.assertEqual((self.lost, self.session.started, self.player.shown), ([True], False, []))
+
+
+if __name__ == "__main__":
+    unittest.main()

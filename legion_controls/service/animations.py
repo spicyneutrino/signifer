@@ -1,0 +1,115 @@
+"""Keyboard animations. Each is a pure function from seconds to four zone colors, left to right."""
+import colorsys
+import math
+import random
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from ..model import Colors
+
+_KNOTS = random.Random(16).choices([n / 255 for n in range(256)], k=4096)
+
+
+@dataclass(frozen=True)
+class Animation:
+    id: str
+    name: str
+    fps: int
+    render: Callable[[float], Colors]
+
+
+def _colors(zones) -> Colors:
+    return tuple(tuple(round(v) for v in zone) for zone in zones)
+
+
+def _mix(a, b, k):
+    return [x + (y - x) * k for x, y in zip(a, b)]
+
+
+def _noise(x: float, zone: int) -> float:
+    """Smooth 0..1 noise. It turns only at whole x, so the speed of x limits the flashes per second."""
+    i = math.floor(x)
+    f = x - i
+    a, b = (_KNOTS[(i + n + zone * 1000) % len(_KNOTS)] for n in (0, 1))
+    return a + (b - a) * f * f * (3 - 2 * f)
+
+
+def _aurora(t):
+    return _colors([255 * c for c in colorsys.hsv_to_rgb(
+        .45 + .18 * math.sin(t * .7 + z * .9), 1, .55 + .45 * math.sin(t * .9 + z * 1.3) ** 2)]
+        for z in range(4))
+
+
+def _candle(t):
+    return _colors(_mix((0, 0, 0), (255, 90, 8), .45 + .55 * _noise(t * 4.5, z)) for z in range(4))
+
+
+def _police(t):
+    red, blue, off = (255, 0, 0), (0, 0, 255), (0, 0, 0)
+    return (red, red, off, off) if int(t * 3) % 2 == 0 else (off, off, blue, blue)
+
+
+def _sweep(t):
+    p = 1.5 + 2 * math.sin(t * 2)
+    return _colors(_mix((0, 0, 0), (0, 200, 255), max(0, 1 - abs(z - p))) for z in range(4))
+
+
+_SUNSET = ((255, 150, 15), (255, 65, 0), (255, 15, 60), (95, 0, 150))
+
+
+def _sunset(t):
+    def sky(z):
+        p = 1.5 + 1.05 * math.sin(t * .35) + (z - 1.5) * .3
+        i = min(int(p), 2)
+        return _mix(_SUNSET[i], _SUNSET[i + 1], p - i)
+    return _colors(sky(z) for z in range(4))
+
+
+def _ocean(t):
+    def water(z):
+        swell = .5 + .3 * math.sin(t * 1.5 - z * 1.1) + .2 * math.sin(t * .6 - z * .6)
+        return _mix((0, 20, 110), (90, 230, 255), swell ** 3)
+    return _colors(water(z) for z in range(4))
+
+
+def _fire(t):
+    def flame(z):
+        heat = .65 * _noise(t * 2.5, z) + .35 * _noise(t * 4.5, z + 4)
+        return 90 + 165 * heat ** .5, 150 * heat ** 2, 12 * heat ** 3
+    return _colors(flame(z) for z in range(4))
+
+
+def _storm(t):
+    slot, x = divmod(t, 5)
+    strike = random.Random(int(slot))
+    x -= strike.uniform(.5, 3.5)
+    center = strike.uniform(0, 3)
+    # One bolt is a flash and a weaker echo.
+    bolt = max((k * math.exp(-(x - start) / .16) for start, k in ((0, 1), (.3, .6)) if x >= start), default=0)
+
+    def cloud(z):
+        sky = _mix((2, 4, 22), (18, 28, 85), _noise(t * .6, z))
+        return _mix(sky, (225, 235, 255), bolt * max(.15, 1 - .4 * abs(z - center)))
+    return _colors(cloud(z) for z in range(4))
+
+
+def _heartbeat(t):
+    def beat(z):
+        outer = z in (0, 3)
+        x = (t - .07 * outer) % 1.2
+        pulse = math.exp(-((x - .3) / .11) ** 2) + .65 * math.exp(-((x - .65) / .13) ** 2)
+        return _mix((22, 0, 3), (255, 0, 25), min(1, pulse) * (.6 if outer else 1))
+    return _colors(beat(z) for z in range(4))
+
+
+ANIMATIONS = {a.id: a for a in (
+    Animation("aurora", "Aurora", 20, _aurora),
+    Animation("candle", "Candle", 30, _candle),
+    Animation("police", "Police", 30, _police),  # changes rarely, but 30 keeps the beat even
+    Animation("sweep", "Sweep", 30, _sweep),
+    Animation("sunset", "Sunset", 15, _sunset),
+    Animation("ocean", "Ocean", 30, _ocean),
+    Animation("fire", "Fire", 30, _fire),
+    Animation("storm", "Storm", 30, _storm),
+    Animation("heartbeat", "Heartbeat", 30, _heartbeat),
+)}
