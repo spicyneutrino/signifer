@@ -83,8 +83,9 @@ class Lights:
                 self._player.show(Builtin("static", BLACK))
             case Builtin():
                 self._player.show(lighting)
-            case Animated(id, brightness):
-                self._player.play(self._animations[id], brightness)
+            case Animated(id, brightness, pair):
+                animation = self._animations[id]
+                self._player.play(animation.recolor(pair) if pair and animation.recolor else animation, brightness)
         self.error = None
         self._showing = lighting
         self._player.set_paused(bool(self.paused))

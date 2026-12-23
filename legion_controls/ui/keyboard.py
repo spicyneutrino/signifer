@@ -1,8 +1,10 @@
 """The keyboard page: a four-zone preview, its settings and the gallery."""
 from gi.repository import Adw, Gdk, Graphene, Gsk, Gtk, Pango
 
+from ..model import MY_COLORS
 from .pages import Page, group, match_rows
 
+MINE = "ripple-own"  # the animation with the user's own two colors
 ZONES = ("Left", "Center left", "Center right", "Number pad")
 EFFECTS = {"static": "Static", "breath": "Breathing", "smooth": "Color cycle",
            "wave-left": "Wave left", "wave-right": "Wave right"}
@@ -28,18 +30,20 @@ PALETTES = {
     "ripple-light": ((0, 0, 0), (40, 90, 255), (40, 90, 255), (0, 0, 0)),
     "ripple-dark": ((255, 235, 210), (30, 26, 24), (30, 26, 24), (255, 235, 210)),
     "ripple-color": ((0, 90, 255), (255, 150, 0), (255, 150, 0), (0, 90, 255)),
+    "ripple-own": (MY_COLORS[0], MY_COLORS[1], MY_COLORS[1], MY_COLORS[0]),
     "paint": ((255, 0, 60), (255, 200, 0), (0, 200, 120), (120, 40, 255)),
     "heat": ((0, 0, 90), (0, 160, 130), (220, 200, 0), (255, 0, 0)),
     "temperature": ((0, 60, 255), (0, 220, 120), (240, 200, 0), (255, 30, 0)),
     "music": ((255, 30, 0), (255, 150, 0), (0, 220, 140), (40, 80, 255)),
 }
-TYPING = "It notices which part of the laptop's keyboard you press, never which key"
+TYPING = "The app learns only which part of the keyboard you press, never which key"
 FOLLOWS = {"temperature": "Temperature follows the CPU temperature",
            "music": "Music follows what the laptop plays, not the microphone",
            "battery": "Battery Gauge lights as much of the keyboard as the battery is charged",
            "ripple-light": f"Light Ripple sends light out from where you type. {TYPING}",
            "ripple-dark": f"Dark Ripple sends darkness out from where you type. {TYPING}",
            "ripple-color": f"Color Ripple sends the opposite color out from where you type. {TYPING}",
+           "ripple-own": f"My Ripple sends your wave color out from where you type. {TYPING}",
            "paint": f"Paint spreads a new color from where you type. {TYPING}",
            "heat": f"Typing Heat turns from blue to red as you type faster. {TYPING}"}
 UNKNOWN = ((90, 95, 110), (125, 130, 145), (125, 130, 145), (90, 95, 110))
@@ -182,6 +186,7 @@ class KeyboardPage(Page):
         self._builtin = {"kind": "builtin", "effect": "static", "colors": [[60, 120, 255]] * 4,
                          "speed": 2, "brightness": 2}  # what choosing an effect starts from
         self._last = self._builtin  # what turning the light back on restores
+        self._pair = [list(color) for color in MY_COLORS]  # the colors of My Ripple
 
         self._preview = Preview()
         self._caption = Gtk.Label(wrap=True, justify=Gtk.Justification.CENTER)
@@ -221,6 +226,17 @@ class KeyboardPage(Page):
         for control, row in ((self._brightness, self._brightness_row), (self._speed, self._speed_row)):
             control.update_property([Gtk.AccessibleProperty.LABEL], [row.get_title()])
 
+        self._pair_buttons, self._pair_rows = [], []
+        for part, title in enumerate(("Background color", "Wave color")):
+            button = Gtk.ColorDialogButton(dialog=Gtk.ColorDialog(with_alpha=False, title=title),
+                                           valign=Gtk.Align.CENTER)
+            button.update_property([Gtk.AccessibleProperty.LABEL], [title])
+            button.connect("notify::rgba", self._pair_chosen, part)
+            row = Adw.ActionRow(title=title, activatable_widget=button)
+            row.add_suffix(button)
+            self._pair_buttons.append(button)
+            self._pair_rows.append(row)
+
         self._no_tile = Gtk.ToggleButton()  # never shown; keeps every tile in one group
         self._effects = self._gallery()
         self._effect_tiles = {}
@@ -241,7 +257,7 @@ class KeyboardPage(Page):
         self._pause = Adw.SwitchRow(title="Pause animations on battery",
                                     subtitle="The colors hold still until you plug in")
         self._pause.connect("notify::active", lambda row, _: window.set_pause_on_battery(row.get_active()))
-        super().__init__(top, group(self._on, self._one_color, self._brightness_row, self._speed_row),
+        super().__init__(top, group(self._on, self._one_color, *self._pair_rows, self._brightness_row, self._speed_row),
                          group(self._effects, title="Effects"), self._animations_group, group(self._pause))
 
     def update(self, state):
@@ -253,6 +269,8 @@ class KeyboardPage(Page):
         self._last = state["last_lit"] or self._last
         if self._last["kind"] == "builtin":
             self._builtin = self._last
+        if self._last.get("id") == MINE:
+            self._pair = self._last.get("colors", self._pair)
         colors = self._builtin["colors"]
         if any(color != colors[0] for color in colors):
             self._one_color.set_active(False)
@@ -265,15 +283,17 @@ class KeyboardPage(Page):
         self._brightness_row.set_visible(kind != "off")
         self._speed.set_value(self._builtin["speed"])
         self._brightness.set_active_name(str(self._last["brightness"]))
+        for row in self._pair_rows:
+            row.set_visible(lighting.get("id") == MINE)
         self._label_colors()
-        for button, color in zip(self._color_buttons, colors):
+        for button, color in zip(self._color_buttons + self._pair_buttons, [*colors, *self._pair]):
             if color_of(button) != color:
                 button.set_rgba(rgba(color))
 
         match_rows(self._animation_tiles, list(names), lambda id: self._add_animation(id, id in own),
                    lambda tile: self._animations.remove(tile.cell))
         for id, tile in self._animation_tiles.items():
-            tile.swatch.set_colors(look(id, own))
+            tile.swatch.set_colors(self._look(id, own))
             self._name_tile(tile, names[id])
         for swatch in self._own_colors.values():
             swatch.set_colors(colors)
@@ -286,7 +306,7 @@ class KeyboardPage(Page):
         elif kind == "builtin":
             shown, name = colors if effect in COLORED else RAINBOW, EFFECTS[effect]
         else:
-            shown = look(lighting["id"], own)
+            shown = self._look(lighting["id"], own)
             name = names.get(lighting["id"], "Unknown animation")
         if state["paused"]:
             name += " is paused because " + " and ".join(
@@ -295,6 +315,12 @@ class KeyboardPage(Page):
             name = FOLLOWS.get(lighting.get("id"), name)
         self._caption.set_label(name)
         self._preview.show_colors(shown, 1 if self._last["brightness"] == 2 else 0.6, f"Keyboard preview: {name}")
+
+    def _look(self, id, own):
+        if id != MINE:
+            return look(id, own)
+        ground, wave = map(tuple, self._pair)
+        return ground, wave, wave, ground
 
     def _gallery(self):
         gallery = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, column_spacing=6,
@@ -305,7 +331,8 @@ class KeyboardPage(Page):
     def _add_animation(self, id, own):
         swatch = Swatch(UNKNOWN)
         tile = self._add_tile(self._animations, "", swatch, lambda: {
-            "kind": "animated", "id": id, "brightness": self._last["brightness"]})
+            "kind": "animated", "id": id, "brightness": self._last["brightness"],
+            **({"colors": self._pair} if id == MINE else {})})
         tile.swatch, tile.edit = swatch, None
         if own:
             tile.edit = Gtk.Button(icon_name="document-edit-symbolic", css_classes=["osd", "circular", "edit"],
@@ -358,6 +385,11 @@ class KeyboardPage(Page):
         colors = list(self._builtin["colors"])
         colors[zone] = color_of(button)
         self._change(colors=[colors[zone]] * 4 if self._one_color.get_active() else colors)
+
+    def _pair_chosen(self, button, _, part):
+        pair = list(self._pair)
+        pair[part] = color_of(button)
+        self._change(colors=pair)
 
     def _one_color_changed(self, *_):
         self._label_colors()

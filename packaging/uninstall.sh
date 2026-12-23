@@ -31,8 +31,8 @@ if $systemd && [[ -e $unit ]]; then
     fi
     systemctl --user disable --now legion-controls.service
 fi
-rm -rf "$app/legion_controls" "$app/tuned" "$app/.staging"
-rm -f "$unit" "$app"/{setup-cooling.sh,setup-advanced.sh,legion-controls-helper} \
+rm -rf "$app/legion_controls" "$app/tuned" "$app/typing" "$app/.staging"
+rm -f "$unit" "$app"/{setup-cooling.sh,setup-advanced.sh,setup-typing.sh,legion-controls-helper} \
     "$data/dbus-1/services/org.legioncontrols.Service.service" \
     "$data/applications/org.legioncontrols.App.desktop" \
     "$data/icons/hicolor/scalable/apps/org.legioncontrols.App.svg"
@@ -52,6 +52,12 @@ if [[ -e /etc/tuned/profiles/legion-warm ]]; then
 fi
 if [[ -e /usr/local/libexec/legion-controls-helper ]]; then
     echo "To reset and remove the advanced settings too: sudo $(dirname "$(realpath "$0")")/setup-advanced.sh --remove"
+fi
+if [[ -e /usr/local/libexec/legion-controls-typing ]]; then
+    echo "To remove the typing reader too: sudo $(dirname "$(realpath "$0")")/setup-typing.sh --remove"
+fi
+if [[ -e /etc/udev/rules.d/93-legion-private-keyboard.rules ]]; then
+    echo "The built-in keyboard stays private. To undo that: sudo rm /etc/udev/rules.d/93-legion-private-keyboard.rules"
 fi
 if [[ -e /etc/udev/rules.d/70-legion-controls.rules ]]; then
     echo "To remove the keyboard rule too: sudo rm /etc/udev/rules.d/70-legion-controls.rules"

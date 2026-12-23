@@ -1,0 +1,5 @@
+# Stops ordinary programs from reading raw key presses of the built-in Legion keyboard.
+# Runs after Bluefin's 92-viia.rules, which opens every raw device. The lighting (interface 01),
+# game controllers and other keyboards stay as they are.
+SUBSYSTEM=="hidraw", ENV{ID_VENDOR_ID}=="048d", ENV{ID_MODEL_ID}=="c992", MODE="0600", TAG-="uaccess"
+SUBSYSTEM=="hidraw", ENV{ID_VENDOR_ID}=="048d", ENV{ID_MODEL_ID}=="c994", ENV{ID_USB_INTERFACE_NUM}=="00", MODE="0600", TAG-="uaccess"

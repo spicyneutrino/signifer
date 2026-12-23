@@ -7,6 +7,8 @@ EFFECTS = ("static", "breath", "smooth", "wave-left", "wave-right")
 
 Color = tuple[int, int, int]
 Colors = tuple[Color, Color, Color, Color]  # zones, left to right
+ColorPair = tuple[Color, Color]  # the background, and what moves across it
+MY_COLORS = ((0, 0, 90), (255, 120, 0))  # what My Ripple starts with
 
 
 class HardwareError(Exception):
@@ -30,9 +32,9 @@ class Reading:
     firmware_profile: str | None = None  # the kernel's word, such as "low-power"
 
 
-def _check_colors(colors):
-    if len(colors) != 4 or any(len(c) != 3 for c in colors):
-        raise ValueError("expected four RGB colors")
+def _check_colors(colors, count=4):
+    if len(colors) != count or any(len(c) != 3 for c in colors):
+        raise ValueError(f"expected {count} RGB colors")
     if any(type(v) is not int or not 0 <= v <= 255 for c in colors for v in c):
         raise ValueError("color values must be whole numbers from 0 to 255")
 
@@ -63,10 +65,13 @@ class Builtin:
 class Animated:
     id: str
     brightness: int = 2  # 1..2
+    colors: ColorPair | None = None  # only for an animation that can be recolored
 
     def __post_init__(self):
         if not isinstance(self.id, str):
             raise ValueError("animation id must be text")
+        if self.colors is not None:
+            _check_colors(self.colors, 2)
         if type(self.brightness) is not int or self.brightness not in (1, 2):
             raise ValueError("brightness must be 1 or 2")
 
@@ -77,7 +82,7 @@ _KINDS = {"off": Off, "builtin": Builtin, "animated": Animated}
 
 def lighting_to_dict(value: Lighting) -> dict:
     kind = next(k for k, cls in _KINDS.items() if type(value) is cls)
-    return {"kind": kind, **asdict(value)}
+    return {"kind": kind, **{name: field for name, field in asdict(value).items() if field is not None}}
 
 
 def lighting_from_dict(data: object) -> Lighting:
@@ -85,7 +90,7 @@ def lighting_from_dict(data: object) -> Lighting:
     try:
         fields = dict(data)
         cls = _KINDS[fields.pop("kind")]
-        if cls is Builtin:
+        if cls is Builtin or fields.get("colors") is not None:
             fields["colors"] = tuple(tuple(c) for c in fields["colors"])
         return cls(**fields)
     except (KeyError, TypeError) as error:

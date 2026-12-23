@@ -66,6 +66,17 @@ class PackagingTest(unittest.TestCase):
                                 capture_output=True, text=True)
         self.assertEqual((result.returncode, result.stderr), (0, ""))
 
+    def test_typing_reader_units_are_valid(self):
+        folder = self.home / "units"
+        shutil.copytree(self.source / "packaging/typing", folder)
+        socket = folder / "legion-controls-typing.socket"
+        socket.write_text(socket.read_text().replace("@USER@", "1000"))
+        unit = folder / "legion-controls-typing@.service"
+        unit.write_text(unit.read_text().replace("/usr/local/libexec/legion-controls-typing", "/usr/bin/true"))
+        result = subprocess.run(["systemd-analyze", "verify", socket, unit], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0)
+        self.assertNotIn("legion", result.stderr)  # it also reports other units on this system
+
     def test_upgrade_removes_deleted_modules(self):
         extra = self.source / "legion_controls/old_module.py"
         extra.write_text("")

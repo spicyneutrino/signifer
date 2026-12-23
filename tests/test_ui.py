@@ -62,7 +62,7 @@ if os.environ.get(INSIDE):
     from legion_controls.ui.automation import new_id
     from legion_controls.ui.chart import History, segments
     from legion_controls.ui.home import Heat, SceneCard, insights
-    from legion_controls.ui.keyboard import look
+    from legion_controls.ui.keyboard import look, rgba
     from legion_controls.ui.pages import cooling_status, sleep_texts
     from legion_controls.ui.window import Window
 
@@ -814,6 +814,21 @@ if os.environ.get(INSIDE):
                 self.service.controller.set_lighting({"kind": "animated", "id": id, "brightness": 2})
                 self.open("keyboard")
                 self.wait_for(lambda: self.sees(text))
+
+        def test_own_ripple_colors(self):
+            self.service.controller._animations["ripple-own"] = replace(ANIMATIONS["aurora"], id="ripple-own", name="My Ripple")
+            self.open("keyboard")
+            page = self.window._pages["keyboard"][0]
+            self.wait_for(lambda: "ripple-own" in page._animation_tiles)
+            self.assertFalse(page._pair_rows[0].get_visible())
+            page._animation_tiles["ripple-own"].set_active(True)
+            self.wait_for(lambda: self.service.commands)
+            self.assertTrue(page._pair_rows[1].get_visible())
+            page._pair_buttons[1].set_rgba(rgba((0, 255, 0)))
+            self.wait_for(lambda: len(self.service.commands) == 2)
+            wanted = {"kind": "animated", "id": "ripple-own", "brightness": 2, "colors": [[0, 0, 90], [0, 255, 0]]}
+            self.assertEqual(self.service.commands[1][1], wanted)
+            self.assertEqual(page._animation_tiles["ripple-own"].swatch._colors[1], (0, 255, 0))
 
         # History
 

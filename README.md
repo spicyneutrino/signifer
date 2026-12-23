@@ -19,10 +19,7 @@ Animations pause while the laptop is on battery, idle or locked. You can turn of
 Temperature follows the CPU. Music follows the sound the laptop plays, not the microphone, and needs
 `pw-record` from PipeWire.
 
-The three Ripples, Paint and Typing Heat follow what you type on the laptop's own keyboard. The app turns
-each key press into one of four zones at once and keeps nothing else. It reads the keyboard only while one of
-them runs, and never while the screen is locked. Bluefin already lets every program you run read the
-keyboard this way (`/usr/lib/udev/rules.d/92-viia.rules`). If your system does not, they say so.
+The Ripples, Paint and Typing Heat follow where you type, and need [one more step](#lighting-that-follows-your-typing).
 
 ## Supported laptop
 
@@ -79,6 +76,33 @@ allows. Max Power and your own limits need the charger, and end when you unplug 
 mode. **Reset Everything Here** in the window puts all of them back.
 
 There are no fan curves: the standard kernel does not support them on this laptop.
+
+### Lighting that follows your typing
+
+Something has to read the keyboard for this, so it is a small separate [reader](packaging/typing), not the app.
+Read it, then install it once:
+
+```sh
+sudo packaging/setup-typing.sh
+```
+
+What keeps it from being a keylogger:
+
+- It sends one byte at most every 0.6 seconds: which quarter of the keyboard, and one of four typing speeds.
+  It never sends, stores or logs a key. That is far too little to work out what you typed.
+- It runs only while such a lighting shows, and stops when the screen locks. `journalctl -u 'legion-controls-typing@*'`
+  lists every time it ran.
+- Only your user can connect. It runs without root, network or access to your files, and only root can change it.
+
+It cannot protect you from other programs. Bluefin lets every program you run read raw key presses, through
+`/usr/lib/udev/rules.d/92-viia.rules`. This closes that for the built-in keyboard only, so the lighting, game
+controllers and other keyboards keep working:
+
+```sh
+sudo packaging/setup-typing.sh --private
+```
+
+`--shared` undoes that, and `--remove` removes the reader.
 
 ### If power modes stop changing
 
