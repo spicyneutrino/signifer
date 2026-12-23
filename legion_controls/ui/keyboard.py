@@ -212,10 +212,9 @@ class KeyboardPage(Page):
         kind = lighting["kind"]
         effect = lighting.get("effect")
         names = {a["id"]: a["name"] for a in state["animations"]}
-        if kind == "builtin":
-            self._builtin = lighting
-        if kind != "off":
-            self._last = lighting
+        self._last = state["last_lit"] or self._last
+        if self._last["kind"] == "builtin":
+            self._builtin = self._last
         colors = self._builtin["colors"]
         if any(color != colors[0] for color in colors):
             self._one_color.set_active(False)

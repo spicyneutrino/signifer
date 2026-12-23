@@ -27,6 +27,8 @@ cat /sys/class/dmi/id/product_name
 It is built for Bluefin 45, which already includes everything it needs. Other systems need GNOME,
 Python 3 with PyGObject, GTK 4, libadwaita, UPower and a power profiles service.
 
+While an animation runs, it replaces anything you choose with Fn+Space.
+
 ## Install or upgrade
 
 From this folder, as your normal user:

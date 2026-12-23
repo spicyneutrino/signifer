@@ -9,8 +9,9 @@ NAME = "org.legioncontrols.Service"
 PATH = "/org/legioncontrols/Service"
 
 # State JSON: {"reading": {Reading fields}, "profile": str|null, "charge_limit": bool|null,
-#   "lighting": {lighting}|null, "paused": [reasons], "pause_on_battery": bool,
+#   "lighting": {lighting}|null, "last_lit": {lighting}|null, "paused": [reasons], "pause_on_battery": bool,
 #   "animations": [{"id": str, "name": str}], "errors": {"keyboard"|"power"|"battery"|"config": str}}
+# "profile" is null with no "power" error when a TuneD profile outside our three is active.
 # "paused" reasons are "battery", "idle" and "locked"; it is empty unless an animation is paused.
 XML = f"""
 <node><interface name="{NAME}">
@@ -22,6 +23,8 @@ XML = f"""
   <signal name="Changed"/>
 </interface></node>
 """
+
+TIMEOUT_MS = 35_000  # longer than the service waits for TuneD
 
 Done = Callable[[object, str | None], None]  # (result, error message)
 
@@ -58,4 +61,4 @@ class Client:
                 done(None, error.message)
             else:
                 done(reply, None)
-        self._bus.call(NAME, PATH, NAME, method, args, None, Gio.DBusCallFlags.NONE, 5000, None, finish)
+        self._bus.call(NAME, PATH, NAME, method, args, None, Gio.DBusCallFlags.NONE, TIMEOUT_MS, None, finish)

@@ -1,7 +1,6 @@
 """Simulated hardware, so the window and controller run without touching the laptop."""
 import math
 import time
-from types import SimpleNamespace
 
 from ..model import Reading
 
@@ -15,18 +14,27 @@ class FakeSensors:
 
 
 class FakePower:
-    def __init__(self):
-        self._profile, self._limit = "balanced", True
+    def __init__(self, changed=lambda: None):
+        self._changed = changed
+        self.profile, self.charge_limit, self.errors = "balanced", True, {}
 
-    def profile(self): return self._profile
-    def set_profile(self, profile): self._profile = profile
-    def charge_limit(self): return self._limit
-    def set_charge_limit(self, enabled): self._limit = enabled
+    def start(self): pass
+
+    def set_profile(self, profile, done):
+        self.profile = profile
+        self._changed()
+        done(None)
+
+    def set_charge_limit(self, enabled, done):
+        self.charge_limit = enabled
+        self._changed()
+        done(None)
 
 
 class FakePlayer:
     """Records what the keyboard was told to do."""
-    def __init__(self):
+    def __init__(self, on_error=None):
+        self.on_error = on_error
         self.shown, self.paused = [], False
 
     def show(self, lighting): self.shown.append(lighting)
@@ -34,5 +42,8 @@ class FakePlayer:
     def set_paused(self, paused): self.paused = paused
 
 
-FAKE_ANIMATIONS = {i: SimpleNamespace(id=i, name=n) for i, n in
-                   {"aurora": "Aurora", "candle": "Candle", "police": "Police", "sweep": "Sweep"}.items()}
+class FakeSession:
+    def __init__(self, on_condition, on_resume):
+        self.on_condition, self.on_resume, self.started = on_condition, on_resume, False
+
+    def start(self): self.started = True

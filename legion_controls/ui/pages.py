@@ -177,8 +177,10 @@ class PerformancePage(Page):
 
     def update(self, state):
         reading = state["reading"]
-        self._modes_group.set_sensitive(state["profile"] is not None)
-        self._modes_group.set_description("Unavailable" if state["profile"] is None else None)
+        unavailable = "power" in state["errors"]
+        self._modes_group.set_sensitive(not unavailable)
+        self._modes_group.set_description(
+            "Unavailable" if unavailable else None if state["profile"] else "Another TuneD profile is active")
         for profile, check in self._modes.items():
             check.set_active(profile == state["profile"])
         firmware = firmware_mode(state)

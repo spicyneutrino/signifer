@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 INSIDE = "LEGION_CONTROLS_TEST_SESSION"
@@ -53,12 +54,17 @@ if os.environ.get(INSIDE):
     from legion_controls import bus
     from legion_controls.model import HardwareError, Reading
     from legion_controls.service.controller import Controller
-    from legion_controls.service.fake import FAKE_ANIMATIONS, FakePlayer, FakePower, FakeSensors
+    from legion_controls.service.animations import ANIMATIONS
+    from legion_controls.service.fake import FakePlayer, FakePower, FakeSensors
     from legion_controls.ui.window import Window
 
     RED = {"kind": "builtin", "effect": "breath", "colors": [[255, 0, 0]] * 4, "speed": 1, "brightness": 2}
     app = App()
     app.register(None)
+
+    def print_error(error):
+        if error:
+            print(error)
 
     def spin(milliseconds):
         loop = GLib.MainLoop()
@@ -68,12 +74,12 @@ if os.environ.get(INSIDE):
     class Service:
         """The real controller on D-Bus, with answers the test can hold back."""
         def __init__(self, settings: Path):
-            self.power, self.sensors = FakePower(), FakeSensors()
-            self.controller = Controller(self.sensors, self.power, FakePlayer(), FAKE_ANIMATIONS,
+            self.power, self.sensors = FakePower(self.changed), FakeSensors()
+            self.connection = Gio.bus_get_sync(Gio.BusType.SESSION)
+            self.controller = Controller(self.sensors, self.power, FakePlayer(), ANIMATIONS,
                                          settings, self.changed)
             self.commands, self.reads = [], 0
             self.hold, self.held = False, []
-            self.connection = Gio.bus_get_sync(Gio.BusType.SESSION)
             interface = Gio.DBusNodeInfo.new_for_xml(bus.XML).interfaces[0]
             self.object = self.connection.register_object(bus.PATH, interface, self.handle, None, None)
             self.start()
@@ -100,14 +106,19 @@ if os.environ.get(INSIDE):
             if method == "SetLighting":
                 value = json.loads(value)
             self.commands.append((method, value))
-            call = {"SetProfile": self.controller.set_profile, "SetLighting": self.controller.set_lighting,
-                    "SetChargeLimit": self.controller.set_charge_limit,
-                    "SetPauseOnBattery": self.controller.set_pause_on_battery}[method]
+            def done(error=None):
+                if error:
+                    invocation.return_dbus_error(bus.NAME + ".Error", error)
+                else:
+                    invocation.return_value(None)
             try:
-                call(value)
-                invocation.return_value(None)
+                match method:
+                    case "SetProfile": self.controller.set_profile(value, done)
+                    case "SetChargeLimit": self.controller.set_charge_limit(value, done)
+                    case "SetLighting": done(self.controller.set_lighting(value))
+                    case "SetPauseOnBattery": done(self.controller.set_pause_on_battery(value))
             except HardwareError as error:
-                invocation.return_dbus_error(bus.NAME + ".Error", str(error))
+                done(str(error))
 
         def release(self):
             self.hold = False
@@ -123,7 +134,7 @@ if os.environ.get(INSIDE):
             self.addCleanup(lambda: self.service.connection.unregister_object(self.service.object))
             self.addCleanup(self.service.stop)
             self.window = Window(app)
-            self.addCleanup(lambda: (self.window.destroy(), spin(50)))
+            self.addCleanup(lambda: (self.window.close(), spin(100)))  # closing sends a pending choice
             self.window.present()
             self.wait_for(lambda: self.sees("64%"))
 
@@ -159,8 +170,8 @@ if os.environ.get(INSIDE):
             return next(self.widgets(Gtk.CheckButton, self.row(title)))
 
         def test_following_the_service_sends_nothing_back(self):
-            self.service.controller.set_profile("performance")
-            self.service.controller.set_charge_limit(False)
+            self.service.power.set_profile("performance", print_error)
+            self.service.power.set_charge_limit(False, print_error)
             self.service.controller.set_pause_on_battery(False)
             self.service.controller.set_lighting({**RED, "colors": [[255, 0, 0], [0, 255, 0]] * 2})
             self.open("performance")
@@ -178,9 +189,7 @@ if os.environ.get(INSIDE):
             self.assertEqual(self.service.commands, [])
 
         def test_failed_command_explains_and_restores(self):
-            def refuse(_):
-                raise HardwareError("The battery refused")
-            self.service.power.set_charge_limit = refuse
+            self.service.power.set_charge_limit = lambda _, done: done("The battery refused")
             self.open("battery")
             self.row("Limit charging").set_active(False)
             self.wait_for(lambda: self.sees("The battery refused"))
@@ -258,11 +267,9 @@ if os.environ.get(INSIDE):
             self.wait_for(lambda: self.service.reads > before, seconds=1)
 
         def test_missing_values_say_unavailable(self):
-            def fail():
-                raise HardwareError("TuneD is not running")
             self.service.sensors.read = Reading
-            self.service.power.profile = fail
-            self.service.power.charge_limit = lambda: None
+            self.service.power.profile = self.service.power.charge_limit = None
+            self.service.power.errors = {"power": "TuneD is not running"}
             self.service.changed()
             self.wait_for(lambda: self.sees("TuneD is not running"))
             for page in ("home", "battery", "performance"):
@@ -272,6 +279,30 @@ if os.environ.get(INSIDE):
             self.assertFalse(self.row("Limit charging").is_sensitive())
             self.assertEqual(self.service.commands, [])
 
+        def test_another_tuned_profile_still_allows_choosing(self):
+            self.service.power.profile = None
+            self.service.changed()
+            self.open("performance")
+            self.wait_for(lambda: self.sees("Another TuneD profile is active"))
+            self.mode("Balanced").set_active(True)
+            self.wait_for(lambda: self.service.power.profile == "balanced")
+
+        def test_backlight_returns_to_the_last_choice(self):
+            self.service.controller.set_lighting({"kind": "animated", "id": "aurora", "brightness": 1})
+            self.service.controller.set_lighting({"kind": "off"})
+            self.open("keyboard")
+            self.wait_for(lambda: self.sees("Backlight off"))
+            self.row("Backlight").set_active(True)
+            self.wait_for(lambda: self.service.commands)
+            self.assertEqual(self.service.commands[0][1], {"kind": "animated", "id": "aurora", "brightness": 1})
+
+        def test_keyboard_error_offers_another_try(self):
+            self.service.controller.set_lighting({"kind": "animated", "id": "aurora", "brightness": 2})
+            self.service.controller.keyboard_failed("The keyboard was unplugged")
+            self.wait_for(lambda: self.sees("The keyboard was unplugged"))
+            self.button("Try Again").emit("clicked")
+            self.wait_for(lambda: not self.sees("The keyboard was unplugged"))
+
         def test_paused_animation_is_explained(self):
             self.service.controller.set_condition("battery", True)
             self.service.controller.set_lighting({"kind": "animated", "id": "aurora", "brightness": 2})
@@ -279,8 +310,8 @@ if os.environ.get(INSIDE):
             self.wait_for(lambda: self.sees("Aurora is paused because the laptop is on battery"))
 
         def test_unknown_animation_can_be_chosen(self):
-            new = type(FAKE_ANIMATIONS["aurora"])(id="plasma", name="Plasma")
-            self.service.controller._animations = {**FAKE_ANIMATIONS, "plasma": new}
+            new = replace(ANIMATIONS["aurora"], id="plasma", name="Plasma")
+            self.service.controller._animations = {**ANIMATIONS, "plasma": new}
             self.service.changed()
             self.open("keyboard")
             self.wait_for(lambda: self.sees("Plasma"))
@@ -289,11 +320,11 @@ if os.environ.get(INSIDE):
             self.assertEqual(self.service.commands[0][1]["id"], "plasma")
 
         def test_home_suggests_leaving_performance_on_battery(self):
-            self.service.controller.set_profile("performance")
+            self.service.power.set_profile("performance", print_error)
             self.wait_for(lambda: self.sees("Performance is on while on battery"))
             self.button("Use Balanced").emit("clicked")
             self.wait_for(lambda: not self.sees("Performance is on while on battery"))
-            self.assertEqual(self.service.power.profile(), "balanced")
+            self.assertEqual(self.service.power.profile, "balanced")
 
 
 if __name__ == "__main__":

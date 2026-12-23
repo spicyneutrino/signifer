@@ -60,7 +60,7 @@ _SUNSET = ((255, 150, 15), (255, 65, 0), (255, 15, 60), (95, 0, 150))
 def _sunset(t):
     def sky(z):
         p = 1.5 + 1.05 * math.sin(t * .35) + (z - 1.5) * .3
-        i = int(p)
+        i = min(int(p), 2)
         return _mix(_SUNSET[i], _SUNSET[i + 1], p - i)
     return _colors(sky(z) for z in range(4))
 

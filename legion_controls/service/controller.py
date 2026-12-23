@@ -21,41 +21,35 @@ class Controller:
         self.errors: dict[str, str] = {}
         try:
             self._settings = config.load(settings_path)
-        except (ValueError, OSError) as error:
+        except ValueError as error:
             self._settings = config.Settings()
-            self.errors["config"] = f"Settings could not be read, using defaults: {error}"
+            kept = config.set_aside(settings_path)
+            self.errors["config"] = f"Settings were damaged and are now in {kept}: {error}"
+        except OSError as error:
+            self._settings = config.Settings()
+            self.errors["config"] = f"Settings could not be read: {error}"
 
     def state(self) -> dict:
-        errors = dict(self.errors)
-
-        def ask(topic, question):
-            try:
-                return question()
-            except HardwareError as error:
-                errors[topic] = str(error)
-                return None
-
-        lighting = self._settings.lighting
+        lighting, last_lit = self._settings.lighting, self._settings.last_lit
         return {
             "reading": asdict(self._sensors.read()),
-            "profile": ask("power", self._power.profile),
-            "charge_limit": ask("battery", self._power.charge_limit),
+            "profile": self._power.profile,
+            "charge_limit": self._power.charge_limit,
             "lighting": lighting and lighting_to_dict(lighting),
+            "last_lit": last_lit and lighting_to_dict(last_lit),
             "paused": self._pause_reasons(),
             "pause_on_battery": self._settings.pause_on_battery,
             "animations": [{"id": a.id, "name": a.name} for a in self._animations.values()],
-            "errors": errors,
+            "errors": {**self.errors, **self._power.errors},
         }
 
-    def set_profile(self, profile: str) -> None:
+    def set_profile(self, profile: str, done: Callable[[str | None], None]) -> None:
         if profile not in PROFILES:
             raise ValueError(f"unknown power mode {profile!r}")
-        self._power.set_profile(profile)
-        self._changed()
+        self._power.set_profile(profile, done)
 
-    def set_charge_limit(self, enabled: bool) -> None:
-        self._power.set_charge_limit(enabled)
-        self._changed()
+    def set_charge_limit(self, enabled: bool, done: Callable[[str | None], None]) -> None:
+        self._power.set_charge_limit(enabled, done)
 
     def set_lighting(self, data: object) -> None:
         lighting = lighting_from_dict(data)
@@ -63,6 +57,8 @@ class Controller:
             raise ValueError(f"unknown animation {lighting.id!r}")
         self._show(lighting)
         self._settings.lighting = lighting
+        if not isinstance(lighting, Off):
+            self._settings.last_lit = lighting
         self._save()
 
     def set_pause_on_battery(self, enabled: bool) -> None:
@@ -82,8 +78,8 @@ class Controller:
             return
         try:
             self._show(self._settings.lighting)
-        except (HardwareError, ValueError):
-            pass  # recorded in errors by keyboard_failed or below
+        except HardwareError as error:
+            self.errors["keyboard"] = str(error)
         self._changed()
 
     def keyboard_failed(self, message: str) -> None:
@@ -92,19 +88,15 @@ class Controller:
         self._changed()
 
     def _show(self, lighting: Lighting) -> None:
-        try:
-            match lighting:
-                case Off():
-                    self._player.show(Builtin("static", BLACK))
-                case Builtin():
-                    self._player.show(lighting)
-                case Animated(id, brightness):
-                    if id not in self._animations:
-                        raise HardwareError(f"The saved animation {id!r} no longer exists")
-                    self._player.play(self._animations[id], brightness)
-        except HardwareError as error:
-            self.errors["keyboard"] = str(error)
-            raise
+        match lighting:
+            case Off():
+                self._player.show(Builtin("static", BLACK))
+            case Builtin():
+                self._player.show(lighting)
+            case Animated(id, brightness):
+                if id not in self._animations:
+                    raise HardwareError(f"The saved animation {id!r} no longer exists")
+                self._player.play(self._animations[id], brightness)
         self.errors.pop("keyboard", None)
         self._player.set_paused(bool(self._pause_reasons(lighting)))
 

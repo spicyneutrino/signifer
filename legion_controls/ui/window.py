@@ -42,6 +42,8 @@ class Window(Adw.ApplicationWindow):
             self.views.add_titled_with_icon(page, name, title, icon)
 
         self._banner = Adw.Banner()
+        self._banner.connect("button-clicked", lambda _: self._send(
+            self._client.set_lighting, self.state["lighting"]))
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         content.append(self._banner)
         content.append(self.views)
@@ -110,6 +112,7 @@ class Window(Adw.ApplicationWindow):
         errors = self.state["errors"]
         if errors:
             self._banner.set_title("\n".join(errors.values()))
+            self._banner.set_button_label("Try Again" if "keyboard" in errors else None)
         self._banner.set_revealed(bool(errors))
 
     def _show(self, name):
@@ -152,6 +155,8 @@ class Window(Adw.ApplicationWindow):
             return
         self._generation += 1
         self.state = {**self.state, "lighting": lighting, "paused": []}
+        if lighting["kind"] != "off":
+            self.state["last_lit"] = lighting
         self._render()
         if self._settling:
             GLib.source_remove(self._settling)

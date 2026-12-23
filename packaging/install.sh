@@ -29,7 +29,7 @@ mkdir -p "$staging" "$data"/{applications,systemd/user,dbus-1/services} "$icons/
 trap 'rm -rf "$staging"' EXIT
 cp -R "$packaging/../legion_controls" "$staging/"
 find "$staging" -name __pycache__ -prune -exec rm -rf {} +
-/usr/bin/python3 -m compileall -q "$staging/legion_controls"
+/usr/bin/python3 -I -m compileall -q "$staging/legion_controls"
 cp "$packaging/org.legioncontrols.App.svg" "$staging/"
 
 # systemd: C-style escapes inside quotes, and %% for a literal percent sign.
