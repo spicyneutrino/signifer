@@ -922,6 +922,70 @@ if os.environ.get(INSIDE):
                 self.open("keyboard")
                 self.wait_for(lambda: self.sees(text))
 
+        def test_keyboard_picture_moves_with_the_lighting(self):
+            c = self.service.controller
+            c.set_animations([SPARKS])
+            c.set_lighting(RED)
+            self.open("keyboard")
+            page = self.window._pages["keyboard"][0]
+            picture = page._preview
+            self.wait_for(lambda: picture.playing)
+            timer, first = picture._timer, picture._frame
+            self.wait_for(lambda: picture._frame != first)
+            self.window.refresh()
+            spin(300)
+            self.assertEqual(picture._timer, timer)  # reading the same state again does not begin it again
+            self.assertEqual(picture._look[0], RED["colors"])
+            self.open("home")
+            self.wait_for(lambda: not picture.playing)
+            self.open("keyboard")
+            self.wait_for(lambda: picture.playing)
+            for lighting in ({**RED, "effect": "static"}, {"kind": "off"}):
+                c.set_lighting(lighting)
+                self.wait_for(lambda: not picture.playing)
+                c.set_lighting({"kind": "animated", "id": "my-sparks"})
+                self.wait_for(lambda: picture.playing)
+            c._lights.set_condition("locked", True)
+            self.window.refresh()
+            self.wait_for(lambda: not picture.playing)
+            self.assertIsNone(picture._frame)
+
+        def test_tile_plays_while_looked_at_and_chooses_nothing(self):
+            self.service.controller.set_animations([SPARKS])
+            self.open("keyboard")
+            self.wait_for(lambda: self.sees("Sparks"))
+            for name in ("Wave Left", "Breathing", "Aurora", "Sparks"):
+                for flag in (Gtk.StateFlags.PRELIGHT, Gtk.StateFlags.FOCUS_VISIBLE):
+                    with self.subTest(name=name, flag=flag):
+                        tile = self.button(name, Gtk.ToggleButton)
+                        still = tile.swatch._colors
+                        tile.cell.set_state_flags(flag, False)
+                        self.assertTrue(tile.swatch.playing)
+                        first = tile.swatch._frame
+                        self.wait_for(lambda: tile.swatch._frame != first)
+                        tile.cell.unset_state_flags(flag)
+                        self.assertFalse(tile.swatch.playing)
+                        self.assertIsNone(tile.swatch._frame)
+                        self.assertEqual(tile.swatch._colors, still)
+            tile.cell.set_state_flags(Gtk.StateFlags.PRELIGHT, False)
+            self.service.controller.set_animations([])  # the tile goes away while it plays
+            self.wait_for(lambda: not self.sees("Sparks"))
+            self.assertFalse(tile.swatch.playing)
+            spin(300)
+            self.assertEqual(self.service.commands, [])
+
+        def test_pictures_stand_still_when_animations_are_off(self):
+            settings = Gtk.Settings.get_default()
+            self.addCleanup(settings.set_property, "gtk-enable-animations", True)
+            self.service.controller.set_lighting(RED)
+            self.open("keyboard")
+            picture, tile = self.window._pages["keyboard"][0]._preview, self.button("Aurora", Gtk.ToggleButton)
+            self.wait_for(lambda: picture.playing)
+            settings.set_property("gtk-enable-animations", False)
+            self.wait_for(lambda: not picture.playing)
+            tile.cell.set_state_flags(Gtk.StateFlags.PRELIGHT, False)
+            self.assertFalse(tile.swatch.playing)
+
         def test_scene_with_auto_ripple_is_marked(self):
             c, id = self.service.controller, "ripple-auto"
             c._animations[id] = replace(ANIMATIONS["aurora"], id=id, name="Auto Ripple")

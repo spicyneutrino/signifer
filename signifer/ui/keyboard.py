@@ -3,6 +3,7 @@ from gi.repository import Adw, Gdk, GLib, Graphene, Gsk, Gtk, Pango
 
 from ..model import MY_COLORS
 from .pages import Page, add_button, group, match_rows
+from .previews import preview
 
 MINE = "ripple-own"  # the animation with the user's own two colors
 ZONES = ("Left", "Center left", "Center right", "Number pad")
@@ -12,7 +13,7 @@ ARROWS = {"wave-left": "go-previous-symbolic", "wave-right": "go-next-symbolic"}
 COLORED = ("static", "breath")
 RAINBOW = ((255, 60, 60), (240, 200, 40), (40, 210, 130), (70, 110, 255))
 DARK = ((0, 0, 0),) * 4
-# What each animation roughly looks like. The service sends only ids and names.
+# What each animation roughly looks like while its picture stands still.
 PALETTES = {
     "aurora": ((0, 224, 120), (0, 200, 200), (30, 90, 255), (110, 60, 220)),
     "candle": ((205, 80, 10), (255, 140, 40), (230, 100, 20), (170, 60, 8)),
@@ -63,6 +64,7 @@ KEYS = ((1,) * 19, (1,) * 13 + (2,) + (1,) * 4, (1.5,) + (1,) * 12 + (1.5,) + (1
         (1.75,) + (1,) * 11 + (2.25,) + (1,) * 4, (2.25,) + (1,) * 10 + (2.75,) + (1,) * 4,
         (1, 1, 1, 1.25, 5.5, 1.25, 1, 1, 1, 1, 2, 1, 1))
 UNITS = 19
+MARGIN = 0.018  # around the keys, as a part of the width
 
 
 def rgba(color, dim=1.0, alpha=1.0) -> Gdk.RGBA:
@@ -95,12 +97,54 @@ def rounded(area, radius) -> Gsk.RoundedRect:
     return result
 
 
-class Preview(Gtk.Widget):
+class Moving(Gtk.Widget):
+    """A picture that can play an animation while it is on screen."""
+
+    def __init__(self, **properties):
+        super().__init__(**properties)
+        self._frame = None  # the colors to show instead of the still ones
+        self._timer = 0
+        self.connect("unmap", lambda _: self.stop())
+
+    @property
+    def playing(self) -> bool:
+        return bool(self._timer)
+
+    def play(self, animation):
+        self.stop()
+        if not animation or not self.get_mapped() or not Adw.get_enable_animations(self):
+            return
+        began = GLib.get_monotonic_time()
+
+        def draw():
+            if self.get_root().is_suspended() or not Adw.get_enable_animations(self):
+                self._timer = 0
+                self._show_frame(None)
+                return GLib.SOURCE_REMOVE
+            self._show_frame(animation.render((GLib.get_monotonic_time() - began) / 1_000_000))
+            return GLib.SOURCE_CONTINUE
+        self._timer = GLib.timeout_add(1000 // animation.fps, draw)
+        draw()
+
+    def stop(self):
+        if self._timer:
+            GLib.source_remove(self._timer)
+            self._timer = 0
+        self._show_frame(None)
+
+    def _show_frame(self, frame):
+        if frame != self._frame:
+            self._frame = frame
+            self.queue_draw()
+
+
+class Preview(Moving):
     """The keyboard with each zone lit in its color."""
 
     def __init__(self):
         super().__init__(accessible_role=Gtk.AccessibleRole.IMG, hexpand=True)
         self._look = self._description = None
+        self._drawn_size, self._zones = None, []
 
     def show_colors(self, colors, dim, description):
         if self._look != (colors, dim):
@@ -122,10 +166,29 @@ class Preview(Gtk.Widget):
     def do_snapshot(self, snapshot):
         width, height = self.get_width(), self.get_height()
         colors, dim = self._look
+        colors = self._frame or colors
+        if self._drawn_size != (width, height):
+            self._drawn_size, self._zones = (width, height), self._draw_keys(width, height)
+        unit = width * (1 - 2 * MARGIN) / UNITS
         deck = rect(0, 0, width, height)
-        snapshot.push_rounded_clip(rounded(deck, width * 0.018))
+        snapshot.push_rounded_clip(rounded(deck, width * MARGIN))
         snapshot.append_color(rgba((24, 24, 28)), deck)
-        margin = width * 0.018
+        for (keycaps, legends), color in zip(self._zones, colors):
+            lit = any(color)
+            if lit:
+                snapshot.push_blur(unit * 0.3)
+                snapshot.append_fill(keycaps, Gsk.FillRule.WINDING, rgba(color, dim))
+                snapshot.append_stroke(keycaps, Gsk.Stroke.new(unit * 0.2), rgba(color, dim))
+                snapshot.pop()
+            snapshot.append_fill(keycaps, Gsk.FillRule.WINDING,
+                                 rgba(color, dim * 0.3) if lit else rgba((52, 52, 58)))
+            snapshot.append_fill(legends, Gsk.FillRule.WINDING,
+                                 rgba(color, dim) if lit else rgba((78, 78, 86)))
+        snapshot.pop()
+
+    def _draw_keys(self, width, height):
+        """The outlines of the keys and of their letters, for each zone."""
+        margin = width * MARGIN
         unit, row_height = (width - 2 * margin) / UNITS, (height - 2 * margin) / len(KEYS)
         gap = unit * 0.07
         zones = [(Gsk.PathBuilder(), Gsk.PathBuilder()) for _ in ZONES]
@@ -141,22 +204,10 @@ class Preview(Gtk.Widget):
                     margin + (x + size / 2 - 0.15) * unit, margin + (row + 0.42) * row_height,
                     unit * 0.3, row_height * 0.16), unit * 0.06))
                 x += size
-        for (keycaps, legends), color in zip(zones, colors):
-            path = keycaps.to_path()
-            lit = any(color)
-            if lit:
-                snapshot.push_blur(unit * 0.3)
-                snapshot.append_fill(path, Gsk.FillRule.WINDING, rgba(color, dim))
-                snapshot.append_stroke(path, Gsk.Stroke.new(unit * 0.2), rgba(color, dim))
-                snapshot.pop()
-            snapshot.append_fill(path, Gsk.FillRule.WINDING,
-                                 rgba(color, dim * 0.3) if lit else rgba((52, 52, 58)))
-            snapshot.append_fill(legends.to_path(), Gsk.FillRule.WINDING,
-                                 rgba(color, dim) if lit else rgba((78, 78, 86)))
-        snapshot.pop()
+        return [(keycaps.to_path(), legends.to_path()) for keycaps, legends in zones]
 
 
-class Swatch(Gtk.Widget):
+class Swatch(Moving):
     """A small picture of one effect or animation."""
 
     def __init__(self, colors, effect=None):
@@ -171,18 +222,19 @@ class Swatch(Gtk.Widget):
     def do_snapshot(self, snapshot):
         width, height = self.get_width(), self.get_height()
         area = rect(0, 0, width, height)
+        colors = self._frame or self._colors
         snapshot.push_rounded_clip(rounded(area, 8))
         if self._effect in COLORED:
-            for zone, color in enumerate(self._colors):
+            for zone, color in enumerate(colors):
                 snapshot.append_color(rgba(color), rect(zone * width / 4, 0, width / 4 + 1, height))
         else:
             across = self._effect != "smooth"  # a color cycle changes every zone together
-            stops = [Gsk.ColorStop() for _ in self._colors]
-            for index, (stop, color) in enumerate(zip(stops, self._colors)):
+            stops = [Gsk.ColorStop() for _ in colors]
+            for index, (stop, color) in enumerate(zip(stops, colors)):
                 stop.offset, stop.color = index / (len(stops) - 1), rgba(color)
             snapshot.append_linear_gradient(area, Graphene.Point().init(0, 0), Graphene.Point().init(
                 width if across else 0, 0 if across else height), stops)
-        if self._effect == "breath":
+        if self._effect == "breath" and not self._frame:
             clear, dark = Gsk.ColorStop(), Gsk.ColorStop()
             clear.offset, clear.color = 0.1, rgba((0, 0, 0), alpha=0)
             dark.offset, dark.color = 1, rgba((0, 0, 0), alpha=0.85)
@@ -200,6 +252,8 @@ class KeyboardPage(Page):
                          "speed": 2, "brightness": 2}  # what choosing an effect starts from
         self._last = self._first = self._builtin  # what turning the light back on restores
         self._pair = [list(color) for color in MY_COLORS]  # the colors of My Ripple
+        self._own = {}  # the user's animations by id
+        self._moving = self._played = None  # the lighting to play on the keyboard, and what plays
 
         self._preview = Preview()
         self._caption = Gtk.Label(wrap=True, justify=Gtk.Justification.CENTER)
@@ -256,12 +310,13 @@ class KeyboardPage(Page):
         self._effect_tiles = {}
         self._own_colors = {effect: Swatch(RAINBOW, effect) for effect in COLORED}
         for effect, name in EFFECTS.items():
-            picture = Gtk.Overlay(child=self._own_colors.get(effect) or Swatch(RAINBOW, effect))
+            swatch = self._own_colors.get(effect) or Swatch(RAINBOW, effect)
+            picture = Gtk.Overlay(child=swatch)
             if effect in ARROWS:
                 picture.add_overlay(Gtk.Image(icon_name=ARROWS[effect], pixel_size=24,
                                               halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER))
             self._effect_tiles[effect] = self._add_tile(
-                self._effects, name, picture, lambda e=effect: {**self._builtin, "effect": e})
+                self._effects, name, picture, swatch, lambda e=effect: {**self._builtin, "effect": e})
         self._animations = self._gallery()
         self._animation_tiles = {}
         new = add_button("New Animation", window.edit_animation)
@@ -278,6 +333,7 @@ class KeyboardPage(Page):
         self._missing = group(Adw.ActionRow(title="No keyboard lighting that this app can control was found", subtitle=(
             "It works with the four-zone keyboards of Legion, LOQ and IdeaPad Gaming laptops")))
         super().__init__(self._missing, *self._controls)
+        self._preview.connect("map", lambda _: self._play())
 
     def update(self, state):
         self._missing.set_visible(not state["keyboard"])
@@ -288,7 +344,7 @@ class KeyboardPage(Page):
         kind = lighting["kind"]
         effect = lighting.get("effect")
         names = {a["id"]: a["name"] for a in state["animations"]}
-        own = {a["id"]: a for a in state["own_animations"]}
+        own = self._own = {a["id"]: a for a in state["own_animations"]}
         self._last = state["last_lit"] or self._first
         if self._last["kind"] == "builtin":
             self._builtin = self._last
@@ -336,6 +392,16 @@ class KeyboardPage(Page):
             name = FOLLOWS.get(lighting.get("id"), name)
         self._caption.set_label(name)
         self._preview.show_colors(shown, 1 if self._last["brightness"] == 2 else 0.6, f"Keyboard preview: {name}")
+        self._moving = None if state["paused"] or lighting.get("id") in FOLLOWS else lighting
+        self._play()
+
+    def _play(self):
+        """The same lighting plays on. It begins again only after something stopped it."""
+        lighting = self._moving
+        wanted = lighting and ({**lighting, "brightness": None}, self._own.get(lighting.get("id")))
+        if wanted != self._played or not self._preview.playing:
+            self._played = wanted
+            self._preview.play(lighting and preview(lighting, self._own))
 
     def _look(self, id, own):
         if id != MINE:
@@ -351,13 +417,13 @@ class KeyboardPage(Page):
 
     def _add_animation(self, id, own):
         swatch = Swatch(UNKNOWN)
-        tile = self._add_tile(self._live if id in FOLLOWS else self._animations, "", swatch, lambda: {
+        tile = self._add_tile(self._live if id in FOLLOWS else self._animations, "", swatch, swatch, lambda: {
             "kind": "animated", "id": id, "brightness": self._last["brightness"],
             **({"colors": self._pair} if id == MINE else {})})
         if id in FOLLOWS:
             tile.cell.set_tooltip_text(FOLLOWS[id])
             tile.cell.update_property([Gtk.AccessibleProperty.DESCRIPTION], [FOLLOWS[id]])
-        tile.swatch, tile.edit = swatch, None
+        tile.edit = None
         if own:
             tile.edit = Gtk.Button(icon_name="document-edit-symbolic", css_classes=["osd", "circular", "edit"],
                                    halign=Gtk.Align.END, valign=Gtk.Align.START)
@@ -377,7 +443,7 @@ class KeyboardPage(Page):
             tile.edit.set_tooltip_text(f"Edit {name}")
             tile.edit.update_property([Gtk.AccessibleProperty.LABEL], [f"Edit {name}"])
 
-    def _add_tile(self, gallery, name, picture, lighting):
+    def _add_tile(self, gallery, name, picture, swatch, lighting):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         label = Gtk.Label(label=name, ellipsize=Pango.EllipsizeMode.END, max_width_chars=12)
         box.append(picture)
@@ -385,12 +451,20 @@ class KeyboardPage(Page):
         # The gallery moves focus between its cells with the arrow keys, so the button inside takes none.
         tile = Gtk.ToggleButton(child=box, group=self._no_tile, css_classes=["flat", "tile"], focusable=False)
         cell = Gtk.FlowBoxChild(child=tile)
-        tile.name, tile.cell, cell.tile = label, cell, tile
+        tile.name, tile.cell, tile.swatch, cell.tile = label, cell, swatch, tile
         cell.update_property([Gtk.AccessibleProperty.LABEL], [name])
         cell.update_state([Gtk.AccessibleState.SELECTED], [0])
         tile.connect("notify::active", lambda t, _: cell.update_state(
             [Gtk.AccessibleState.SELECTED], [int(t.get_active())]))
         tile.connect("toggled", lambda t: t.get_active() and self._choose(lighting(), cell))
+        # Under the pointer, or reached with the keyboard. Focus from a click would play for as long as it stays.
+        looked_at = Gtk.StateFlags.PRELIGHT | Gtk.StateFlags.FOCUS_VISIBLE
+
+        def follow(cell, before):
+            now = bool(cell.get_state_flags() & looked_at)
+            if now != bool(before & looked_at):
+                swatch.play(preview(lighting(), self._own) if now else None)
+        cell.connect("state-flags-changed", follow)
         gallery.append(cell)
         return tile
 
