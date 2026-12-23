@@ -23,18 +23,20 @@ app=$data/signifer
 staging=$app/.staging
 icons=$data/icons/hicolor
 command=$HOME/.local/bin/signifer
+uuid=signifer@spicyneutrino.github.io
+extension=$data/gnome-shell/extensions/$uuid
 marker="# Made by the Signifer installer."  # uninstall.sh looks for this line too
 
 # Prepare everything first, so a failure here leaves the installed version alone.
 rm -rf "$staging"
-mkdir -p "$staging" "$data"/{applications,systemd/user,dbus-1/services} "$icons/scalable/apps" "${command%/*}"
+mkdir -p "$staging" "$data"/{applications,systemd/user,dbus-1/services} "$icons/scalable/apps" "${command%/*}" "${extension%/*}"
 trap 'rm -rf "$staging"' EXIT
 cp -R "$packaging/../signifer" "$staging/"
 find "$staging" -name __pycache__ -prune -exec rm -rf {} +
 /usr/bin/python3 -I -m compileall -q "$staging/signifer"
 cp "$packaging/io.github.spicyneutrino.Signifer.svg" "$packaging/setup-cooling.sh" \
     "$packaging/setup-advanced.sh" "$packaging/setup-typing.sh" "$packaging/signifer-helper" "$staging/"
-cp -R "$packaging/tuned" "$packaging/typing" "$staging/"
+cp -R "$packaging/tuned" "$packaging/typing" "$packaging/shell-extension" "$staging/"
 
 # systemd: C-style escapes inside quotes, and %% for a literal percent sign.
 path=${app//\\/\\\\}
@@ -104,8 +106,9 @@ if [[ -e $app/signifer ]]; then
 else
     mv -T "$staging/signifer" "$app/signifer"
 fi
-rm -rf "$app/tuned" "$app/typing"
+rm -rf "$app/tuned" "$app/typing" "$extension"
 mv "$staging/tuned" "$staging/typing" "$app/"
+mv -T "$staging/shell-extension" "$extension"
 mv -f "$staging/setup-cooling.sh" "$staging/setup-advanced.sh" "$staging/setup-typing.sh" "$staging/signifer-helper" "$app/"
 mv -f "$staging/io.github.spicyneutrino.Signifer.svg" "$icons/scalable/apps/"
 mv -f "$staging/signifer.service" "$data/systemd/user/"
@@ -119,6 +122,7 @@ else
 fi
 touch "$icons"  # GTK ignores an icon cache older than this folder.
 echo "Installed in $app"
+echo "For scenes in GNOME's Quick Settings, log out and in once, then run: gnome-extensions enable $uuid"
 
 keyboard=missing
 for device in /sys/class/hidraw/*; do

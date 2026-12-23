@@ -1,3 +1,4 @@
+import json
 import os
 import shlex
 import shutil
@@ -11,6 +12,7 @@ from gi.repository import GLib
 REPO = Path(__file__).resolve().parent.parent
 SETTINGS = ".config/signifer/config.json"
 COMMAND = ".local/bin/signifer"
+EXTENSION = ".local/share/gnome-shell/extensions/signifer@spicyneutrino.github.io"
 
 
 class PackagingTest(unittest.TestCase):
@@ -115,6 +117,22 @@ class PackagingTest(unittest.TestCase):
         extra.unlink()
         self.run_script("install.sh", "--no-start")
         self.assertFalse([name for name in self.files() if "old_module" in name])
+
+    def test_extension_is_installed_upgraded_and_removed(self):
+        self.write(".local/share/gnome-shell/extensions/other@example.org/extension.js")
+        before = self.files()
+        extra = self.source / "packaging/shell-extension/old.js"
+        extra.write_text("")
+        folder = self.home / EXTENSION
+        self.assertIn(f"gnome-extensions enable {folder.name}", self.run_script("install.sh", "--no-start").stdout)
+        self.assertTrue((folder / "old.js").exists())
+        extra.unlink()
+        self.run_script("install.sh", "--no-start")
+        self.assertEqual({p.name for p in folder.iterdir()}, {"extension.js", "metadata.json"})
+        self.assertEqual(json.loads((folder / "metadata.json").read_text())["uuid"], folder.name)
+        self.run_script("uninstall.sh", "--no-start")
+        self.assertEqual(self.files(), before)
+        self.assertFalse(folder.exists())
 
     def test_failed_upgrade_keeps_the_installed_version(self):
         self.run_script("install.sh", "--no-start")

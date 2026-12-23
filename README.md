@@ -108,6 +108,17 @@ Shortcuts > Custom Shortcuts**, add a shortcut, and enter this command with your
 
 Holding the keys down switches the light or the mode only once. If a command fails, it says why and its exit code is not zero.
 
+### Scenes in Quick Settings
+
+On GNOME, your scenes can also be in the Quick Settings menu at the top right of the screen. The installer copies a
+small [extension](packaging/shell-extension) for that, but does not turn it on. Log out and in once, then run:
+
+```sh
+gnome-extensions enable signifer@spicyneutrino.github.io
+```
+
+It has been tested on GNOME 51. For GNOME 49 and 50, only the code it relies on was checked.
+
 ### Smart Cooling
 
 Smart Cooling eases the CPU off when it stays hot, then returns to your power mode. On a Legion 5 16IRX9 in light

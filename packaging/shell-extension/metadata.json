@@ -1,0 +1,7 @@
+{
+  "uuid": "signifer@spicyneutrino.github.io",
+  "name": "Signifer Scenes",
+  "description": "Applies Signifer’s scenes from Quick Settings",
+  "url": "https://github.com/spicyneutrino/signifer",
+  "shell-version": ["49", "50", "51"]
+}
