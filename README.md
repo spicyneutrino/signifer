@@ -77,8 +77,8 @@ There are no fan curves: the standard kernel does not support them on this lapto
 
 ### If power modes stop changing
 
-TuneD, the system's power mode service, crashes after roughly 85 to 100 mode changes. The app tells you when that
-has happened. Restart the laptop, or run `sudo systemctl restart tuned`.
+TuneD, the system's power mode service, crashes after roughly 85 to 100 mode changes. The app tells you within
+a minute. Restart the laptop, or run `sudo systemctl restart tuned`.
 
 ### If the keyboard is not writable
 
