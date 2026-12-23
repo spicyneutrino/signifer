@@ -52,7 +52,7 @@ class KeyboardTest(unittest.TestCase):
         device.mkdir(parents=True)
         (device / "uevent").write_text(f"DRIVER=hid-generic\nHID_ID={hid_id}\n")
         (device / "report_descriptor").write_bytes(descriptor)
-        (self.root / "dev" / name).touch()
+        (self.root / "dev" / name).touch(0o200)  # setup-typing.sh --private allows only writing
 
     def remove(self, name):
         (self.root / "sys/class/hidraw" / name / "device/uevent").unlink()

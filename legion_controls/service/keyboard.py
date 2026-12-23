@@ -45,7 +45,7 @@ class Keyboard:
 
     def _write(self, message: bytes) -> None:
         if self._fd is None:
-            self._fd = os.open(self._find(), os.O_RDWR)
+            self._fd = os.open(self._find(), os.O_WRONLY)  # reading would show key presses
         fcntl.ioctl(self._fd, _set_feature(len(message)), message)
 
     def _find(self) -> Path:
