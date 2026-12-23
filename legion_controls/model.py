@@ -1,5 +1,6 @@
 """Data shared by the service and the window. Everything crosses D-Bus as JSON."""
-from dataclasses import asdict, dataclass
+import re
+from dataclasses import asdict, dataclass, fields
 
 PROFILES = ("power-saver", "balanced", "performance")
 EFFECTS = ("static", "breath", "smooth", "wave-left", "wave-right")
@@ -84,3 +85,86 @@ def lighting_from_dict(data: object) -> Lighting:
         return cls(**fields)
     except (KeyError, TypeError) as error:
         raise ValueError(f"invalid lighting: {error}") from error
+
+
+@dataclass(frozen=True)
+class Scene:
+    """Settings applied together. None means leave that one alone."""
+    id: str
+    name: str
+    profile: str | None = None
+    refresh_hz: int | None = None
+    lighting: Lighting | None = None
+    charge_limit: bool | None = None
+
+    def __post_init__(self):
+        if not isinstance(self.id, str) or not re.fullmatch(r"[a-z0-9-]{1,40}", self.id):
+            raise ValueError("a scene id uses lowercase letters, numbers and dashes")
+        if not isinstance(self.name, str) or not self.name.strip() or len(self.name) > 40:
+            raise ValueError("a scene needs a name of at most 40 characters")
+        if self.profile is not None and self.profile not in PROFILES:
+            raise ValueError(f"unknown power mode {self.profile!r}")
+        if self.refresh_hz is not None and (type(self.refresh_hz) is not int or not 1 <= self.refresh_hz <= 1000):
+            raise ValueError("refresh rate must be a whole number")
+        if self.charge_limit is not None and type(self.charge_limit) is not bool:
+            raise ValueError("charge limit must be true or false")
+
+
+TRIGGERS = ("game", "battery_below", "time", "battery", "ac")  # strongest first
+
+
+@dataclass(frozen=True)
+class Rule:
+    """While the trigger holds, use the scene. At most one rule per trigger."""
+    trigger: str
+    scene: str
+    percent: int | None = None  # battery_below only
+    start: str | None = None  # time only, "HH:MM"; end before start runs past midnight
+    end: str | None = None
+
+    def __post_init__(self):
+        if self.trigger not in TRIGGERS:
+            raise ValueError(f"unknown trigger {self.trigger!r}")
+        if not isinstance(self.scene, str):
+            raise ValueError("a rule needs a scene")
+        if self.trigger == "battery_below" and (type(self.percent) is not int or not 1 <= self.percent <= 99):
+            raise ValueError("battery level must be 1 to 99")
+        if self.trigger == "time" and (self.start == self.end or not all(
+                isinstance(t, str) and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", t) for t in (self.start, self.end))):
+            raise ValueError("a time rule needs a different start and end, as HH:MM")
+
+
+ALERTS = ("low_battery", "hot", "charged")
+
+
+def scene_to_dict(scene: Scene) -> dict:
+    data = {f.name: getattr(scene, f.name) for f in fields(scene)}
+    return {**data, "lighting": scene.lighting and lighting_to_dict(scene.lighting)}
+
+
+def scene_from_dict(data: object) -> Scene:
+    """Parse untrusted input. Raises ValueError."""
+    try:
+        values = dict(data)
+        if values.get("lighting") is not None:
+            values["lighting"] = lighting_from_dict(values["lighting"])
+        return Scene(**values)
+    except TypeError as error:
+        raise ValueError(f"invalid scene: {error}") from error
+
+
+def rule_from_dict(data: object) -> Rule:
+    """Parse untrusted input. Raises ValueError. Use dataclasses.asdict for the way back."""
+    try:
+        return Rule(**dict(data))
+    except TypeError as error:
+        raise ValueError(f"invalid rule: {error}") from error
+
+
+_WHITE = ((255, 255, 255),) * 4
+STARTING_SCENES = (
+    Scene("travel", "Travel", "power-saver", 60, Off()),
+    Scene("work", "Work", "balanced", 165, Builtin("static", _WHITE, brightness=1)),
+    Scene("gaming", "Gaming", "performance", 165, Animated("aurora")),
+    Scene("night", "Night", "power-saver", 60, Builtin("static", ((255, 90, 8),) * 4, brightness=1)),
+)

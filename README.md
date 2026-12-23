@@ -5,14 +5,15 @@
 Created in [T3 Code](https://t3.codes).
 
 A GNOME app for the Lenovo Legion 5 16IRX9, with a small background service that does the work.
-Animations keep playing after you close the window.
+Animations, cooling and rules keep working after you close the window.
 
 | Page | What it does |
 |---|---|
-| Home | Shows battery, power draw, CPU temperature, fan speed and whether the NVIDIA GPU is awake |
+| Home | Applies scenes, suggests fixes, and shows battery, power draw, temperature, fan and NVIDIA GPU |
 | Keyboard | Sets the four lighting zones, built-in effects and animations |
-| Battery | Turns the charge limit on or off; shows level, health and cycles |
-| Performance | Switches between the three power modes |
+| Battery | Turns the charge limit on or off, or charges to full once; shows level, health and cycles |
+| Performance | Switches power mode and refresh rate; Smart Cooling |
+| Automation | Edits scenes, the rules that apply them, and keyboard alerts |
 
 Animations pause while the laptop is on battery, idle or locked. You can turn off the battery pause.
 
@@ -40,6 +41,23 @@ packaging/install.sh
 Then open **Legion Controls** from the app grid. Run the same command again to upgrade.
 Files go in `~/.local/share`, and the service starts each time you log in.
 
+### Smart Cooling
+
+Smart Cooling eases the CPU off when it stays hot, then returns to your power mode. It needs two
+[TuneD profiles](packaging/tuned), which you install once as administrator:
+
+```sh
+sudo packaging/setup-cooling.sh
+```
+
+That runs a script from this folder as administrator, so read
+[setup-cooling.sh](packaging/setup-cooling.sh) and the two profiles first. It only copies those two
+files to `/etc/tuned/profiles`. Any program running as you could change files in this folder, so check
+them again before you run it later: `git status packaging` lists changes.
+
+Then turn it on in the Performance page. It pauses for 10 minutes when you change the mode yourself.
+The laptop's own temperature protection always stays in charge.
+
 ### If the keyboard is not writable
 
 The installer tells you when your user cannot write to the keyboard (USB `048d:c994`).
@@ -59,7 +77,9 @@ packaging/uninstall.sh
 ```
 
 This keeps your settings in `~/.config/legion-controls`. Add `--purge` to delete them too.
-The power mode, charge limit and keyboard colors stay as you last set them.
+Anything a rule, a full charge or Smart Cooling changed goes back first. The power mode, charge limit
+and keyboard colors then stay as you last set them.
+To remove the cooling profiles, run `sudo packaging/setup-cooling.sh --remove`.
 If you added the udev rule, remove it with `sudo rm /etc/udev/rules.d/70-legion-controls.rules`.
 
 ## Development

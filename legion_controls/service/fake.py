@@ -17,11 +17,18 @@ class FakePower:
     def __init__(self, changed=lambda: None):
         self._changed = changed
         self.profile, self.charge_limit, self.errors = "balanced", True, {}
+        self.tuned, self.cooling_available = "balanced", True
+        self.ready, self.lasting_profile = True, None
 
     def start(self): pass
 
     def set_profile(self, profile, done):
-        self.profile = profile
+        self.profile = self.tuned = profile
+        self._changed()
+        done(None)
+
+    def set_tuned(self, name, done):
+        self.tuned, self.profile = name, None
         self._changed()
         done(None)
 
@@ -47,3 +54,23 @@ class FakeSession:
         self.on_condition, self.on_resume, self.started = on_condition, on_resume, False
 
     def start(self): self.started = True
+
+
+class FakeDisplay:
+    def __init__(self, changed=lambda: None):
+        self._changed = changed
+        self.refresh_hz, self.rates, self.ready = 165, [60, 165], True
+
+    def start(self): pass
+
+    def set_refresh(self, hz, done):
+        self.refresh_hz = hz
+        self._changed()
+        done(None)
+
+
+class FakeGames:
+    def __init__(self, changed=lambda: None):
+        self.changed, self.running, self.enabled = changed, False, False
+
+    def set_enabled(self, enabled): self.enabled = enabled

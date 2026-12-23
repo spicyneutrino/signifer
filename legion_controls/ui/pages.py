@@ -1,4 +1,4 @@
-"""Home, Battery and Performance."""
+"""Battery, Performance, and the pieces every page is built from."""
 from gi.repository import Adw, Gtk
 
 PROFILES = {
@@ -6,6 +6,7 @@ PROFILES = {
     "balanced": ("Balanced", "A good fit for everyday work"),
     "performance": ("Performance", "Full speed, with more heat and fan noise"),
 }
+SETUP = "sudo ~/.local/share/legion-controls/setup-cooling.sh"
 FIRMWARE = {"low-power": "power-saver", "quiet": "power-saver"}  # firmware's words for our modes
 
 
@@ -27,6 +28,22 @@ def mode_name(mode: str) -> str:
 def firmware_mode(state: dict) -> str | None:
     mode = state["reading"]["firmware_profile"]
     return FIRMWARE.get(mode, mode)
+
+
+def cooling_status(cooling: dict) -> str:
+    if cooling["problem"]:
+        return cooling["problem"]
+    if cooling["level"]:
+        return {"warm": "Warm: still in Performance, with less CPU boost.",
+                "hot": "Hot: using Balanced without CPU boost."}[cooling["level"]] + (
+                    " GNOME's power menu may show no mode until this ends.")
+    if not cooling["available"]:
+        return "Not set up yet"
+    if not cooling["enabled"]:
+        return "Off"
+    if cooling["paused"]:
+        return "Paused for 10 minutes, because you changed the power mode"
+    return "Watching the temperature"
 
 
 def battery_status(reading: dict) -> str:
@@ -66,6 +83,38 @@ def group(*rows, **properties) -> Adw.PreferencesGroup:
     return result
 
 
+def match_rows(rows: dict, ids: list, add, remove) -> None:
+    """Add and remove rows until they match ids. Rows that stay keep their keyboard focus."""
+    kept = [id for id in rows if id in ids]
+    if ids[:len(kept)] != kept:
+        kept = []
+    for id in rows.keys() - set(kept):
+        remove(rows.pop(id))
+    for id in ids[len(kept):]:
+        rows[id] = add(id)
+
+
+class Choice(Adw.ComboRow):
+    """A list of labels, each standing for a value."""
+
+    def __init__(self, title, chosen):
+        super().__init__(title=title)
+        self._options = []
+        self.connect("notify::selected", lambda *_: chosen(self.value))
+
+    def offer(self, options: list[tuple[str, object]], value) -> None:
+        """value must be one of the options."""
+        if options != self._options:
+            self._options = options
+            self.set_model(Gtk.StringList.new([label for label, _ in options]))
+        self.set_selected([v for _, v in options].index(value))
+
+    @property
+    def value(self):
+        index = self.get_selected()
+        return self._options[index][1] if index < len(self._options) else None
+
+
 class Page(Adw.Bin):
     """A scrolling column of groups."""
     width = 600
@@ -80,76 +129,33 @@ class Page(Adw.Bin):
             child=Adw.Clamp(maximum_size=self.width, tightening_threshold=self.width, child=box)))
 
 
-class HomePage(Page):
-    def __init__(self, window):
-        self._fix = None  # the mode the insight's button selects
-        self._insight = Adw.ActionRow(use_markup=False)
-        self._insight.add_prefix(Gtk.Image(icon_name="dialog-warning-symbolic", css_classes=["warning"]))
-        self._button = Gtk.Button(valign=Gtk.Align.CENTER)
-        self._button.connect("clicked", lambda *_: window.set_profile(self._fix))
-        self._insight.add_suffix(self._button)
-        self._insight_group = group(self._insight, visible=False)
-
-        self._battery = ValueRow("Battery", "battery-symbolic")
-        self._power = ValueRow("Power draw", "ac-adapter-symbolic")
-        self._cpu = ValueRow("CPU temperature", "power-profile-performance-symbolic")
-        self._fan = ValueRow("Fan", "weather-windy-symbolic")
-        self._gpu = ValueRow("NVIDIA graphics", "video-display-symbolic")
-        super().__init__(self._insight_group, group(self._battery, self._power, title="Power"),
-                         group(self._cpu, self._fan, self._gpu, title="System"))
-
-    def update(self, state):
-        reading = state["reading"]
-        self._battery.set_value(show(reading["battery_pct"], "{}%"))
-        self._battery.set_subtitle(battery_status(reading))
-        self._power.set_title("Charging power" if reading["charging"] else "Power draw")
-        self._power.set_value(show(reading["battery_w"], "{:.1f} W"))
-        self._cpu.set_value(show(reading["cpu_c"], "{:.0f} °C"))
-        self._fan.set_value(show(reading["fan_rpm"], "{} RPM"))
-        self._gpu.set_value({True: "Awake", False: "Asleep", None: "Unavailable"}[reading["gpu_awake"]])
-        self._gpu.set_subtitle({True: "Using extra power", False: "Saving power", None: ""}[reading["gpu_awake"]])
-
-        selected, actual = state["profile"], firmware_mode(state)
-        if selected == "performance" and reading["on_ac"] is False:
-            self._advise("Performance is on while on battery", "This drains the battery faster.",
-                         "Use Balanced", "balanced")
-        elif selected and actual and selected != actual:
-            self._advise("The selected mode is not active",
-                         f"{mode_name(selected)} is selected, but the laptop is using {mode_name(actual)}.",
-                         "Apply Again", selected)
-        else:
-            self._insight_group.set_visible(False)
-
-    def _advise(self, title, detail, action, profile):
-        self._fix = profile
-        self._insight.set_title(title)
-        self._insight.set_subtitle(detail)
-        self._button.set_label(action)
-        self._insight_group.set_visible(True)
-
-
 class BatteryPage(Page):
     def __init__(self, window):
         self._limit = Adw.SwitchRow(title="Limit charging")
         self._limit.connect("notify::active", lambda row, _: window.set_charge_limit(row.get_active()))
+        self._full_once = Adw.SwitchRow(title="Charge to full once",
+                                        subtitle="Turns itself off when the battery is full or you unplug")
+        self._full_once.connect("notify::active", lambda row, _: window.set_charge_full_once(row.get_active()))
         self._level = ValueRow("Level")
         self._time = ValueRow("Time left")
         self._health = ValueRow("Health")
         self._health.set_subtitle("Capacity compared with new")
         self._cycles = ValueRow("Charge cycles")
         super().__init__(group(self._level, self._time, title="Now"),
-                         group(self._limit, title="Charging"),
+                         group(self._limit, self._full_once, title="Charging"),
                          group(self._health, self._cycles, title="Condition"))
 
     def update(self, state):
-        reading, limit = state["reading"], state["charge_limit"]
+        reading, limit, once = state["reading"], state["charge_limit"], state["charge_full_once"]
         self._limit.set_active(bool(limit))
         self._limit.set_sensitive(limit is not None)
-        self._limit.set_subtitle("Unavailable" if limit is None else
+        self._limit.set_subtitle("Unavailable" if limit is None else "Comes back after this full charge" if once else
                                  "Stops before full, so the battery lasts more years")
+        self._full_once.set_active(once)
+        self._full_once.set_visible(bool(limit))
         self._level.set_value(show(reading["battery_pct"], "{}%"))
         self._level.set_subtitle(battery_status(reading))
-        title, value = time_left(reading, bool(limit))
+        title, value = time_left(reading, bool(limit) and not once)
         self._time.set_title(title)
         self._time.set_value(value)
         self._health.set_value(show(reading["battery_health_pct"], "{:.0f}%"))
@@ -170,10 +176,23 @@ class PerformancePage(Page):
             row.add_suffix(Gtk.Image(icon_name=f"power-profile-{profile}-symbolic", css_classes=["dim-label"]))
             self._modes_group.add(row)
             self._modes[profile] = check
+        self._cooling = Adw.SwitchRow(title="Smart Cooling", use_markup=False)
+        self._cooling.connect("notify::active", lambda row, _: window.set_cooling(row.get_active()))
+        self._setup = Adw.ActionRow(title="To set it up, run this once in a terminal", subtitle=SETUP,
+                                    subtitle_selectable=True)
+        copy = Gtk.Button(icon_name="edit-copy-symbolic", tooltip_text="Copy Command",
+                          valign=Gtk.Align.CENTER, css_classes=["flat"])
+        copy.connect("clicked", lambda _: window.copy(SETUP))
+        self._setup.add_suffix(copy)
+        self._refresh = Choice("Refresh rate", window.set_refresh)
         self._firmware = ValueRow("Mode the laptop is using")
         self._cpu = ValueRow("CPU temperature")
         self._fan = ValueRow("Fan")
-        super().__init__(self._modes_group, group(self._firmware, self._cpu, self._fan, title="Now"))
+        super().__init__(self._modes_group, group(
+            self._cooling, self._setup, title="Cooling", description=(
+                "When the CPU stays hot, the laptop eases off for a while, then returns to your mode. "
+                "Measured on this laptop in light use: 83 °C in Performance, 59 °C with Smart Cooling.")),
+            group(self._refresh, title="Screen"), group(self._firmware, self._cpu, self._fan, title="Now"))
 
     def update(self, state):
         reading = state["reading"]
@@ -183,6 +202,15 @@ class PerformancePage(Page):
             "Unavailable" if unavailable else None if state["profile"] else "Another TuneD profile is active")
         for profile, check in self._modes.items():
             check.set_active(profile == state["profile"])
+        cooling = state["cooling"]
+        self._cooling.set_active(cooling["enabled"])
+        self._cooling.set_sensitive(cooling["available"] or cooling["enabled"])
+        self._cooling.set_subtitle(cooling_status(cooling))
+        self._setup.set_visible(not cooling["available"])
+        hz = state["refresh_hz"]
+        rates = sorted({*state["refresh_rates"], hz} - {None})
+        self._refresh.offer([(f"{rate} Hz", rate) for rate in rates] if hz else [("Unavailable", None)], hz)
+        self._refresh.set_sensitive(hz is not None)
         firmware = firmware_mode(state)
         self._firmware.set_value("Unavailable" if firmware is None else mode_name(firmware))
         self._cpu.set_value(show(reading["cpu_c"], "{:.0f} °C"))

@@ -9,9 +9,14 @@ from gi.repository import Gio, GLib, GLibUnix
 
 from .server import Server
 
+STOP_S = 10  # for giving back the power mode; if it takes longer, the next start does it
+
 
 def real(session_bus) -> Server:
     from .animations import ANIMATIONS
+    from .display import Display
+    from .games import Games
+    from .gpu import gpu_users
     from .keyboard import Keyboard
     from .player import Player
     from .power import Power
@@ -21,14 +26,15 @@ def real(session_bus) -> Server:
     return Server(session_bus, Sensors(), lambda changed: Power(system_bus, changed),
                   lambda failed: Player(Keyboard().send, failed),
                   lambda condition, resumed: Session(session_bus, system_bus, condition, resumed),
-                  ANIMATIONS, Path(GLib.get_user_config_dir()) / "legion-controls" / "config.json")
+                  lambda changed: Display(session_bus, changed), lambda changed: Games(session_bus, changed),
+                  gpu_users, ANIMATIONS, Path(GLib.get_user_config_dir()) / "legion-controls" / "config.json")
 
 
 def fake(session_bus, folder: str) -> Server:
     from .animations import ANIMATIONS
-    from .fake import FakePlayer, FakePower, FakeSensors, FakeSession
+    from .fake import FakeDisplay, FakeGames, FakePlayer, FakePower, FakeSensors, FakeSession
     return Server(session_bus, FakeSensors(), FakePower, FakePlayer, FakeSession,
-                  ANIMATIONS, Path(folder) / "config.json")
+                  FakeDisplay, FakeGames, lambda: [], ANIMATIONS, Path(folder) / "config.json")
 
 
 def main() -> int:
@@ -41,11 +47,15 @@ def main() -> int:
         failed.append(True)
         loop.quit()
 
+    def stop():
+        GLib.timeout_add_seconds(STOP_S, loop.quit)
+        server.stop(lambda _error: loop.quit())
+
     with tempfile.TemporaryDirectory(prefix="legion-controls-") as folder:
         server = fake(session_bus, folder) if "--fake" in sys.argv[1:] else real(session_bus)
         server.start(lost)
         for number in (signal.SIGINT, signal.SIGTERM):
-            GLibUnix.signal_add(GLib.PRIORITY_DEFAULT, number, loop.quit)
+            GLibUnix.signal_add(GLib.PRIORITY_DEFAULT, number, stop)
         loop.run()
     return 1 if failed else 0
 

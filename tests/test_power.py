@@ -7,7 +7,7 @@ from pathlib import Path
 
 from gi.repository import Gio, GLib
 
-from legion_controls.service.power import Power
+from legion_controls.service.power import HOT, WARM, Power
 
 # No service folders, so the private bus can never start a real desktop service.
 BUS_CONFIG = """<busconfig><type>session</type><listen>unix:tmpdir={}</listen>
@@ -55,6 +55,7 @@ PPD_XML = """<interface name="net.hadess.PowerProfiles">
 <property name="ActiveProfile" type="s" access="readwrite"/></interface>"""
 TUNED_XML = """<interface name="com.redhat.tuned.control">
 <method name="active_profile"><arg type="s" direction="out"/></method>
+<method name="profiles"><arg type="as" direction="out"/></method>
 <method name="switch_profile"><arg type="s" direction="in"/><arg type="(bs)" direction="out"/></method></interface>"""
 UPOWER_XML = """<interface name="org.freedesktop.UPower">
 <method name="EnumerateDevices"><arg type="ao" direction="out"/></method></interface>"""
@@ -109,6 +110,30 @@ class PowerTest(unittest.TestCase):
             serve(self.services, path, DEVICE_XML, properties, enable)
         own(self.services, "org.freedesktop.UPower")
 
+    def add_tuned(self, active, profiles=("balanced", WARM, HOT), works=True):
+        """Like TuneD, answers at once and signals when the settings are in place: see tuned_signal."""
+        self.active, self.applied = active, []
+
+        def handle(name, args, call):
+            match name:
+                case "active_profile": call.return_value(GLib.Variant("(s)", (self.active,)))
+                case "profiles": call.return_value(GLib.Variant("(as)", (profiles,)))
+                case "switch_profile":
+                    if works:
+                        self.active = args[0]
+                        self.applied.append(args[0])
+                    call.return_value(GLib.Variant("((bs))", ((works, ""),)))
+        serve(self.services, "/Tuned", TUNED_XML, {}, handle)
+        own(self.services, "com.redhat.tuned")
+
+    def tuned_signal(self, name, worked=True):
+        self.services.emit_signal(None, "/Tuned", "com.redhat.tuned.control", "profile_changed",
+                                  GLib.Variant("(sbs)", (name, worked, "")))
+
+    def settle(self, seconds=.1):
+        end = time.monotonic() + seconds
+        wait_for(self, lambda: time.monotonic() > end)
+
     def test_profile_changes_and_reads_back(self):
         self.add_ppd("balanced")
         self.power.start()
@@ -125,21 +150,138 @@ class PowerTest(unittest.TestCase):
                                       "net.hadess.PowerProfiles", {"ActiveProfile": GLib.Variant("s", "power-saver")}, [])))
         wait_for(self, lambda: self.power.profile == "power-saver")
 
-    def test_choosing_the_current_mode_applies_it_again(self):
-        applied = []
+    def test_users_mode_is_known_while_another_is_held(self):
+        with tempfile.NamedTemporaryFile("w") as base:
+            base.write("performance\n")
+            base.flush()
+            self.power._base = Path(base.name)
+            self.add_ppd("balanced")
+            self.power.start()
+            wait_for(self, lambda: self.power.profile == "balanced")
+            self.assertIsNone(self.power.lasting_profile)
+            hold = {"Profile": GLib.Variant("s", "power-saver")}
+            for holds, expected in (([hold], "performance"), ([], None)):
+                self.services.emit_signal(
+                    None, "/net/hadess/PowerProfiles", "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                    GLib.Variant("(sa{sv}as)", ("net.hadess.PowerProfiles",
+                                                {"ActiveProfileHolds": GLib.Variant("aa{sv}", holds)}, [])))
+                wait_for(self, lambda: self.power.lasting_profile == expected)
 
-        def tuned(name, args, call):
-            if name == "switch_profile":
-                applied.append(args[0])
-                return call.return_value(GLib.Variant("((bs))", ((True, "OK"),)))
-            call.return_value(GLib.Variant("(s)", ("throughput-performance",)))
-        serve(self.services, "/Tuned", TUNED_XML, {}, tuned)
-        own(self.services, "com.redhat.tuned")
+    def test_ready_once_every_service_answered_or_is_missing(self):
+        self.add_tuned("balanced")
+        self.add_ppd("balanced")
+        self.assertFalse(self.power.ready)
+        self.power.start()
+        wait_for(self, lambda: self.power.ready)  # there is no UPower
+        self.assertEqual((self.power.profile, self.power.tuned), ("balanced", "balanced"))
+
+    def test_ready_only_after_the_battery_was_read(self):
+        self.add_upower((5, False, False, False), (2, True, True, True))
+        self.power.start()
+        wait_for(self, lambda: self.power.ready)
+        self.assertIs(self.power.charge_limit, True)
+
+    def test_choosing_the_current_mode_applies_it_again(self):
+        self.add_tuned("throughput-performance")
         self.add_ppd("performance")
         self.power.start()
         wait_for(self, lambda: self.power.profile == "performance")
-        self.assertIsNone(self.do(self.power.set_profile, "performance"))
-        self.assertEqual(applied, ["throughput-performance"])
+        results = []
+        self.power.set_profile("performance", results.append)
+        wait_for(self, lambda: self.applied)
+        self.settle()
+        self.assertEqual(results, [])
+        self.tuned_signal("throughput-performance")
+        wait_for(self, lambda: results)
+        self.assertEqual((results, self.applied), ([None], ["throughput-performance"]))
+
+    def test_tuned_profile_is_followed(self):
+        self.add_tuned("balanced")
+        self.power.start()
+        wait_for(self, lambda: self.power.tuned == "balanced" and self.power.cooling_available)
+        self.tuned_signal(WARM, worked=False)
+        self.tuned_signal("powersave")
+        wait_for(self, lambda: self.power.tuned != "balanced")
+        self.assertEqual(self.power.tuned, "powersave")
+
+    def test_cooling_needs_both_profiles(self):
+        self.add_tuned("balanced", ("balanced", WARM))
+        self.power.start()
+        wait_for(self, lambda: self.power.tuned)
+        self.settle()
+        self.assertFalse(self.power.cooling_available)
+
+    def test_cooling_profile_is_done_only_when_in_place(self):
+        self.add_tuned("balanced")
+        self.power.start()
+        wait_for(self, lambda: self.power.tuned)
+        results = []
+        self.power.set_tuned(WARM, results.append)
+        wait_for(self, lambda: self.applied)
+        self.settle()
+        self.assertEqual((results, self.power.tuned), ([], "balanced"))
+        self.tuned_signal(WARM)
+        wait_for(self, lambda: results)
+        self.assertEqual((results, self.power.tuned), ([None], WARM))
+
+    def test_refused_cooling_profile(self):
+        self.add_tuned("balanced", works=False)
+        self.power.start()
+        wait_for(self, lambda: self.power.tuned)
+        self.assertTrue(self.do(self.power.set_tuned, WARM))
+        self.assertEqual(self.power.tuned, "balanced")
+
+    def test_mode_is_restored_even_if_ppd_still_names_it(self):
+        self.add_ppd("performance")
+        self.add_tuned(WARM)
+        self.power.start()
+        wait_for(self, lambda: self.power.tuned == WARM and self.power.profile == "performance")
+        self.active = "throughput-performance"  # what PPD would do
+        results = []
+        self.power.set_profile("performance", results.append)
+        self.settle()
+        self.assertEqual((results, self.applied), ([], []))
+        self.tuned_signal("throughput-performance")
+        wait_for(self, lambda: results)
+        self.assertEqual(results, [None])
+
+    def test_ppd_giving_up_is_not_a_failure_if_tuned_carries_on(self):
+        self.add_tuned(WARM)
+        mode, results = ["unknown"], []
+
+        def handle(name, args, call):
+            if name == "GetAll":
+                return call.return_value(GLib.Variant("(a{sv})", ({"ActiveProfile": GLib.Variant("s", mode[0])},)))
+            self.active = "balanced"
+            call.return_dbus_error("org.freedesktop.DBus.Error.NoReply", "timed out")
+        serve(self.services, "/net/hadess/PowerProfiles", """<interface name="org.freedesktop.DBus.Properties">
+            <method name="GetAll"><arg type="s" direction="in"/>
+            <arg type="a{sv}" direction="out"/></method><method name="Set"><arg type="s" direction="in"/>
+            <arg type="s" direction="in"/><arg type="v" direction="in"/></method></interface>""", {}, handle)
+        own(self.services, "net.hadess.PowerProfiles")
+        self.power.start()
+        wait_for(self, lambda: self.power.tuned == WARM and "power" not in self.power.errors)
+        self.power.set_profile("balanced", results.append)
+        self.settle()
+        self.assertEqual(results, [])
+        mode[0] = "balanced"
+        self.tuned_signal("balanced")
+        wait_for(self, lambda: results)
+        self.assertEqual((results, self.power.profile), ([None], "balanced"))
+
+    def test_tuned_stopping_ends_a_wait(self):
+        self.add_tuned("balanced")
+        self.power.start()
+        wait_for(self, lambda: self.power.tuned)
+        results = []
+        self.power.set_tuned(WARM, results.append)
+        wait_for(self, lambda: self.applied)
+        self.settle()
+        self.services.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ReleaseName",
+                                GLib.Variant("(s)", ("com.redhat.tuned",)), None, Gio.DBusCallFlags.NONE, 1000, None)
+        wait_for(self, lambda: results)
+        self.assertIsNone(self.power.tuned)
+        self.assertFalse(self.power.cooling_available)
 
     def test_another_tuned_profile_is_not_an_error(self):
         self.add_ppd("unknown")
