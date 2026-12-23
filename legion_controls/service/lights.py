@@ -23,7 +23,10 @@ class Lights:
     def paused(self) -> list[str]:
         if not isinstance(self._showing, Animated):
             return []
-        return sorted(c for c in self._conditions if c != "battery" or self._pause_on_battery)
+        ignored = {"battery"} if not self._pause_on_battery else set()
+        if self._showing.id in self._animations and self._animations[self._showing.id].live:
+            ignored.add("idle")  # listening to music is not being away
+        return sorted(self._conditions - ignored)
 
     def set(self, lighting: Lighting) -> None:
         """The new choice. During an alert it waits. Raises HardwareError and keeps the old one."""

@@ -14,6 +14,10 @@ from legion_controls.service.fake import FakeDisplay, FakeGames, FakePlayer, Fak
 RED = {"kind": "builtin", "effect": "static", "colors": [[255, 0, 0]] * 4, "speed": 1, "brightness": 2}
 AURORA = {"kind": "animated", "id": "aurora", "brightness": 2}
 
+MINE = {"id": "my-pulse", "name": "Pulse", "frames": [
+    {"colors": [[1, 2, 3]] * 4, "hold_ms": 500, "fade_ms": 500},
+    {"colors": [[101, 102, 103]] * 4, "hold_ms": 0, "fade_ms": 200}]}
+
 
 class ControllerTest(unittest.TestCase):
     def setUp(self):
@@ -411,6 +415,57 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual(self.power.tuned, "legion-warm")
         c.set_condition("battery", True)
         self.assertEqual(self.power.tuned, "performance")
+
+    def test_own_animation_plays_again_after_a_restart(self):
+        c = self.started()
+        c.set_animations([MINE])
+        c.set_lighting({"kind": "animated", "id": "my-pulse", "brightness": 1})
+        self.player.shown.clear()
+        state = self.started().state()
+        self.assertEqual(self.player.shown, [("my-pulse", 1)])
+        self.assertEqual(json.loads(json.dumps(state["own_animations"])), [MINE])
+        self.assertIn({"id": "my-pulse", "name": "Pulse"}, state["animations"])
+
+    def test_editing_the_animation_that_is_playing_shows_it(self):
+        c = self.started()
+        c.set_animations([MINE])
+        c.set_lighting({"kind": "animated", "id": "my-pulse", "brightness": 2})
+        c.set_animations([MINE])
+        self.assertEqual(len(self.player.shown), 1)
+        c.set_animations([{**MINE, "name": "New"}])
+        self.assertEqual(len(self.player.shown), 2)
+
+    def test_deleted_animation_leaves_its_first_colors_everywhere(self):
+        c = self.started()
+        c.set_animations([MINE])
+        playing = {"kind": "animated", "id": "my-pulse", "brightness": 1}
+        c.set_lighting(playing)
+        c.set_scenes([{"id": "gaming", "name": "Gaming", "lighting": AURORA},
+                      {"id": "mine", "name": "Mine", "lighting": playing}])
+        c.set_rules([{"trigger": "game", "scene": "gaming"}])
+        self.play(c)
+        c.set_animations([])
+        self.play(c, False)
+        still = {"kind": "builtin", "effect": "static", "colors": [[1, 2, 3]] * 4, "speed": 1, "brightness": 1}
+        state = json.loads(json.dumps(c.state()))
+        self.assertEqual((state["lighting"], state["scenes"][1]["lighting"]), (still, still))
+        c.set_scenes(state["scenes"])  # still accepted
+
+    def test_deleted_animation_that_starts_dark_leaves_a_lit_keyboard(self):
+        c, (first, second) = self.started(), MINE["frames"]
+        c.set_animations([{**MINE, "frames": [{**first, "colors": [[0, 0, 0]] * 4}, second]}])
+        c.set_lighting({"kind": "animated", "id": "my-pulse", "brightness": 1})
+        c.set_animations([])
+        self.assertEqual(c.state()["lighting"]["colors"], ((101, 102, 103),) * 4)
+
+    def test_bad_animations_are_rejected(self):
+        c, frame = self.started(), MINE["frames"][0]
+        for bad in (None, [1], [{}], [MINE, MINE], [{**MINE, "id": "aurora"}], [{**MINE, "frames": []}],
+                    [{**MINE, "frames": [frame] * 25}], [{**MINE, "frames": [{**frame, "hold_ms": 0, "fade_ms": 199}]}],
+                    [{**MINE, "frames": [{**frame, "fade_ms": -1}]}], [{**MINE, "frames": [{**frame, "colors": [[0]]}]}],
+                    [{**MINE, "frames": [{**frame, "hold_ms": 1e3}]}], [{**MINE, "frames": 5}], [{**MINE, "name": " "}]):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                c.set_animations(bad)
 
     def test_nothing_runs_in_the_background_unless_needed(self):
         c = self.started()

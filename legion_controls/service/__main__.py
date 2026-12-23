@@ -14,6 +14,7 @@ STOP_S = 10  # for giving back the power mode; if it takes longer, the next star
 
 def real(session_bus) -> Server:
     from .animations import ANIMATIONS
+    from . import live
     from .display import Display
     from .games import Games
     from .gpu import gpu_users
@@ -23,18 +24,23 @@ def real(session_bus) -> Server:
     from .sensors import Sensors
     from .session import Session
     system_bus = Gio.bus_get_sync(Gio.BusType.SYSTEM)
-    return Server(session_bus, Sensors(), lambda changed: Power(system_bus, changed),
+    sensors = Sensors()
+    animations = ANIMATIONS | {a.id: a for a in (live.temperature(sensors), live.music())}
+    return Server(session_bus, sensors, lambda changed: Power(system_bus, changed),
                   lambda failed: Player(Keyboard().send, failed),
-                  lambda condition, resumed: Session(session_bus, system_bus, condition, resumed),
+                  lambda *handlers: Session(session_bus, system_bus, *handlers),
                   lambda changed: Display(session_bus, changed), lambda changed: Games(session_bus, changed),
-                  gpu_users, ANIMATIONS, Path(GLib.get_user_config_dir()) / "legion-controls" / "config.json")
+                  gpu_users, animations, Path(GLib.get_user_config_dir()) / "legion-controls" / "config.json")
 
 
 def fake(session_bus, folder: str) -> Server:
+    from . import live
     from .animations import ANIMATIONS
     from .fake import FakeDisplay, FakeGames, FakePlayer, FakePower, FakeSensors, FakeSession
-    return Server(session_bus, FakeSensors(), FakePower, FakePlayer, FakeSession,
-                  FakeDisplay, FakeGames, lambda: [], ANIMATIONS, Path(folder) / "config.json")
+    sensors = FakeSensors()
+    animations = ANIMATIONS | {a.id: a for a in (live.temperature(sensors), live.music())}
+    return Server(session_bus, sensors, FakePower, FakePlayer, FakeSession,
+                  FakeDisplay, FakeGames, lambda: [], animations, Path(folder) / "config.json")
 
 
 def main() -> int:

@@ -20,6 +20,7 @@ class Reading:
     fan_rpm: int | None = None
     battery_w: float | None = None  # always positive; see charging
     battery_pct: int | None = None
+    battery_wh: float | None = None  # energy left; finer than the percentage
     battery_health_pct: float | None = None
     battery_cycles: int | None = None
     battery_minutes: int | None = None  # to empty, or to full when charging
@@ -27,6 +28,13 @@ class Reading:
     on_ac: bool | None = None
     gpu_awake: bool | None = None
     firmware_profile: str | None = None  # the kernel's word, such as "low-power"
+
+
+def _check_colors(colors):
+    if len(colors) != 4 or any(len(c) != 3 for c in colors):
+        raise ValueError("expected four RGB colors")
+    if any(type(v) is not int or not 0 <= v <= 255 for c in colors for v in c):
+        raise ValueError("color values must be whole numbers from 0 to 255")
 
 
 @dataclass(frozen=True)
@@ -44,10 +52,7 @@ class Builtin:
     def __post_init__(self):
         if self.effect not in EFFECTS:
             raise ValueError(f"unknown effect {self.effect!r}")
-        if len(self.colors) != 4 or any(len(c) != 3 for c in self.colors):
-            raise ValueError("expected four RGB colors")
-        if any(type(v) is not int or not 0 <= v <= 255 for c in self.colors for v in c):
-            raise ValueError("color values must be whole numbers from 0 to 255")
+        _check_colors(self.colors)
         if type(self.speed) is not int or self.speed not in range(1, 5):
             raise ValueError("speed must be 1 to 4")
         if type(self.brightness) is not int or self.brightness not in (1, 2):
@@ -85,6 +90,66 @@ def lighting_from_dict(data: object) -> Lighting:
         return cls(**fields)
     except (KeyError, TypeError) as error:
         raise ValueError(f"invalid lighting: {error}") from error
+
+
+MAX_FRAMES, MIN_FRAME_MS, MAX_MS = 24, 200, 10_000  # 200 ms keeps flashing below three a second
+
+
+@dataclass(frozen=True)
+class Frame:
+    """Shows its colors for hold_ms, then fades to the next frame over fade_ms."""
+    colors: Colors
+    hold_ms: int
+    fade_ms: int
+
+    def __post_init__(self):
+        _check_colors(self.colors)
+        if any(type(ms) is not int or not 0 <= ms <= MAX_MS for ms in (self.hold_ms, self.fade_ms)):
+            raise ValueError("a frame's times must be 0 to 10 seconds")
+        if self.hold_ms + self.fade_ms < MIN_FRAME_MS:
+            raise ValueError("each frame must last at least 0.2 seconds")
+
+
+@dataclass(frozen=True)
+class OwnAnimation:
+    """Made by the user. The frames repeat forever."""
+    id: str  # starts with "my-", so it never clashes with an animation that comes with the app
+    name: str
+    frames: tuple[Frame, ...]
+
+    def __post_init__(self):
+        if not isinstance(self.id, str) or not re.fullmatch(r"my-[a-z0-9-]{1,40}", self.id):
+            raise ValueError("an animation id starts with my- and uses lowercase letters, numbers and dashes")
+        if not isinstance(self.name, str) or not self.name.strip() or len(self.name) > 40:
+            raise ValueError("an animation needs a name of at most 40 characters")
+        if not 1 <= len(self.frames) <= MAX_FRAMES:
+            raise ValueError(f"an animation needs 1 to {MAX_FRAMES} frames")
+
+
+def own_animation_from_dict(data: object) -> OwnAnimation:
+    """Parse untrusted input. Raises ValueError. Use dataclasses.asdict for the way back."""
+    try:
+        values = dict(data)
+        values["frames"] = tuple(
+            Frame(**{**frame, "colors": tuple(map(tuple, frame["colors"]))}) for frame in values["frames"])
+        return OwnAnimation(**values)
+    except (KeyError, TypeError) as error:
+        raise ValueError(f"invalid animation: {error}") from error
+
+
+def colors_at(frames: tuple[Frame, ...], seconds: float) -> Colors:
+    """What an animation made of frames shows after this many seconds."""
+    left = seconds * 1000 % sum(f.hold_ms + f.fade_ms for f in frames)
+    for index, frame in enumerate(frames):
+        if left < frame.hold_ms:
+            return frame.colors
+        left -= frame.hold_ms
+        if left < frame.fade_ms:
+            following = frames[(index + 1) % len(frames)].colors
+            return tuple(tuple(round(a + (b - a) * left / frame.fade_ms) for a, b in zip(*zones))
+                         for zones in zip(frame.colors, following))
+        left -= frame.fade_ms
+    return frames[0].colors  # rounding at the very end
 
 
 @dataclass(frozen=True)

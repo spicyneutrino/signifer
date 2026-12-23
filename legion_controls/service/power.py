@@ -1,4 +1,4 @@
-"""Power modes (PPD, provided by TuneD) and the battery charge limit (UPower).
+"""Power modes (PPD, provided by TuneD) and the battery charge limit and history (UPower).
 
 Nothing here blocks: TuneD can take seconds, or minutes during a system update."""
 from collections.abc import Callable
@@ -15,6 +15,8 @@ DEVICE = "org.freedesktop.UPower.Device"
 PROPERTIES = "org.freedesktop.DBus.Properties"
 BATTERY = 2  # UPower device type
 TIMEOUT_MS = 30_000
+HISTORY_TIMEOUT_MS = 5_000  # the window waits for two of these
+HISTORY_S, HISTORY_POINTS = 24 * 60 * 60, 300
 NO_TIMEOUT = GLib.MAXINT32  # giving up on a switch would not stop it
 WARM, HOT = COOLING = ("legion-warm", "legion-hot")  # our TuneD profiles
 TUNED_PROFILES = "/etc/tuned/profiles"
@@ -104,6 +106,17 @@ class Power:
             done(error and "The charge limit could not be changed")
         self._call((UPOWER[0], self._battery, DEVICE), "EnableChargeThreshold",
                    GLib.Variant("(b)", (enabled,)), finish)
+
+    def get_history(self, kind: str, done: Callable[[list[list]], None]) -> None:
+        """kind is "charge" (percent) or "rate" (watts). done gets [[Unix time, value]], oldest first."""
+        if not self._battery:
+            return done([])
+
+        def finish(reply, error):
+            # State 0 is unknown; UPower gives it the value 0.
+            done([] if error else sorted([when, value] for when, value, state in reply[0] if state))
+        self._call((UPOWER[0], self._battery, DEVICE), "GetHistory",
+                   GLib.Variant("(suu)", (kind, HISTORY_S, HISTORY_POINTS)), finish, timeout=HISTORY_TIMEOUT_MS)
 
     def _apply_again(self, done: Done) -> None:
         # PPD ignores a request for the mode it already has, even when the firmware has drifted from it.

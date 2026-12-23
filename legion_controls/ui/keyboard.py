@@ -1,7 +1,7 @@
 """The keyboard page: a four-zone preview, its settings and the gallery."""
-from gi.repository import Adw, Gdk, Graphene, Gsk, Gtk
+from gi.repository import Adw, Gdk, Graphene, Gsk, Gtk, Pango
 
-from .pages import Page, group
+from .pages import Page, group, match_rows
 
 ZONES = ("Left", "Center left", "Center right", "Number pad")
 EFFECTS = {"static": "Static", "breath": "Breathing", "smooth": "Color cycle",
@@ -21,7 +21,11 @@ PALETTES = {
     "fire": ((190, 20, 0), (240, 90, 5), (255, 150, 20), (210, 40, 0)),
     "storm": ((18, 26, 80), (30, 42, 110), (190, 200, 240), (18, 26, 80)),
     "heartbeat": ((230, 0, 30), (90, 0, 14), (90, 0, 14), (230, 0, 30)),
+    "temperature": ((0, 60, 255), (0, 220, 120), (240, 200, 0), (255, 30, 0)),
+    "music": ((255, 30, 0), (255, 150, 0), (0, 220, 140), (40, 80, 255)),
 }
+FOLLOWS = {"temperature": "Temperature follows the CPU temperature",
+           "music": "Music follows what the laptop plays, not the microphone"}
 UNKNOWN = ((90, 95, 110), (125, 130, 145), (125, 130, 145), (90, 95, 110))
 PAUSES = {"battery": "the laptop is on battery", "idle": "you are away", "locked": "the screen is locked"}
 # Key widths by row, close to the real 16-inch layout. Every row adds up to 19.
@@ -33,6 +37,19 @@ UNITS = 19
 
 def rgba(color, dim=1.0) -> Gdk.RGBA:
     return Gdk.RGBA(*(channel / 255 * dim for channel in color), 1)
+
+
+def color_of(button: Gtk.ColorDialogButton) -> list[int]:
+    color = button.get_rgba()
+    return [round(channel * 255) for channel in (color.red, color.green, color.blue)]
+
+
+def look(id: str, own: dict[str, dict]) -> tuple:
+    """Four colors that stand for an animation. One's own shows frames from start to end, left to right."""
+    if id not in own:
+        return PALETTES.get(id, UNKNOWN)
+    frames = own[id]["frames"]
+    return tuple(tuple(frames[zone * len(frames) // 4]["colors"][zone]) for zone in range(4))
 
 
 def rect(x, y, width, height) -> Graphene.Rect:
@@ -50,13 +67,15 @@ class Preview(Gtk.Widget):
 
     def __init__(self):
         super().__init__(accessible_role=Gtk.AccessibleRole.IMG, hexpand=True)
-        self._look = None
+        self._look = self._description = None
 
     def show_colors(self, colors, dim, description):
         if self._look != (colors, dim):
             self._look = colors, dim
             self.queue_draw()
-        self.update_property([Gtk.AccessibleProperty.LABEL], [description])
+        if self._description != description:
+            self._description = description
+            self.update_property([Gtk.AccessibleProperty.LABEL], [description])
 
     def do_get_request_mode(self):
         return Gtk.SizeRequestMode.HEIGHT_FOR_WIDTH
@@ -147,7 +166,6 @@ class KeyboardPage(Page):
         self._builtin = {"kind": "builtin", "effect": "static", "colors": [[60, 120, 255]] * 4,
                          "speed": 2, "brightness": 2}  # what choosing an effect starts from
         self._last = self._builtin  # what turning the light back on restores
-        self._listed = None
 
         self._preview = Preview()
         self._caption = Gtk.Label(wrap=True, justify=Gtk.Justification.CENTER)
@@ -199,7 +217,10 @@ class KeyboardPage(Page):
                 self._effects, name, picture, lambda e=effect: {**self._builtin, "effect": e})
         self._animations = self._gallery()
         self._animation_tiles = {}
-        self._animations_group = group(self._animations, title="Animations")
+        new = Gtk.Button(child=Adw.ButtonContent(icon_name="list-add-symbolic", label="New Animation"),
+                         css_classes=["flat"], valign=Gtk.Align.CENTER)
+        new.connect("clicked", lambda _: window.edit_animation())
+        self._animations_group = group(self._animations, title="Animations", header_suffix=new)
 
         self._pause = Adw.SwitchRow(title="Pause animations on battery",
                                     subtitle="The colors hold still until you plug in")
@@ -212,6 +233,7 @@ class KeyboardPage(Page):
         kind = lighting["kind"]
         effect = lighting.get("effect")
         names = {a["id"]: a["name"] for a in state["animations"]}
+        own = {a["id"]: a for a in state["own_animations"]}
         self._last = state["last_lit"] or self._last
         if self._last["kind"] == "builtin":
             self._builtin = self._last
@@ -229,17 +251,14 @@ class KeyboardPage(Page):
         self._brightness.set_active_name(str(self._last["brightness"]))
         self._label_colors()
         for button, color in zip(self._color_buttons, colors):
-            if self._color_of(button) != color:
+            if color_of(button) != color:
                 button.set_rgba(rgba(color))
 
-        if names != self._listed:
-            self._listed = names
-            self._animations.remove_all()
-            self._animation_tiles = {id: self._add_tile(
-                self._animations, name, Swatch(PALETTES.get(id, UNKNOWN)),
-                lambda i=id: {"kind": "animated", "id": i, "brightness": self._last["brightness"]})
-                for id, name in names.items()}
-            self._animations_group.set_visible(bool(names))
+        match_rows(self._animation_tiles, list(names), lambda id: self._add_animation(id, id in own),
+                   lambda tile: self._animations.remove(tile.cell))
+        for id, tile in self._animation_tiles.items():
+            tile.swatch.set_colors(look(id, own))
+            self._name_tile(tile, names[id])
         for swatch in self._own_colors.values():
             swatch.set_colors(colors)
         chosen = self._effect_tiles.get(effect) or self._animation_tiles.get(lighting.get("id"))
@@ -251,27 +270,55 @@ class KeyboardPage(Page):
         elif kind == "builtin":
             shown, name = colors if effect in COLORED else RAINBOW, EFFECTS[effect]
         else:
-            shown = PALETTES.get(lighting["id"], UNKNOWN)
+            shown = look(lighting["id"], own)
             name = names.get(lighting["id"], "Unknown animation")
         if state["paused"]:
             name += " is paused because " + " and ".join(
                 PAUSES.get(reason, reason) for reason in state["paused"])
+        else:
+            name = FOLLOWS.get(lighting.get("id"), name)
         self._caption.set_label(name)
         self._preview.show_colors(shown, 1 if self._last["brightness"] == 2 else 0.6, f"Keyboard preview: {name}")
 
     def _gallery(self):
         gallery = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, column_spacing=6,
                               row_spacing=6, min_children_per_line=2, max_children_per_line=5)
-        gallery.connect("child-activated", lambda _, cell: cell.get_child().set_active(True))
+        gallery.connect("child-activated", lambda _, cell: cell.tile.set_active(True))
         return gallery
+
+    def _add_animation(self, id, own):
+        swatch = Swatch(UNKNOWN)
+        tile = self._add_tile(self._animations, "", swatch, lambda: {
+            "kind": "animated", "id": id, "brightness": self._last["brightness"]})
+        tile.swatch, tile.edit = swatch, None
+        if own:
+            tile.edit = Gtk.Button(icon_name="document-edit-symbolic", css_classes=["osd", "circular", "edit"],
+                                   halign=Gtk.Align.END, valign=Gtk.Align.START)
+            tile.edit.connect("clicked", lambda _: self._window.edit_animation(id))
+            tile.cell.set_child(None)
+            corner = Gtk.Overlay(child=tile)
+            corner.add_overlay(tile.edit)
+            tile.cell.set_child(corner)
+        return tile
+
+    def _name_tile(self, tile, name):
+        if tile.name.get_label() == name:
+            return
+        tile.name.set_label(name)
+        tile.cell.update_property([Gtk.AccessibleProperty.LABEL], [name])
+        if tile.edit:
+            tile.edit.set_tooltip_text(f"Edit {name}")
+            tile.edit.update_property([Gtk.AccessibleProperty.LABEL], [f"Edit {name}"])
 
     def _add_tile(self, gallery, name, picture, lighting):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        label = Gtk.Label(label=name, ellipsize=Pango.EllipsizeMode.END, max_width_chars=12)
         box.append(picture)
-        box.append(Gtk.Label(label=name))
+        box.append(label)
         # The gallery moves focus between its cells with the arrow keys, so the button inside takes none.
         tile = Gtk.ToggleButton(child=box, group=self._no_tile, css_classes=["flat", "tile"], focusable=False)
         cell = Gtk.FlowBoxChild(child=tile)
+        tile.name, tile.cell, cell.tile = label, cell, tile
         cell.update_property([Gtk.AccessibleProperty.LABEL], [name])
         cell.update_state([Gtk.AccessibleState.SELECTED], [0])
         tile.connect("notify::active", lambda t, _: cell.update_state(
@@ -288,16 +335,12 @@ class KeyboardPage(Page):
             button.update_property([Gtk.AccessibleProperty.LABEL], [label])
             button.set_visible(not one or name == ZONES[0])
 
-    def _color_of(self, button) -> list[int]:
-        color = button.get_rgba()
-        return [round(channel * 255) for channel in (color.red, color.green, color.blue)]
-
     def _change(self, **changes):
         self._window.set_lighting({**self._last, **changes})
 
     def _color_chosen(self, button, _, zone):
         colors = list(self._builtin["colors"])
-        colors[zone] = self._color_of(button)
+        colors[zone] = color_of(button)
         self._change(colors=[colors[zone]] * 4 if self._one_color.get_active() else colors)
 
     def _one_color_changed(self, *_):

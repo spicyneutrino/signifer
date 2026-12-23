@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -52,16 +53,23 @@ if os.environ.get(INSIDE):
     from gi.repository import Adw, Gio, GLib, Gtk
 
     from legion_controls import bus
-    from legion_controls.model import HardwareError, Reading
+    from legion_controls.model import MAX_FRAMES, HardwareError, Reading
     from legion_controls.service.controller import Controller
     from legion_controls.service.animations import ANIMATIONS
     from legion_controls.service.fake import FakeDisplay, FakeGames, FakePlayer, FakePower, FakeSensors
+    from legion_controls.ui.animations import FrameRow
     from legion_controls.ui.automation import new_id
+    from legion_controls.ui.chart import History, segments
     from legion_controls.ui.home import Heat, SceneCard, insights
-    from legion_controls.ui.pages import cooling_status
+    from legion_controls.ui.keyboard import look
+    from legion_controls.ui.pages import cooling_status, sleep_texts
     from legion_controls.ui.window import Window
 
     RED = {"kind": "builtin", "effect": "breath", "colors": [[255, 0, 0]] * 4, "speed": 1, "brightness": 2}
+    SPARKS = {"id": "my-sparks", "name": "Sparks", "frames": [
+        {"colors": [[255, 0, 0]] * 4, "hold_ms": 300, "fade_ms": 0},
+        {"colors": [[0, 0, 255]] * 4, "hold_ms": 300, "fade_ms": 1000}]}
+    NO_HISTORY = {"battery": [], "power": [], "temperature": [], "sleeps": []}
     app = App()
     app.register(None)
 
@@ -81,6 +89,7 @@ if os.environ.get(INSIDE):
             self.power, self.sensors = FakePower(lambda: self.controller.power_changed()), FakeSensors()
             self.display, self.games = FakeDisplay(self.changed), FakeGames(lambda: self.controller.games_changed())
             self.gpu_users = []
+            self.history, self.history_reads = NO_HISTORY, 0  # None makes it fail
             self.controller = Controller(self.sensors, self.power, FakePlayer(), self.display, self.games,
                                          lambda: self.gpu_users, ANIMATIONS, settings, self.changed)
             self.controller.start()
@@ -108,8 +117,15 @@ if os.environ.get(INSIDE):
                 else:
                     invocation.return_value(reply)
                 return
+            if method == "GetHistory":
+                self.history_reads += 1
+                if self.history is None:
+                    invocation.return_dbus_error(bus.NAME + ".Error", "no history")
+                else:
+                    invocation.return_value(GLib.Variant("(s)", (json.dumps(self.history),)))
+                return
             value, = parameters.unpack()
-            if method in ("SetLighting", "SetScenes", "SetRules", "SetAlerts"):
+            if method in ("SetLighting", "SetScenes", "SetRules", "SetAlerts", "SetAnimations"):
                 value = json.loads(value)
             self.commands.append((method, value))
             def done(error=None):
@@ -128,6 +144,7 @@ if os.environ.get(INSIDE):
                     case "SetChargeFullOnce": self.controller.set_charge_full_once(value, done)
                     case "ApplyScene": self.controller.apply_scene(value, done)
                     case "SetScenes": done(self.controller.set_scenes(value))
+                    case "SetAnimations": done(self.controller.set_animations(value))
                     case "SetRules": done(self.controller.set_rules(value))
                     case "SetAlerts": done(self.controller.set_alerts(value))
             except (HardwareError, ValueError) as error:
@@ -573,6 +590,228 @@ if os.environ.get(INSIDE):
                                   ({"paused": True}, "because you changed"), ({"enabled": False}, "Off"),
                                   ({"problem": "No sensor", "level": "hot"}, "No sensor")):
                 self.assertIn(text, cooling_status({**state, **changes}))
+
+        # Own animations
+
+        def own(self):
+            return {a["id"]: a for a in self.service.controller.state()["own_animations"]}
+
+        def edit_sparks(self, *more):
+            self.service.controller.set_animations([SPARKS, *more])
+            self.open("keyboard")
+            self.wait_for(lambda: self.sees("Sparks"))
+            self.pencil("Sparks").emit("clicked")
+            self.wait_for(self.dialog)
+
+        def answer(self, text):
+            found = lambda: [b for b in self.widgets(Gtk.Button, self.window.get_visible_dialog())
+                             if b.get_label() == text]
+            self.wait_for(found)
+            found()[0].emit("clicked")
+
+        def pencil(self, name):
+            return next(b for b in self.widgets(Gtk.Button) if b.get_tooltip_text() == f"Edit {name}")
+
+        def frames(self):
+            return list(self.widgets(FrameRow, self.dialog()))
+
+        def frame_button(self, index, action):
+            row = self.frames()[index]
+            row.set_expanded(True)
+            self.wait_for(lambda: any(b.get_tooltip_text() == action for b in self.widgets(Gtk.Button, row)))
+            return next(b for b in self.widgets(Gtk.Button, row) if b.get_tooltip_text() == action)
+
+        def times(self, index):
+            self.frame_button(index, "Delete")
+            return list(self.widgets(Adw.SpinRow, self.frames()[index]))
+
+        def test_new_animation_is_saved_then_played(self):
+            self.service.controller.set_lighting({**RED, "brightness": 1})
+            self.open("keyboard")
+            self.wait_for(lambda: self.button("Breathing", Gtk.ToggleButton).get_active())
+            self.button("New Animation").emit("clicked")
+            self.wait_for(self.dialog)
+            save = next(b for b in self.widgets(Gtk.Button, self.dialog()) if b.get_label() == "Save")
+            self.assertFalse(save.get_sensitive())
+            self.assertEqual(len(self.frames()), 2)
+            self.in_dialog("Name").set_text("Lagoon")
+            self.press("Save")
+            self.wait_for(lambda: len(self.service.commands) == 2)
+            self.assertEqual([method for method, _ in self.service.commands], ["SetAnimations", "SetLighting"])
+            self.assertEqual(self.service.commands[1][1], {"kind": "animated", "id": "my-lagoon", "brightness": 1})
+            self.assertEqual(len(self.own()["my-lagoon"]["frames"]), 2)
+            self.wait_for(lambda: not self.dialog() and self.button("Lagoon", Gtk.ToggleButton).get_active())
+
+        def test_editing_the_animation_that_is_playing_is_not_a_new_choice(self):
+            self.edit_sparks()
+            self.service.controller.set_lighting({"kind": "animated", "id": "my-sparks", "brightness": 2})
+            self.wait_for(lambda: (self.window.state["lighting"] or {}).get("id") == "my-sparks")
+            self.in_dialog("Name").set_text("Embers")
+            self.press("Save")
+            self.wait_for(lambda: not self.dialog())
+            spin(500)
+            self.assertEqual([method for method, _ in self.service.commands], ["SetAnimations"])
+
+        def test_failed_animation_save_keeps_the_editor_and_plays_nothing(self):
+            def refuse(_):
+                raise ValueError("The service refused")
+            self.edit_sparks()
+            self.service.controller.set_animations = refuse
+            self.in_dialog("Name").set_text("Embers")
+            self.press("Save")
+            self.wait_for(lambda: self.sees("The service refused"))
+            spin(500)
+            self.assertEqual([method for method, _ in self.service.commands], ["SetAnimations"])
+            self.assertEqual(self.in_dialog("Name").get_text(), "Embers")
+
+        def test_frames_can_be_moved_copied_and_deleted(self):
+            self.edit_sparks()
+            red, blue = (row.frame for row in self.frames())
+            shown = lambda: [row.frame for row in self.frames()]
+            self.assertFalse(self.frame_button(0, "Move Up").get_sensitive())
+            self.frame_button(0, "Move Down").emit("clicked")
+            self.assertEqual(shown(), [blue, red])
+            self.assertEqual([row.get_title() for row in self.frames()], ["Frame 1", "Frame 2"])
+            self.frame_button(1, "Duplicate").emit("clicked")
+            self.assertEqual(shown(), [blue, red, red])
+            self.frame_button(0, "Delete").emit("clicked")
+            self.frame_button(0, "Delete").emit("clicked")
+            self.assertEqual(shown(), [red])
+            self.assertFalse(self.frame_button(0, "Delete").get_sensitive())
+            add = self.button("Add Frame")
+            for _ in range(MAX_FRAMES - 1):
+                add.emit("clicked")
+            self.assertEqual(len(self.frames()), MAX_FRAMES)
+            self.assertFalse(add.get_sensitive())
+            self.assertFalse(self.frame_button(0, "Duplicate").get_sensitive())
+
+        def test_a_frame_cannot_be_too_short(self):
+            self.edit_sparks()
+            hold, fade = self.times(0)
+            hold.set_value(0)
+            self.assertEqual(self.frames()[0].frame["hold_ms"], 200)
+            fade.set_value(0.1)
+            hold.set_value(0)
+            self.assertEqual((self.frames()[0].frame["hold_ms"], self.frames()[0].frame["fade_ms"]), (100, 100))
+            hold.set_text("1.5")  # typed, not yet confirmed
+            self.press("Save")
+            self.wait_for(lambda: not self.dialog())
+            self.assertEqual(self.own()["my-sparks"]["frames"][0]["hold_ms"], 1500)
+
+        def test_leaving_the_editor_asks_only_after_a_change(self):
+            self.edit_sparks()
+            self.press("Cancel")
+            self.wait_for(lambda: not self.dialog())
+            self.edit_sparks()
+            dialog = self.dialog()
+            self.times(1)[0].set_value(2)
+            for leave in (lambda: self.press("Cancel"), dialog.close, self.window.close):
+                leave()
+                self.wait_for(lambda: self.sees("Discard Changes?"))
+                self.window.get_visible_dialog().close()
+                self.wait_for(lambda: self.window.get_visible_dialog() is dialog)
+                self.assertEqual(self.frames()[1].frame["hold_ms"], 2000)
+            dialog.close()
+            self.wait_for(lambda: self.sees("Discard Changes?"))
+            self.answer("Discard")
+            self.wait_for(lambda: dialog not in list(self.window.get_dialogs()))
+            self.assertEqual(self.service.commands, [])
+
+        def test_deleting_a_used_animation_says_so_and_keeps_its_colors(self):
+            self.service.controller.set_animations([SPARKS])
+            scenes = self.service.controller.state()["scenes"]
+            lighting = {"kind": "animated", "id": "my-sparks", "brightness": 2}
+            self.service.controller.set_scenes([{**scenes[0], "lighting": lighting}, *scenes[1:]])
+            self.service.controller.set_lighting(lighting)
+            self.edit_sparks()
+            self.in_dialog("Delete Animation").emit("activated")
+            self.wait_for(lambda: self.sees(
+                "The scene “Travel” uses it and will show its first colors instead."))
+            self.answer("Delete")
+            self.wait_for(lambda: not self.own())
+            self.wait_for(lambda: not self.window.get_visible_dialog() and not self.sees("Sparks"))
+            self.wait_for(lambda: self.button("Static", Gtk.ToggleButton).get_active())
+            spin(400)
+            self.assertEqual(self.service.commands, [("SetAnimations", [])])
+
+        def test_gallery_follows_changed_frames_and_keeps_focus(self):
+            self.service.controller.set_animations([SPARKS])
+            self.open("keyboard")
+            self.wait_for(lambda: self.sees("Sparks"))
+            swatch = self.button("Sparks", Gtk.ToggleButton).swatch
+            self.assertEqual(swatch._colors, ((255, 0, 0),) * 2 + ((0, 0, 255),) * 2)
+            self.pencil("Sparks").grab_focus()
+            self.service.controller.set_animations([{**SPARKS, "name": "Embers", "frames": SPARKS["frames"][:1]}])
+            self.wait_for(lambda: self.sees("Embers"))
+            self.assertEqual(swatch._colors, ((255, 0, 0),) * 4)
+            self.assertIs(self.window.get_focus(), self.pencil("Embers"))
+            self.assertEqual(look("my-gone", {}), look("unknown", {}))
+
+        def test_live_animations_say_what_they_follow(self):
+            for id, text in (("temperature", "Temperature follows the CPU temperature"),
+                             ("music", "Music follows what the laptop plays, not the microphone")):
+                self.service.controller._animations[id] = replace(ANIMATIONS["aurora"], id=id, name=id.capitalize())
+                self.service.controller.set_lighting({"kind": "animated", "id": id, "brightness": 2})
+                self.open("keyboard")
+                self.wait_for(lambda: self.sees(text))
+
+        # History
+
+        def chart(self):
+            return next(self.widgets(History))
+
+        def test_history_is_fetched_only_when_its_page_is_shown(self):
+            spin(300)
+            self.assertEqual(self.service.history_reads, 0)
+            now = time.time()
+            self.service.history = {**NO_HISTORY, "battery": [[now - 7200, 80], [now - 3600, 42], [now - 60, 51]],
+                                    "temperature": [[now - 600, 88], [now - 60, 62]]}
+            self.open("battery")
+            self.wait_for(lambda: self.chart().summary)
+            self.assertEqual(self.chart().summary, "Battery level over 24 hours: now 51%, lowest 42%")
+            self.assertTrue(self.sees("No sleep on battery recorded yet"))
+            self.open("performance")
+            self.wait_for(lambda: self.chart().summary ==
+                          "CPU temperature since you logged in: now 62 °C, highest 88 °C")
+            self.assertTrue(self.sees("Since you logged in"))
+            spin(2300)  # past a refresh
+            self.assertEqual(self.service.history_reads, 2)
+            self.assertTrue(self.window._history_timer)
+            self.open("home")
+            self.assertFalse(self.window._history_timer)
+            self.open("battery")
+            self.window.set_visible(False)
+            spin(100)
+            self.assertFalse(self.window._history_timer)
+
+        def test_missing_history_is_explained(self):
+            self.service.history = None
+            self.open("battery")
+            self.wait_for(lambda: self.sees("The history can't be read right now"))
+            self.assertFalse(self.sees("No sleep on battery"))
+            self.assertTrue(self.sees("64%"))
+            self.service.history = NO_HISTORY
+            self.open("performance")
+            self.wait_for(lambda: self.sees("No readings yet"))
+
+        def test_sleep_report_shows_the_newest_first(self):
+            self.service.history = {**NO_HISTORY, "sleeps": [
+                {"start": 1766000000 + day * 86400, "end": 1766028800 + day * 86400, "asleep_s": 28500,
+                 "lost_pct": day, "watts": day / 4} for day in range(7)]}
+            self.open("battery")
+            self.wait_for(lambda: self.sees("6.0% lost"))
+            values = [label.get_label() for label in self.widgets(Gtk.Label) if label.get_label().endswith("% lost")]
+            self.assertEqual(values, ["6.0% lost", "5.0% lost", "4.0% lost", "3.0% lost", "2.0% lost"])
+
+        def test_only_a_costly_sleep_is_pointed_out(self):
+            sleep = {"start": 0, "end": 30000, "asleep_s": 28500, "lost_pct": 4, "watts": 1}
+            self.assertEqual(sleep_texts(sleep)[1:], ("7 h 55 min asleep, 1.0 W on average", "4.0% lost"))
+            self.assertIn("More than usual for sleep", sleep_texts({**sleep, "watts": 1.2})[1])
+
+        def test_line_breaks_over_long_gaps(self):
+            self.assertEqual(segments([[0, 1], [1800, 2], [3601, 3]]), [[[0, 1], [1800, 2]], [[3601, 3]]])
+            self.assertEqual(segments([]), [])
+            self.assertEqual(len(segments([[0, 80], [36000, 79.5], [72000, 60]], steady=1.5)), 2)
 
         def test_scene_ids_are_unique_and_valid(self):
             state = {"scenes": [{"id": "night"}, {"id": "night-2"}], "rules": [{"scene": "gone"}]}

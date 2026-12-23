@@ -1,11 +1,11 @@
-"""Keyboard animations. Each is a pure function from seconds to four zone colors, left to right."""
+"""Keyboard animations. Except in live.py, each is a pure function from seconds to four zone colors, left to right."""
 import colorsys
 import math
 import random
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from ..model import Colors
+from ..model import Colors, OwnAnimation, colors_at
 
 _KNOTS = random.Random(16).choices([n / 255 for n in range(256)], k=4096)
 
@@ -16,6 +16,14 @@ class Animation:
     name: str
     fps: int
     render: Callable[[float], Colors]
+    start: Callable[[], None] = lambda: None  # called when it begins to run
+    stop: Callable[[], None] = lambda: None  # called when it no longer runs
+    live: bool = False  # follows something other than time, so it keeps going while you are away
+    still: Colors | None = None  # shown while paused, instead of the last colors
+
+
+def own(animation: OwnAnimation) -> Animation:
+    return Animation(animation.id, animation.name, 30, lambda t: colors_at(animation.frames, t))
 
 
 def _colors(zones) -> Colors:

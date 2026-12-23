@@ -5,8 +5,8 @@ import tempfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from ..model import (ALERTS, PROFILES, STARTING_SCENES, Lighting, Rule, Scene, lighting_from_dict,
-                     lighting_to_dict, rule_from_dict, scene_from_dict, scene_to_dict)
+from ..model import (ALERTS, PROFILES, STARTING_SCENES, Lighting, OwnAnimation, Rule, Scene, lighting_from_dict,
+                     lighting_to_dict, own_animation_from_dict, rule_from_dict, scene_from_dict, scene_to_dict)
 
 
 @dataclass
@@ -21,6 +21,8 @@ class Settings:
     held: tuple[Scene, Scene] | None = None  # the active rule's scene and the user's own values
     alerts: tuple[str, ...] = ()
     charge_full_once: bool = False
+    animations: tuple[OwnAnimation, ...] = ()  # made by the user
+    sleeps: tuple[dict, ...] = ()  # see history.py; newest last
     unknown: dict = field(default_factory=dict)  # written by a newer version; kept as is
 
 
@@ -30,6 +32,14 @@ def scenes_from(data: object) -> tuple[Scene, ...]:
     if len({scene.id for scene in scenes}) != len(scenes):
         raise ValueError("two scenes have the same id")
     return scenes
+
+
+def animations_from(data: object) -> tuple[OwnAnimation, ...]:
+    """Parse untrusted input. Raises ValueError."""
+    animations = tuple(map(own_animation_from_dict, _list(data)))
+    if len({animation.id for animation in animations}) != len(animations):
+        raise ValueError("two animations have the same id")
+    return animations
 
 
 def rules_from(data: object) -> tuple[Rule, ...]:
@@ -69,6 +79,13 @@ def _profile(value):
     return value
 
 
+def _sleeps(value):
+    if any(not isinstance(sleep, dict) or sleep.keys() != {"start", "end", "asleep_s", "lost_pct", "watts"}
+           or any(type(number) not in (int, float) for number in sleep.values()) for sleep in _list(value)):
+        raise ValueError("invalid sleep report")
+    return tuple(value)
+
+
 def _held(value):
     applied, own = map(scene_from_dict, _list(value))  # their ids may be equal
     return applied, own
@@ -89,6 +106,8 @@ _FIELDS = {  # name: (parse, write)
     "held": (_optional(_held), _optional(_scenes)),
     "alerts": (alerts_from, list),
     "charge_full_once": (_bool, _bool),
+    "animations": (animations_from, lambda animations: [asdict(animation) for animation in animations]),
+    "sleeps": (_sleeps, list),
 }
 
 

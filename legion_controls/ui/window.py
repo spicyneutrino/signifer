@@ -2,12 +2,14 @@
 from gi.repository import Adw, Gio, GLib, Gtk
 
 from ..bus import Client
+from .animations import AnimationDialog
 from .automation import AutomationPage
 from .home import HomePage
 from .keyboard import KeyboardPage
 from .pages import BatteryPage, PerformancePage
 
 REFRESH_SECONDS = 2
+HISTORY_SECONDS = 60
 SETTLE_MS = 250
 
 CSS = """
@@ -18,6 +20,7 @@ CSS = """
 viewswitcherbar viewswitcher.narrow { margin-left: -12px; margin-right: -12px; border-spacing: 0; }
 viewswitcherbar viewswitcher button.toggle > stack > box.narrow { font-size: 0.68rem; }
 viewswitcherbar viewswitcher button.toggle > stack > box.narrow > label { padding-left: 0; padding-right: 0; }
+.tile + .edit { margin: 10px; min-width: 28px; min-height: 28px; padding: 0; }
 .scene { padding: 12px; }
 .scene.current { box-shadow: inset 0 0 0 2px @accent_color; }
 """
@@ -38,6 +41,7 @@ class Window(Adw.ApplicationWindow):
         self._settling = 0  # timer id while a lighting choice waits to be sent
         self._fetching = self._fetch_again = False
         self._timer = 0
+        self._history_timer = 0
 
         self._pages = {
             "home": (HomePage(self), "Home", "user-home-symbolic"),
@@ -49,6 +53,7 @@ class Window(Adw.ApplicationWindow):
         self.views = Adw.ViewStack()
         for name, (page, title, icon) in self._pages.items():
             self.views.add_titled_with_icon(page, name, title, icon)
+        self.views.connect("notify::visible-child", lambda *_: self._follow_history())
 
         self._banner = Adw.Banner()
         self._banner.connect("button-clicked", lambda _: self._send(
@@ -125,7 +130,10 @@ class Window(Adw.ApplicationWindow):
         self._banner.set_revealed(bool(errors))
 
     def _show(self, name):
+        changed = name != self._stack.get_visible_child_name()
         self._stack.set_visible_child_name(name)
+        if changed:
+            self._follow_history()
         self._place_switcher(self._narrow)
 
     def _place_switcher(self, narrow):
@@ -143,9 +151,26 @@ class Window(Adw.ApplicationWindow):
         if visible and not self._timer:
             self._timer = GLib.timeout_add_seconds(REFRESH_SECONDS, self.refresh)
             self.refresh()
+            self._follow_history()
         elif not visible and self._timer:
             GLib.source_remove(self._timer)
             self._timer = 0
+            self._follow_history()
+
+    def _follow_history(self):
+        """Fetch the history now and every minute, but only while a page that draws it is on screen."""
+        if self._history_timer:
+            GLib.source_remove(self._history_timer)
+            self._history_timer = 0
+        page = self.views.get_visible_child()
+        if not self._timer or self._stack.get_visible_child_name() != "ready" or not hasattr(page, "show_history"):
+            return
+
+        def fetch():
+            self._client.get_history(page.show_history)
+            return GLib.SOURCE_CONTINUE
+        self._history_timer = GLib.timeout_add_seconds(HISTORY_SECONDS, fetch)
+        fetch()
 
     # Sending what the user chooses
 
@@ -173,6 +198,16 @@ class Window(Adw.ApplicationWindow):
 
     def set_scenes(self, scenes: list[dict], finished=None):
         self._send_list("scenes", self._client.set_scenes, scenes, finished)
+
+    def set_animations(self, own: list[dict], finished=None):
+        self._settle()  # the service must not hear of a deleted animation in an older lighting choice
+        old = {animation["id"] for animation in self.state["own_animations"]}
+        self.state = {**self.state, "animations": [a for a in self.state["animations"] if a["id"] not in old] + [
+            {"id": a["id"], "name": a["name"]} for a in own]}
+        self._send_list("own_animations", self._client.set_animations, own, finished)
+
+    def edit_animation(self, id: str | None = None):
+        AnimationDialog(self, next((a for a in self.state["own_animations"] if a["id"] == id), None)).present(self)
 
     def set_rules(self, rules: list[dict], finished=None):
         self._send_list("rules", self._client.set_rules, rules, finished)

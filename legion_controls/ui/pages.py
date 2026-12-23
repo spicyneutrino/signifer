@@ -1,5 +1,9 @@
 """Battery, Performance, and the pieces every page is built from."""
+import time
+
 from gi.repository import Adw, Gtk
+
+from .chart import History
 
 PROFILES = {
     "power-saver": ("Power Saver", "Quiet and cool, with the longest battery life"),
@@ -7,6 +11,8 @@ PROFILES = {
     "performance": ("Performance", "Full speed, with more heat and fan noise"),
 }
 SETUP = "sudo ~/.local/share/legion-controls/setup-cooling.sh"
+SLEEPS_SHOWN = 5
+MUCH_SLEEP_W = 1
 FIRMWARE = {"low-power": "power-saver", "quiet": "power-saver"}  # firmware's words for our modes
 
 
@@ -19,6 +25,16 @@ def duration(minutes: int | None) -> str:
         return "Unavailable"
     hours, minutes = divmod(minutes, 60)
     return f"{hours} h {minutes} min" if hours else f"{minutes} min"
+
+
+def sleep_texts(sleep: dict) -> tuple[str, str, str]:
+    """Title, subtitle and value for the row of one sleep."""
+    start, end = time.localtime(sleep["start"]), time.localtime(sleep["end"])
+    detail = f"{duration(round(sleep['asleep_s'] / 60))} asleep, {show(sleep['watts'], '{:.1f} W on average')}"
+    if (sleep["watts"] or 0) > MUCH_SLEEP_W:
+        detail += "\nMore than usual for sleep"
+    return (time.strftime("%a %-d %b, %H:%M", start) + time.strftime(" to %H:%M", end), detail,
+            show(sleep["lost_pct"], "{:.1f}% lost"))
 
 
 def mode_name(mode: str) -> str:
@@ -141,8 +157,15 @@ class BatteryPage(Page):
         self._health = ValueRow("Health")
         self._health.set_subtitle("Capacity compared with new")
         self._cycles = ValueRow("Charge cycles")
-        super().__init__(group(self._level, self._time, title="Now"),
-                         group(self._limit, self._full_once, title="Charging"),
+        # UPower records a level only when it changes, and averages neighbours.
+        self._history = History("Battery level", "%", (0, 50, 100), ("lowest", min), steady=1.5)
+        self._history_group = group(self._history, title="Battery Level", description="Last 24 hours")
+        self._sleeps = [ValueRow("") for _ in range(SLEEPS_SHOWN)]
+        self._no_sleeps = Adw.ActionRow(title="No sleep on battery recorded yet")
+        self._sleeps_group = group(self._no_sleeps, *self._sleeps, title="Sleep", visible=False,
+                                   description="What the battery lost while the laptop slept unplugged")
+        super().__init__(group(self._level, self._time, title="Now"), self._history_group,
+                         group(self._limit, self._full_once, title="Charging"), self._sleeps_group,
                          group(self._health, self._cycles, title="Condition"))
 
     def update(self, state):
@@ -160,6 +183,21 @@ class BatteryPage(Page):
         self._time.set_value(value)
         self._health.set_value(show(reading["battery_health_pct"], "{:.0f}%"))
         self._cycles.set_value(show(reading["battery_cycles"], "{}"))
+
+    def show_history(self, history, error):
+        self._history.show_points(history and history["battery"], error)
+        self._sleeps_group.set_visible(not error)
+        if error:
+            return
+        sleeps = history["sleeps"][:-SLEEPS_SHOWN - 1:-1]
+        self._no_sleeps.set_visible(not sleeps)
+        for row, sleep in zip(self._sleeps, sleeps + [None] * SLEEPS_SHOWN):
+            row.set_visible(bool(sleep))
+            if sleep:
+                title, detail, lost = sleep_texts(sleep)
+                row.set_title(title)
+                row.set_subtitle(detail)
+                row.set_value(lost)
 
 
 class PerformancePage(Page):
@@ -188,11 +226,14 @@ class PerformancePage(Page):
         self._firmware = ValueRow("Mode the laptop is using")
         self._cpu = ValueRow("CPU temperature")
         self._fan = ValueRow("Fan")
+        self._history = History("CPU temperature", " °C", (20, 60, 100), ("highest", max))
+        self._history_group = group(self._history, title="CPU Temperature")
         super().__init__(self._modes_group, group(
             self._cooling, self._setup, title="Cooling", description=(
                 "When the CPU stays hot, the laptop eases off for a while, then returns to your mode. "
                 "Measured on this laptop in light use: 83 °C in Performance, 59 °C with Smart Cooling.")),
-            group(self._refresh, title="Screen"), group(self._firmware, self._cpu, self._fan, title="Now"))
+            group(self._refresh, title="Screen"), group(self._firmware, self._cpu, self._fan, title="Now"),
+            self._history_group)
 
     def update(self, state):
         reading = state["reading"]
@@ -215,3 +256,10 @@ class PerformancePage(Page):
         self._firmware.set_value("Unavailable" if firmware is None else mode_name(firmware))
         self._cpu.set_value(show(reading["cpu_c"], "{:.0f} °C"))
         self._fan.set_value(show(reading["fan_rpm"], "{} RPM"))
+
+    def show_history(self, history, error):
+        points = history and history["temperature"]
+        # The service only has readings from the time you logged in.
+        whole_day = bool(points) and points[0][0] < time.time() - 23.5 * 3600
+        self._history_group.set_description("Last 24 hours" if whole_day else "Since you logged in")
+        self._history.show_points(points, error, "over 24 hours" if whole_day else "since you logged in")

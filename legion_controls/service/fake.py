@@ -8,7 +8,7 @@ from ..model import Reading
 class FakeSensors:
     def read(self) -> Reading:
         return Reading(cpu_c=62 + 8 * math.sin(time.monotonic() / 5), fan_rpm=2200, battery_w=18.4,
-                       battery_pct=64, battery_health_pct=91.2, battery_cycles=340,
+                       battery_pct=64, battery_wh=46.7, battery_health_pct=91.2, battery_cycles=340,
                        battery_minutes=151, charging=False, on_ac=False, gpu_awake=False,
                        firmware_profile="balanced")
 
@@ -21,6 +21,10 @@ class FakePower:
         self.ready, self.lasting_profile = True, None
 
     def start(self): pass
+
+    def get_history(self, kind, done):
+        now = round(time.time())
+        done([[now - 600 * n, 64 + n % 30 if kind == "charge" else 18.4] for n in reversed(range(140))])
 
     def set_profile(self, profile, done):
         self.profile = self.tuned = profile
@@ -50,8 +54,8 @@ class FakePlayer:
 
 
 class FakeSession:
-    def __init__(self, on_condition, on_resume):
-        self.on_condition, self.on_resume, self.started = on_condition, on_resume, False
+    def __init__(self, on_condition, on_resume, on_suspend):
+        self.on_condition, self.on_resume, self.on_suspend, self.started = on_condition, on_resume, on_suspend, False
 
     def start(self): self.started = True
 
