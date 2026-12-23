@@ -34,7 +34,12 @@ case "${1-}" in
         add_reader
         install -D -m 644 "$source/93-signifer-private-keyboard.rules" -t /etc/udev/rules.d
         apply_rules
-        echo "Other programs can no longer read key presses of the built-in keyboard."
+        if grep -qs '^HID_ID=0003:0000048D:0000C994$' /sys/class/hidraw/*/device/uevent; then
+            echo "Other programs can no longer read key presses of the built-in keyboard."
+        else
+            echo "Other programs can no longer read from the Legion keyboard devices this app knows."
+            echo "This has not been checked on your laptop, whose keys may be on another device."
+        fi
         echo "Those that already had it open can, until you restart the laptop." ;;
     --shared)
         rm -f /etc/udev/rules.d/93-signifer-private-keyboard.rules

@@ -1,5 +1,6 @@
 import errno
 import os
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,7 +10,8 @@ from signifer.model import Builtin, HardwareError
 from signifer.service.keyboard import Keyboard, encode
 
 COLORS = ((1, 2, 3), (4, 5, 6), (7, 8, 9), (10, 11, 12))
-RULE = Path(__file__).parent.parent / "packaging/70-signifer.rules"
+PACKAGING = Path(__file__).parent.parent / "packaging"
+RULES = PACKAGING / "70-signifer.rules", PACKAGING / "typing/93-signifer-private-keyboard.rules"
 LIGHTING_DESCRIPTOR = bytes.fromhex("0689ff09cca101")
 
 
@@ -78,7 +80,13 @@ class KeyboardTest(unittest.TestCase):
                 self.assertEqual(self.sent.pop(), ("hidraw3", 0xC0214806, bytes(33)))
                 self.keyboard._close()
                 self.remove("hidraw3")
-                self.assertIn(product, RULE.read_text())
+                for rule in RULES:
+                    self.assertIn(product, rule.read_text())
+
+    def test_rules_never_let_programs_read_the_keyboard(self):
+        for rule in RULES:
+            self.assertNotIn('TAG+="uaccess"', rule.read_text())
+            self.assertLessEqual(set(re.findall(r'MODE="(\d+)"', rule.read_text())), {"0600", "0622"})
 
     def test_other_devices_of_the_same_maker_are_left_alone(self):
         self.add("hidraw0", hid_id="0003:0000048D:0000C992")

@@ -3,3 +3,5 @@
 # keyboards stay as they are. The second device also sets the lighting, so programs may still write to it.
 SUBSYSTEM=="hidraw", ENV{ID_VENDOR_ID}=="048d", ENV{ID_MODEL_ID}=="c992", MODE="0600", TAG-="uaccess"
 SUBSYSTEM=="hidraw", ENV{ID_VENDOR_ID}=="048d", ENV{ID_MODEL_ID}=="c994", ENV{ID_USB_INTERFACE_NUM}=="00", MODE="0622", TAG-="uaccess"
+# Only c994 has been looked at. On the others any device may carry the keys, so none of them can be read.
+SUBSYSTEM=="hidraw", ENV{ID_VENDOR_ID}=="048d", ENV{ID_MODEL_ID}=="c955|c963|c965|c973|c975|c983|c984|c985|c993|c995", MODE="0622", TAG-="uaccess"

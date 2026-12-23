@@ -150,7 +150,8 @@ controllers and other keyboards keep working. Programs, also those of other acco
 the laptop, can still set the lighting. They cannot read key
 presses from it, but may be able to tell that a key was pressed. Restart the laptop once afterwards, because programs
 that already had the keyboard open keep their access.
-The raw access of other keyboards stays open:
+The raw access of other keyboards stays open. This has been checked only on the Legion 5 16IRX9 (`c994`); on other
+models the keys may be on a device it does not cover:
 
 ```sh
 sudo packaging/setup-typing.sh --private
@@ -166,19 +167,14 @@ a minute. Restart the laptop, or run `sudo systemctl restart tuned`.
 ### If the keyboard is not writable
 
 The installer tells you when your user cannot write to the keyboard.
-These commands add a [udev rule](packaging/70-signifer.rules) that gives access to
-whoever is logged in at the laptop. Programs you run can then also read raw key presses from that device,
-unless you use `--private` above:
+These commands add a [udev rule](packaging/70-signifer.rules) that lets programs, also those of other accounts on
+the laptop, set the lighting. It does not let them read key presses:
 
 ```sh
 sudo install -m 644 packaging/70-signifer.rules /etc/udev/rules.d/
 sudo udevadm control --reload
 sudo udevadm trigger --subsystem-match=hidraw
 ```
-
-The rule opens the whole USB device, not only its lighting. On a laptop whose keys are on that device too, every
-program you run can then read raw key presses. This has been looked at only for `c994`; see
-[Lighting that follows your typing](#lighting-that-follows-your-typing).
 
 ## Uninstall
 
