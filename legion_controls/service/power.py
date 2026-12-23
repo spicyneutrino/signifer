@@ -21,6 +21,8 @@ NO_TIMEOUT = GLib.MAXINT32  # giving up on a switch would not stop it
 WARM, HOT = COOLING = ("legion-warm", "legion-hot")  # our TuneD profiles
 TUNED_PROFILES = "/etc/tuned/profiles"
 PPD_BASE = Path("/etc/tuned/ppd_base_profile")
+CHECK_S = 2
+STOPPED = "The system's power mode service has crashed, so power modes no longer change. Restart the laptop to fix it"
 
 Done = Callable[[str | None], None]  # receives an error message, or None on success
 
@@ -35,7 +37,8 @@ class Power:
         self.tuned: str | None = None  # the TuneD profile whose settings are in place
         self.cooling_available = False
         self._applied: str | None = None  # as tuned, but None while the same profile is applied again
-        self._settling: list[tuple[str, Callable[[], None]]] = []
+        self._settling: list[tuple[str, Done]] = []
+        self._checking = False
         self.charge_limit: bool | None = None
         self.errors: dict[str, str] = {}
         self._base = base
@@ -81,8 +84,8 @@ class Power:
 
         def finish(_reply, error):
             # PPD gives up after 25 s even though TuneD carries on, so look at the outcome.
-            self._settle(lambda: self._read_profile(lambda: done(
-                "The power mode could not be changed" if error and self.profile != profile else None)))
+            self._settle(lambda stopped: self._read_profile(lambda: done(
+                stopped or ("The power mode could not be changed" if error and self.profile != profile else None))))
         self._call(PPD, "Set", GLib.Variant("(ssv)", (PPD[2], "ActiveProfile", GLib.Variant("s", profile))),
                    finish, PROPERTIES, NO_TIMEOUT)
 
@@ -92,7 +95,7 @@ class Power:
             if error or not reply[0][0]:
                 self._applied = self.tuned  # TuneD goes back to it
                 return done("The power mode could not be changed")
-            self._settle(lambda: done(None))
+            self._settle(done)
         self._applied = None
         self._call(TUNED, "switch_profile", GLib.Variant("(s)", (name,)), finish, timeout=NO_TIMEOUT)
 
@@ -123,19 +126,43 @@ class Power:
         def switch(reply, error):
             if error:
                 return done("The power mode could not be applied again")
-            self.set_tuned(reply[0], lambda error: done(error and "The power mode could not be applied again"))
+            self.set_tuned(reply[0], lambda error: done(
+                error if error in (None, STOPPED) else "The power mode could not be applied again"))
         self._call(TUNED, "active_profile", None, switch, timeout=NO_TIMEOUT)
 
     # TuneD
 
-    def _settle(self, then: Callable[[], None]) -> None:
+    def _settle(self, then: Done) -> None:
         """TuneD answers before the new settings are in place, and signals when they are."""
         def finish(reply, error):
             if error or reply[0] == self._applied:
-                then()
+                then(None)
             else:
                 self._settling.append((reply[0], then))
+                if not self._checking:
+                    self._checking = True
+                    GLib.timeout_add_seconds(CHECK_S, self._check_waiting)
         self._call(TUNED, "active_profile", None, finish, timeout=NO_TIMEOUT)
+
+    def _check_waiting(self) -> bool:
+        self._checking = bool(self._settling)
+        if self._checking:
+            self._check_running()
+        return self._checking
+
+    def _check_running(self):
+        # TuneD 2.29 leaks udev filters, and its worker crashes after about 85 switches. TuneD then
+        # accepts every profile without applying it. Only an administrator can start it again.
+        def finish(reply, error):
+            if error or reply[0]:
+                return
+            self._applied = None
+            self.errors["tuned"] = STOPPED
+            waiting, self._settling = self._settling, []
+            self._changed()
+            for _name, then in waiting:
+                then(STOPPED)
+        self._call(TUNED, "is_running", None, finish)
 
     def _tuned_changed(self, *args):
         name, worked, _message = args[5].unpack()
@@ -144,17 +171,19 @@ class Power:
 
     def _set_tuned(self, name):
         self.tuned = self._applied = name
+        self.errors.pop("tuned", None)
         self._changed()
         ready = [then for waiting, then in self._settling if name in (waiting, None)]
         self._settling = [item for item in self._settling if name not in (item[0], None)]
         for then in ready:
-            then()
+            then(None)
 
     def _read_tuned(self):
         def finish(reply, error):
             self._known.add("tuned")
             if not error:
                 self._set_tuned(reply[0])
+                self._check_running()
         self._call(TUNED, "active_profile", None, finish)
         self._read_available()
 
