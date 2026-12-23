@@ -11,6 +11,7 @@ Color = tuple[int, int, int]
 Colors = tuple[Color, Color, Color, Color]  # zones, left to right
 ColorPair = tuple[Color, Color]  # the background, and what moves across it
 MY_COLORS = ((0, 0, 90), (255, 120, 0))  # what My Ripple starts with
+SCRIPTS = "/usr/share/signifer" if __file__.startswith("/usr/") else "~/.local/share/signifer"  # setup-*.sh
 AUTO = "ripple-auto"  # the animation that keeps the four colors it was chosen on
 
 

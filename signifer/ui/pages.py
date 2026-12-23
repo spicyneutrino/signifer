@@ -3,6 +3,7 @@ import time
 
 from gi.repository import Adw, Gtk, Pango
 
+from ..model import SCRIPTS
 from .chart import History
 
 PROFILES = {
@@ -10,8 +11,8 @@ PROFILES = {
     "balanced": ("Balanced", "A good fit for everyday work"),
     "performance": ("Performance", "Full speed, with more heat and fan noise"),
 }
-SETUP = "sudo ~/.local/share/signifer/setup-cooling.sh"
-ADVANCED_SETUP = "sudo ~/.local/share/signifer/setup-advanced.sh"
+SETUP = f"sudo {SCRIPTS}/setup-cooling.sh"
+ADVANCED_SETUP = f"sudo {SCRIPTS}/setup-advanced.sh"
 ADVANCED = {"max-power": "Max Power", "custom": "Custom Limits"}  # firmware modes beyond our three
 SLEEPS_SHOWN = 5
 MUCH_SLEEP_W = 1
