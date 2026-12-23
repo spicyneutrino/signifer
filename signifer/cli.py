@@ -128,7 +128,7 @@ def light(args) -> None:
 
 def cooling(args) -> None:
     if args.to == "on" and not get_state()["cooling"]["available"]:
-        raise Failure("Smart Cooling is not set up yet. The Performance page of the app shows how.")
+        raise Failure("Smart Cooling is not set up yet. The Power page of the app shows how.")
     call("SetCooling", "(b)", args.to == "on")
 
 

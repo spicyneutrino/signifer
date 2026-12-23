@@ -22,7 +22,7 @@ WARM, HOT = COOLING = ("signifer-warm", "signifer-hot")  # our TuneD profiles
 TUNED_PROFILES = "/etc/tuned/profiles"
 PPD_BASE = Path("/etc/tuned/ppd_base_profile")
 CHECK_S, WATCH_S = 2, 60  # while waiting for a switch, and always
-STOPPED = "The system's power mode service has crashed, so power modes no longer change. Restart the laptop to fix it"
+STOPPED = "The system’s power mode service has crashed, so power modes no longer change. Restart the laptop to fix it"
 
 Done = Callable[[str | None], None]  # receives an error message, or None on success
 

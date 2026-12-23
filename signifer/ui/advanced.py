@@ -12,9 +12,9 @@ LIMITS = {  # name: title and unit
     "gpu_temp": ("NVIDIA GPU temperature limit", "°C"),
 }
 SWITCHES = {
-    "fast_charging": ("Fast charging", "Warms the battery more, which wears it sooner"),
-    "fn_lock": ("Fn lock", "The same as pressing Fn+Esc"),
-    "usb_charging": ("Charge other devices while off", "Keeps power on the USB port with the battery symbol"),
+    "fast_charging": ("Fast Charging", "Warms the battery more, which wears it sooner"),
+    "fn_lock": ("Fn Lock", "The same as pressing Fn+Esc"),
+    "usb_charging": ("Charge Other Devices While Off", "Keeps power on the USB port with the battery symbol"),
 }
 
 

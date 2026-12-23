@@ -4,7 +4,7 @@ from gi.repository import Adw, Gtk
 from ..model import MAX_FRAMES, MAX_MS, MIN_FRAME_MS, colors_at, own_animation_from_dict
 from .automation import EditDialog, unique_id
 from .keyboard import ZONES, Preview, Swatch, color_of, rgba
-from .pages import Page, group
+from .pages import Page, add_button, group
 
 START = [{"colors": [[0, 200, 255], [40, 110, 255], [120, 70, 255], [220, 50, 200]], "hold_ms": 500, "fade_ms": 1500},
          {"colors": [[220, 50, 200], [255, 70, 90], [255, 130, 40], [255, 190, 40]], "hold_ms": 500, "fade_ms": 1500}]
@@ -101,16 +101,17 @@ class AnimationDialog(EditDialog):
         self._view.add_top_bar(self._preview)
 
         self._list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"])
-        self._add = Gtk.Button(child=Adw.ButtonContent(icon_name="list-add-symbolic", label="Add Frame"),
-                               css_classes=["flat"], valign=Gtk.Align.CENTER)
-        self._add.connect("clicked", lambda _: self._insert(len(self._rows), self._rows[-1].frame).set_expanded(True))
+        self._add = add_button("Add Frame", lambda: self._insert(
+            len(self._rows), self._rows[-1].frame).set_expanded(True))
         groups = [group(self._name), group(self._list, title="Frames", header_suffix=self._add, description=(
             f"Played in order, again and again. A frame lasts at least {MIN_FRAME_MS / 1000:g} seconds."))]
         if animation:
-            delete = Adw.ButtonRow(title="Delete Animation")
+            delete = Adw.ButtonRow(title="Delete Animation…")
             delete.add_css_class("destructive-action")
             delete.connect("activated", lambda _: self._confirm_delete())
             groups.append(group(delete))
+        else:
+            self._name.connect("map", lambda row: row.grab_focus())
         self._view.set_content(Page(*groups))
         for frame in animation["frames"] if animation else START:
             self._insert(len(self._rows), frame)
@@ -180,7 +181,7 @@ class AnimationDialog(EditDialog):
         if self._value() == self._saved:
             self.force_close()
         else:
-            self._ask("Discard Changes?", "What you changed in this animation will be lost.",
+            self._ask("Discard Changes?", "What you changed in this animation will be lost",
                       "Discard", self.force_close)
 
     def _save(self):
@@ -206,10 +207,10 @@ class AnimationDialog(EditDialog):
     def _confirm_delete(self):
         used = [scene["name"] for scene in self._window.state["scenes"]
                 if (scene["lighting"] or {}).get("id") == self._id]
-        self._ask("Delete This Animation?", "This can't be undone." if not used else
-                  f"These scenes use it and will show its first colors instead: {', '.join(used)}."
+        self._ask("Delete This Animation?", "This can’t be undone" if not used else
+                  f"These scenes use it and will show its first colors instead: {', '.join(used)}"
                   if len(used) > 1 else
-                  f"The scene “{used[0]}” uses it and will show its first colors instead.", "Delete", self._delete)
+                  f"The scene “{used[0]}” uses it and will show its first colors instead", "Delete", self._delete)
 
     def _delete(self):
         self._window.set_animations(

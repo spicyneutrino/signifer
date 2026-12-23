@@ -1,17 +1,20 @@
 """The window: keeps its pages in step with the service, and sends the user's choices."""
 from gi.repository import Adw, Gio, GLib, Gtk
 
-from ..bus import Client
+from ..bus import APP_ID, Client
 from .advanced import AdvancedDialog
 from .animations import AnimationDialog
 from .automation import AutomationPage
 from .home import HomePage
 from .keyboard import KeyboardPage
-from .pages import BatteryPage, PerformancePage
+from .pages import BatteryPage, PerformancePage, TwoColumnPage
 
 REFRESH_SECONDS = 2
 HISTORY_SECONDS = 60
 SETTLE_MS = 250
+SHORTCUTS_DIALOG = hasattr(Adw, "ShortcutsDialog")  # new in libadwaita 1.8
+WEBSITE = "https://github.com/spicyneutrino/signifer"
+PAGES = "home", "keyboard", "battery", "performance", "automation"  # in the order of Ctrl+1 to Ctrl+5
 
 CSS = """
 .tile { padding: 6px; border-radius: 12px; font-weight: normal; }
@@ -22,7 +25,9 @@ viewswitcherbar viewswitcher.narrow { margin-left: -12px; margin-right: -12px; b
 viewswitcherbar viewswitcher button.toggle > stack > box.narrow { font-size: 0.68rem; }
 viewswitcherbar viewswitcher button.toggle > stack > box.narrow > label { padding-left: 0; padding-right: 0; }
 .tile + .edit { margin: 10px; min-width: 28px; min-height: 28px; padding: 0; }
-.scene { padding: 12px; }
+/* Adwaita's 55% has too little contrast for small text in the light style. High contrast has its own value. */
+window.normal-contrast { --dim-opacity: 70%; }
+.scene, .reading { padding: 12px 10px; }
 .scene.current { box-shadow: inset 0 0 0 2px @accent_color; }
 """
 
@@ -35,6 +40,15 @@ class Window(Adw.ApplicationWindow):
         css.load_from_string(CSS)
         Gtk.StyleContext.add_provider_for_display(
             self.get_display(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+        style = Adw.StyleManager.get_default()
+        self._style_signal = style.connect("notify::high-contrast", self._contrast_changed)
+        self._contrast_changed(style)
+        for name, act in (("close-top", self._close_top), ("page", self._go_to_page),
+                          ("shortcuts", self._show_shortcuts), ("about", self._show_about)):
+            action = Gio.SimpleAction.new(name, GLib.VariantType("s") if name == "page" else None)
+            action.connect("activate", act)
+            self.add_action(action)
 
         self.state: dict | None = None
         self._updating = False  # widgets are being set from state, so their signals are not user choices
@@ -49,8 +63,8 @@ class Window(Adw.ApplicationWindow):
             "home": (HomePage(self), "Home", "user-home-symbolic"),
             "keyboard": (KeyboardPage(self), "Keyboard", "input-keyboard-symbolic"),
             "battery": (BatteryPage(self), "Battery", "battery-symbolic"),
-            "performance": (PerformancePage(self), "Performance", "power-profile-performance-symbolic"),
-            "automation": (AutomationPage(self), "Automation", "media-playlist-repeat-symbolic"),
+            "performance": (PerformancePage(self), "Power", "power-profile-performance-symbolic"),
+            "automation": (AutomationPage(self), "Scenes", "media-playlist-repeat-symbolic"),
         }
         self.views = Adw.ViewStack()
         for name, (page, title, icon) in self._pages.items():
@@ -67,12 +81,18 @@ class Window(Adw.ApplicationWindow):
         self._stack.add_named(Adw.Spinner(), "loading")
         self._stack.add_named(Adw.StatusPage(
             icon_name="network-offline-symbolic", title="Background Service Not Running",
-            description="Signifer can't reach the service that talks to your laptop. "
+            description="Signifer can’t reach the service that talks to your laptop. "
                         "This page goes away by itself when the service is back."), "offline")
         self._stack.add_named(content, "ready")
         self._toasts = Adw.ToastOverlay(child=self._stack)
 
         self._header = Adw.HeaderBar()
+        menu = Gio.Menu()
+        if SHORTCUTS_DIALOG:
+            menu.append("_Keyboard Shortcuts", "win.shortcuts")
+        menu.append("_About Signifer", "win.about")
+        self._header.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", tooltip_text="Main Menu", primary=True,
+                                             menu_model=menu))
         self._switcher = Adw.ViewSwitcher(stack=self.views, policy=Adw.ViewSwitcherPolicy.WIDE)
         self._switcher_bar = Adw.ViewSwitcherBar(stack=self.views)
         toolbar = Adw.ToolbarView(content=self._toasts)
@@ -92,6 +112,36 @@ class Window(Adw.ApplicationWindow):
         self.connect("unmap", self._visibility_changed)
         self.connect("notify::suspended", self._visibility_changed)
         self.connect("close-request", self._closing)
+
+    def _contrast_changed(self, style, *_):
+        (self.remove_css_class if style.get_high_contrast() else self.add_css_class)("normal-contrast")
+
+    def _close_top(self, *_):
+        (self.get_visible_dialog() or self).close()
+
+    def _go_to_page(self, _, name):
+        if not self.get_visible_dialog() and self._stack.get_visible_child_name() == "ready":
+            self.views.set_visible_child_name(name.get_string())
+
+    def _show_shortcuts(self, *_):
+        if not SHORTCUTS_DIALOG or self.get_visible_dialog():
+            return
+        dialog = Adw.ShortcutsDialog()
+        for title, items in (("Pages", [(page[1], f"<Control>{n}") for n, page in enumerate(self._pages.values(), 1)]),
+                             ("General", [("Main Menu", "F10"), ("Keyboard Shortcuts", "<Control>question"),
+                                          ("Close Dialog or Window", "<Control>w"), ("Quit", "<Control>q")])):
+            section = Adw.ShortcutsSection.new(title)
+            for name, keys in items:
+                section.add(Adw.ShortcutsItem.new(name, keys))
+            dialog.add(section)
+        dialog.present(self)
+
+    def _show_about(self, *_):
+        if not self.get_visible_dialog():
+            Adw.AboutDialog(application_name="Signifer", application_icon=APP_ID, developer_name="spicyneutrino",
+                            comments="Controls for Lenovo Legion laptops. Not made, supported or endorsed by Lenovo.",
+                            website=WEBSITE, issue_url=f"{WEBSITE}/issues/new?template=problem.yml",
+                            license_type=Gtk.License.GPL_3_0_ONLY).present(self)
 
     # Showing what the service reports
 
@@ -143,6 +193,9 @@ class Window(Adw.ApplicationWindow):
         ready = self._stack.get_visible_child_name() == "ready"
         self._header.set_title_widget(self._switcher if ready and not narrow else None)
         self._switcher_bar.set_reveal(ready and narrow)
+        for page, *_ in self._pages.values():
+            if isinstance(page, TwoColumnPage):
+                page.set_narrow(narrow)
 
     def _changed(self):
         if self._timer:
@@ -294,4 +347,7 @@ class Window(Adw.ApplicationWindow):
         if self._settling:
             self._settle()
             Gio.bus_get_sync(Gio.BusType.SESSION).flush_sync()
+        if self._style_signal:
+            Adw.StyleManager.get_default().disconnect(self._style_signal)
+            self._style_signal = 0
         return False
