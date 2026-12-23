@@ -116,6 +116,21 @@ class ServerTest(unittest.TestCase):
         self.assertIsNone(self.call("SetAnimations", "(s)", json.dumps(mine))[1])
         self.assertEqual(self.state()["own_animations"], mine)
 
+    def test_game_shows_for_a_moment_and_is_not_saved(self):
+        self.start()
+        self.call("SetLighting", "(s)", json.dumps(AURORA))
+        green = [[0, 255, 0]] * 4
+        self.assertIsNone(self.call("ShowGame", "(s)", json.dumps(green))[1])
+        self.assertEqual(self.player.shown[-1].colors, ((0, 255, 0),) * 4)
+        self.assertEqual(self.state()["lighting"], AURORA)
+        self.call("ShowGame", "(s)", "null")
+        self.assertEqual(self.player.shown[-1], ("aurora", 2))
+        self.call("ShowGame", "(s)", json.dumps(green))
+        wait_for(self, lambda: self.player.shown[-1] == ("aurora", 2))  # the window is gone
+        for bad in ("[]", "5", "[[1, 2, 3]]", '[[0, 0, 256], [0, 0, 0], [0, 0, 0], [0, 0, 0]]'):
+            self.assertIsNotNone(self.call("ShowGame", "(s)", bad)[1])
+        self.assertEqual(self.player.shown[-1], ("aurora", 2))
+
     def test_restore_reaches_the_service(self):
         self.start()
         self.call("SetChargeFullOnce", "(b)", True)

@@ -53,6 +53,25 @@ class LightsTest(unittest.TestCase):
         lights.resend()
         self.assertEqual((self.shown(), lights.error), ([BLUE], None))
 
+    def test_game_covers_the_choice_until_it_ends(self):
+        self.lights.set(AURORA)
+        self.lights.set_game(HOT)
+        self.lights.set_game(HOT)
+        self.lights.set(BLUE)  # a rule can choose during a game
+        self.assertEqual(self.shown(), [("aurora", 2), HOT])
+        self.lights.set_game(None)
+        self.assertEqual((self.shown(), self.lights.lighting), ([BLUE], BLUE))
+
+    def test_alert_covers_a_game(self):
+        self.lights.set(BLUE)
+        self.lights.set_game(HOT)
+        self.lights.set_alert(ALERT)
+        self.lights.set_game(GREEN)
+        self.assertEqual(self.shown(), [BLUE, HOT, ALERT])
+        self.lights.set_alert(None)
+        self.lights.set_game(None)
+        self.assertEqual(self.shown(), [GREEN, BLUE])
+
     def test_off_is_dark(self):
         self.lights.set(Off())
         self.assertEqual(self.shown(), [Builtin("static", ((0, 0, 0),) * 4)])

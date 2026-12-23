@@ -76,6 +76,9 @@ class Server:
                 case "SetLighting":
                     self._controller.set_lighting(json.loads(args[0]))
                     done()
+                case "ShowGame":
+                    self._controller.show_game(json.loads(args[0]))
+                    done()
                 case "SetPauseOnBattery":
                     self._controller.set_pause_on_battery(*args)
                     done()
