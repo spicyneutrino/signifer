@@ -1,0 +1,61 @@
+"""The D-Bus contract between the window and the service, and the window's client."""
+import json
+from collections.abc import Callable
+
+from gi.repository import Gio, GLib
+
+APP_ID = "org.legioncontrols.App"
+NAME = "org.legioncontrols.Service"
+PATH = "/org/legioncontrols/Service"
+
+# State JSON: {"reading": {Reading fields}, "profile": str|null, "charge_limit": bool|null,
+#   "lighting": {lighting}|null, "paused": [reasons], "pause_on_battery": bool,
+#   "animations": [{"id": str, "name": str}], "errors": {"keyboard"|"power"|"battery"|"config": str}}
+# "paused" reasons are "battery", "idle" and "locked"; it is empty unless an animation is paused.
+XML = f"""
+<node><interface name="{NAME}">
+  <method name="GetState"><arg name="state" type="s" direction="out"/></method>
+  <method name="SetProfile"><arg name="profile" type="s" direction="in"/></method>
+  <method name="SetChargeLimit"><arg name="enabled" type="b" direction="in"/></method>
+  <method name="SetLighting"><arg name="lighting" type="s" direction="in"/></method>
+  <method name="SetPauseOnBattery"><arg name="enabled" type="b" direction="in"/></method>
+  <signal name="Changed"/>
+</interface></node>
+"""
+
+Done = Callable[[object, str | None], None]  # (result, error message)
+
+
+class Client:
+    """Async calls to the service. Callbacks run on the GTK main loop."""
+
+    def __init__(self, on_changed: Callable[[], None]):
+        self._bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        self._subscription = self._bus.signal_subscribe(
+            NAME, NAME, "Changed", PATH, None, Gio.DBusSignalFlags.NONE, lambda *_: on_changed())
+
+    def get_state(self, done: Done) -> None:
+        self._call("GetState", None, lambda r, e: done(json.loads(r[0]) if r else None, e))
+
+    def set_profile(self, profile: str, done: Done) -> None:
+        self._call("SetProfile", GLib.Variant("(s)", (profile,)), done)
+
+    def set_charge_limit(self, enabled: bool, done: Done) -> None:
+        self._call("SetChargeLimit", GLib.Variant("(b)", (enabled,)), done)
+
+    def set_lighting(self, lighting: dict, done: Done) -> None:
+        self._call("SetLighting", GLib.Variant("(s)", (json.dumps(lighting),)), done)
+
+    def set_pause_on_battery(self, enabled: bool, done: Done) -> None:
+        self._call("SetPauseOnBattery", GLib.Variant("(b)", (enabled,)), done)
+
+    def _call(self, method, args, done):
+        def finish(bus, result):
+            try:
+                reply = bus.call_finish(result).unpack()
+            except GLib.Error as error:
+                Gio.DBusError.strip_remote_error(error)
+                done(None, error.message)
+            else:
+                done(reply, None)
+        self._bus.call(NAME, PATH, NAME, method, args, None, Gio.DBusCallFlags.NONE, 5000, None, finish)
