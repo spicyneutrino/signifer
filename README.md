@@ -7,6 +7,14 @@ Created in [T3 Code](https://t3.codes).
 Controls for Lenovo Legion laptops: a GNOME app for the Legion 5 16IRX9, with a small background service that does the work.
 Animations, cooling and rules keep working after you close the window.
 
+![The Keyboard page, with the four zones lit in green, teal, blue and purple by the Aurora animation](assets/screenshots/keyboard.png)
+
+| Home | Automation |
+|---|---|
+| ![The Home page, with a suggestion, four scenes, and battery, temperature and fan readings](assets/screenshots/home.png) | ![The Automation page, with the list of scenes and the rules that apply them](assets/screenshots/automation.png) |
+
+The pictures show simulated hardware.
+
 | Page | What it does |
 |---|---|
 | Home | Applies scenes, suggests fixes, and shows battery, power draw, temperature, fan and NVIDIA GPU |
@@ -32,7 +40,7 @@ cat /sys/class/dmi/id/product_name
 ```
 
 On other Legion, LOQ and IdeaPad Gaming laptops the app shows what it finds and says what is missing. Nobody has
-tried it on one yet, so reports are welcome.
+tried it on one yet, so [reports are welcome](https://github.com/spicyneutrino/signifer/issues/new?template=problem.yml).
 
 | Part | What it needs |
 |---|---|
