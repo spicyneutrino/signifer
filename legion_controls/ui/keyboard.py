@@ -26,6 +26,9 @@ PALETTES = {
     "rain": ((0, 6, 40), (70, 130, 180), (120, 220, 255), (30, 70, 110)),
     "comet": ((0, 10, 20), (15, 60, 110), (40, 140, 220), (150, 225, 255)),
     "neon": ((255, 0, 140), (170, 70, 175), (85, 140, 215), (0, 210, 255)),
+    "lava": ((70, 0, 190), (255, 35, 0), (255, 170, 0), (110, 10, 145)),
+    "fireflies": ((0, 12, 22), (190, 255, 20), (0, 12, 22), (100, 140, 20)),
+    "tide": ((0, 80, 175), (0, 130, 185), (190, 255, 240), (255, 110, 10)),
     "battery": ((0, 255, 0), (0, 255, 0), (0, 255, 0), (0, 50, 0)),
     "ripple-auto": ((0, 0, 0), (40, 90, 255), (30, 26, 24), (255, 235, 210)),
     "ripple-light": ((0, 0, 0), (40, 90, 255), (40, 90, 255), (0, 0, 0)),
@@ -34,6 +37,8 @@ PALETTES = {
     "ripple-own": (MY_COLORS[0], MY_COLORS[1], MY_COLORS[1], MY_COLORS[0]),
     "paint": ((255, 0, 60), (255, 200, 0), (0, 200, 120), (120, 40, 255)),
     "heat": ((0, 0, 90), (0, 160, 130), (220, 200, 0), (255, 0, 0)),
+    "bounce": ((0, 60, 20), (0, 255, 75), (120, 0, 255), (50, 0, 110)),
+    "wake": ((14, 3, 34), (255, 70, 20), (255, 200, 90), (255, 70, 20)),
     "temperature": ((0, 60, 255), (0, 220, 120), (240, 200, 0), (255, 30, 0)),
     "music": ((255, 30, 0), (255, 150, 0), (0, 220, 140), (40, 80, 255)),
 }
@@ -48,7 +53,9 @@ FOLLOWS = {"temperature": "Temperature follows the CPU temperature",
            "ripple-color": f"Color Ripple sends the opposite color out from where you type. {TYPING}",
            "ripple-own": f"My Ripple sends your wave color out from where you type. {TYPING}",
            "paint": f"Paint spreads a new color from where you type. {TYPING}",
-           "heat": f"Typing Heat turns from blue to red as you type faster. {TYPING}"}
+           "heat": f"Typing Heat turns from blue to red as you type faster. {TYPING}",
+           "bounce": f"Bounce sends a light out from where you type, and it turns back at both ends. {TYPING}",
+           "wake": f"Wake Up glows where you type, and is dim when you stop. {TYPING}"}
 UNKNOWN = ((90, 95, 110), (125, 130, 145), (125, 130, 145), (90, 95, 110))
 PAUSES = {"battery": "the laptop is on battery", "idle": "you are away", "locked": "the screen is locked"}
 # Key widths by row, close to the real 16-inch layout. Every row adds up to 19.
