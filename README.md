@@ -44,7 +44,29 @@ packaging/install.sh
 ```
 
 Then open **Legion Controls** from the app grid. Run the same command again to upgrade.
-Files go in `~/.local/share`, and the service starts each time you log in.
+Files go in `~/.local/share` and `~/.local/bin`, and the service starts each time you log in.
+
+### Keyboard shortcuts and scripts
+
+The `legion-controls` command does some of what the window does:
+
+```sh
+legion-controls status             # mode, charge limit, lighting, CPU temperature and active rule
+legion-controls scene              # list your scenes
+legion-controls scene gaming       # apply one, by its id or name
+legion-controls mode performance   # or balanced, or power-saver
+legion-controls light toggle       # or on, or off
+legion-controls cooling on         # or off
+```
+
+For example, to switch the keyboard light with a key: open **Settings > Keyboard > View and Customize
+Shortcuts > Custom Shortcuts**, add a shortcut, and enter this command with your own user name:
+
+```
+/home/you/.local/bin/legion-controls light toggle
+```
+
+Holding the keys down toggles only once. If a command fails, it says why and its exit code is not zero.
 
 ### Smart Cooling
 

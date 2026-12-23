@@ -22,10 +22,12 @@ data=${XDG_DATA_HOME:-}
 app=$data/legion-controls
 staging=$app/.staging
 icons=$data/icons/hicolor
+command=$HOME/.local/bin/legion-controls
+marker="# Made by the Legion Controls installer."  # uninstall.sh looks for this line too
 
 # Prepare everything first, so a failure here leaves the installed version alone.
 rm -rf "$staging"
-mkdir -p "$staging" "$data"/{applications,systemd/user,dbus-1/services} "$icons/scalable/apps"
+mkdir -p "$staging" "$data"/{applications,systemd/user,dbus-1/services} "$icons/scalable/apps" "${command%/*}"
 trap 'rm -rf "$staging"' EXIT
 cp -R "$packaging/../legion_controls" "$staging/"
 find "$staging" -name __pycache__ -prune -exec rm -rf {} +
@@ -87,6 +89,13 @@ Exec=/usr/bin/false
 SystemdService=legion-controls.service
 DBUS
 
+cat > "$staging/legion-controls" <<COMMAND
+#!/usr/bin/bash
+$marker
+PYTHONPATH=$(printf %q "$app") PYTHONSAFEPATH=1 exec /usr/bin/python3 -m legion_controls.cli "\$@"
+COMMAND
+chmod 755 "$staging/legion-controls"
+
 # Swapping whole folders drops modules deleted since the last version.
 if [[ -e $app/legion_controls ]]; then
     mv --exchange -T "$staging/legion_controls" "$app/legion_controls"
@@ -100,6 +109,12 @@ mv -f "$staging/org.legioncontrols.App.svg" "$icons/scalable/apps/"
 mv -f "$staging/legion-controls.service" "$data/systemd/user/"
 mv -f "$staging/org.legioncontrols.Service.service" "$data/dbus-1/services/"
 mv -f "$staging/org.legioncontrols.App.desktop" "$data/applications/"
+if [[ ! -e $command && ! -L $command ]] ||
+    { [[ -f $command && ! -L $command ]] && grep -qsxF "$marker" "$command"; }; then
+    mv -fT "$staging/legion-controls" "$command"
+else
+    echo "The legion-controls command was not installed, because another file is already at $command" >&2
+fi
 touch "$icons"  # GTK ignores an icon cache older than this folder.
 echo "Installed in $app"
 

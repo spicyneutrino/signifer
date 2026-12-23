@@ -10,6 +10,7 @@ from gi.repository import GLib
 
 REPO = Path(__file__).resolve().parent.parent
 SETTINGS = ".config/legion-controls/config.json"
+COMMAND = ".local/bin/legion-controls"
 
 
 class PackagingTest(unittest.TestCase):
@@ -58,6 +59,35 @@ class PackagingTest(unittest.TestCase):
             [*arguments[:-2], "-c", "import legion_controls; print(legion_controls.__file__)"],
             env=self.env, cwd=self.home, check=True, capture_output=True, text=True).stdout
         self.assertEqual(found.strip(), str(self.app / "legion_controls/__init__.py"))
+
+    def test_command_runs_the_installed_package(self):
+        self.run_script("install.sh", "--no-start")
+        self.run_script("install.sh", "--no-start")  # an upgrade replaces its own command
+        command = self.home / COMMAND
+        nowhere = self.env | {"DBUS_SESSION_BUS_ADDRESS": f"unix:path={self.home.parent}/no-bus"}
+        self.assertIn("status", subprocess.run([command, "--help"], env=nowhere, cwd=self.home, check=True,
+                                               capture_output=True, text=True).stdout)
+        traced = subprocess.run([command, "scene", "a  b"], cwd=self.home, capture_output=True, text=True,
+                                env=nowhere | {"PYTHONVERBOSE": "1"})
+        self.assertIn(str(self.app / "legion_controls"), traced.stderr.replace("\\\\", "\\"))
+        self.assertEqual(traced.returncode, 1)
+        self.run_script("uninstall.sh", "--no-start")
+        self.assertFalse(command.exists())
+
+    def test_command_of_another_program_is_left_alone(self):
+        self.write(COMMAND)
+        command = self.home / COMMAND
+        result = self.run_script("install.sh", "--no-start")
+        self.assertIn("command was not installed", result.stderr)
+        self.run_script("uninstall.sh", "--no-start")
+        self.assertEqual(command.read_text(), "mine")
+        for target in ("missing", "copy"):
+            (self.home / "copy").write_text("# Made by the Legion Controls installer.\n")
+            command.unlink()
+            command.symlink_to(self.home / target)
+            self.run_script("install.sh", "--no-start")
+            self.run_script("uninstall.sh", "--no-start")
+            self.assertEqual(command.readlink(), self.home / target)
 
     def test_unit_is_valid(self):
         self.run_script("install.sh", "--no-start")
