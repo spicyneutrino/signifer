@@ -177,3 +177,9 @@ systemctl --user stop legion-controls
 
 `packaging/install.sh --no-start` copies the files without starting the service.
 If something goes wrong, read the log with `journalctl --user -u legion-controls`.
+
+## License
+
+[GPL-3.0-only](LICENSE). It comes with no warranty.
+
+This is an independent project. It is not made, supported or endorsed by Lenovo. Lenovo and Legion are trademarks of Lenovo.
