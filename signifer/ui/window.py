@@ -151,7 +151,7 @@ class Window(Adw.ApplicationWindow):
             Adw.AboutDialog(application_name="Signifer", application_icon=APP_ID, developer_name="spicyneutrino",
                             comments="Controls for Lenovo Legion laptops. Not made, supported or endorsed by Lenovo.",
                             website=WEBSITE, issue_url=f"{WEBSITE}/issues/new?template=problem.yml",
-                            license_type=Gtk.License.GPL_3_0_ONLY).present(self)
+                            copyright="© 2026 spicyneutrino", license_type=Gtk.License.GPL_3_0_ONLY).present(self)
 
     # Showing what the service reports
 

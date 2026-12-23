@@ -75,7 +75,8 @@ While an animation runs, it replaces anything you choose with Fn+Space.
 
 ## Install or upgrade
 
-From this folder, as your normal user:
+Download the source code from the [latest release](https://github.com/spicyneutrino/signifer/releases/latest) and
+unpack it. In that folder, as your normal user:
 
 ```sh
 packaging/install.sh
@@ -83,6 +84,9 @@ packaging/install.sh
 
 Then open **Signifer** from the app grid. Run the same command again to upgrade.
 Files go in `~/.local/share` and `~/.local/bin`, and the service starts each time you log in.
+
+The release also has an RPM for Fedora 45. It is not signed, and has been tried only in a container, not on a laptop
+or with `rpm-ostree`. Read [the notes about it](#building-an-rpm) first.
 
 ### Keyboard shortcuts and scripts
 
@@ -247,7 +251,7 @@ If something goes wrong, read the log with `journalctl --user -u signifer`.
 
 ### Building an RPM
 
-No package is published. [signifer.spec](packaging/signifer.spec) builds one for Fedora 45, as a normal user:
+[signifer.spec](packaging/signifer.spec) builds the package for Fedora 45, as a normal user:
 
 ```sh
 sudo dnf install rpm-build rpmdevtools
@@ -286,6 +290,7 @@ program in your own account.
 
 ## License
 
-[GPL-3.0-only](LICENSE). It comes with no warranty.
+Copyright © 2026 spicyneutrino. [GPL-3.0-only](LICENSE), with no warranty.
+The starting values for white come from Keyboard Konf, under the [MIT license](THIRD-PARTY-NOTICES).
 
 This is an independent project. It is not made, supported or endorsed by Lenovo. Lenovo and Legion are trademarks of Lenovo.
