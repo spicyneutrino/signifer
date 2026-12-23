@@ -7,7 +7,7 @@ from .animations import AnimationDialog
 from .automation import AutomationPage
 from .home import HomePage
 from .keyboard import KeyboardPage
-from .pages import BatteryPage, PerformancePage
+from .pages import BatteryPage, PerformancePage, TwoColumnPage
 
 REFRESH_SECONDS = 2
 HISTORY_SECONDS = 60
@@ -193,6 +193,9 @@ class Window(Adw.ApplicationWindow):
         ready = self._stack.get_visible_child_name() == "ready"
         self._header.set_title_widget(self._switcher if ready and not narrow else None)
         self._switcher_bar.set_reveal(ready and narrow)
+        for page, *_ in self._pages.values():
+            if isinstance(page, TwoColumnPage):
+                page.set_narrow(narrow)
 
     def _changed(self):
         if self._timer:

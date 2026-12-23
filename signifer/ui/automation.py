@@ -6,7 +6,7 @@ from gi.repository import Adw, Gtk
 
 from ..model import AUTO, TRIGGERS
 from .keyboard import EFFECTS
-from .pages import PROFILES, Choice, Page, add_button, group, match_rows, mode_name
+from .pages import PROFILES, Choice, Page, TwoColumnPage, add_button, group, match_rows, mode_name
 
 SETTINGS = ("profile", "refresh_hz", "lighting", "charge_limit")  # what a scene can name
 LEAVE = ("Leave as is", None)
@@ -287,7 +287,7 @@ class RuleDialog(EditDialog):
         self._window.set_rules([*rules, rule] if rule["scene"] else rules, self._finished)
 
 
-class AutomationPage(Page):
+class AutomationPage(TwoColumnPage):
     def __init__(self, window):
         self._window = window
         add = add_button("New Scene", lambda: SceneDialog(window).present(window))
@@ -313,7 +313,7 @@ class AutomationPage(Page):
         self._alerts_group = group(
             *self._alerts.values(), title="Keyboard Alerts",
             description="An alert replaces the keyboard lighting for a while, then your lighting comes back")
-        super().__init__(self._scenes_group, self._rules_group, self._alerts_group)
+        super().__init__((self._scenes_group, self._alerts_group), (self._rules_group,))
 
     def update(self, state):
         scenes, names = {scene["id"]: scene for scene in state["scenes"]}, animation_names(state)

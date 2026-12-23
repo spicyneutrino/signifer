@@ -125,6 +125,11 @@ class ValueCard(Gtk.FlowBoxChild):
             box.append(child)
         self.set_child(box)
 
+    def limit_width(self):
+        """A long detail must not change how many cards fit in a line."""
+        for label in (self._title, self._value, self._detail):
+            label.set_max_width_chars(15)
+
     def show_value(self, text, detail="", title=None):
         if title:
             self._title.set_label(title)
@@ -140,6 +145,8 @@ def readings(*cards, **properties) -> Adw.PreferencesGroup:
     box = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, column_spacing=12, row_spacing=12,
                       min_children_per_line=2, max_children_per_line=len(cards))
     for card in cards:
+        if len(cards) > 2:
+            card.limit_width()
         box.append(card)
     return group(box, **properties)
 
@@ -213,7 +220,25 @@ class Page(Adw.Bin):
             child=Adw.Clamp(maximum_size=self.width, tightening_threshold=self.width, child=box)))
 
 
-class BatteryPage(Page):
+class TwoColumnPage(Page):
+    """Two columns of groups, or one below the other in a narrow window."""
+    width = 860
+
+    def __init__(self, *columns):
+        self._columns = Gtk.Box(spacing=24, homogeneous=True)
+        for children in columns:
+            column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24)
+            for child in children:
+                column.append(child)
+            self._columns.append(column)
+        super().__init__(self._columns)
+
+    def set_narrow(self, narrow):
+        self._columns.set_orientation(Gtk.Orientation.VERTICAL if narrow else Gtk.Orientation.HORIZONTAL)
+        self._columns.set_homogeneous(not narrow)
+
+
+class BatteryPage(TwoColumnPage):
     def __init__(self, window):
         self._limit = Adw.SwitchRow(title="Limit Charging")
         self._limit.connect("notify::active", lambda row, _: window.set_charge_limit(row.get_active()))
@@ -227,14 +252,15 @@ class BatteryPage(Page):
         self._cycles = ValueCard("Charge cycles")
         # UPower records a level only when it changes, and averages neighbours.
         self._history = History("Battery level", "%", (0, 50, 100), ("lowest", min), steady=1.5)
-        self._history_group = group(self._history, title="Battery Level", description="Last 24 hours")
+        self._history_group = group(self._history, title="Last 24 Hours")
         self._sleeps = [ValueRow("") for _ in range(SLEEPS_SHOWN)]
         self._no_sleeps = Adw.ActionRow(title="No sleep on battery recorded yet")
         self._sleeps_group = group(self._no_sleeps, *self._sleeps, title="Sleep", visible=False,
                                    description="What the battery lost while the laptop slept unplugged")
-        super().__init__(readings(self._level, self._time, title="Now"), self._history_group,
-                         group(self._limit, self._full_once, title="Charging"), self._sleeps_group,
-                         readings(self._health, self._cycles, title="Condition"))
+        super().__init__((readings(self._level, self._time, title="Now"),
+                          group(self._limit, self._full_once, title="Charging"),
+                          readings(self._health, self._cycles, title="Condition")),
+                         (self._history_group, self._sleeps_group))
 
     def update(self, state):
         reading, limit, once = state["reading"], state["charge_limit"], state["charge_full_once"]
@@ -277,7 +303,7 @@ class BatteryPage(Page):
                 row.set_value(lost)
 
 
-class PerformancePage(Page):
+class PerformancePage(TwoColumnPage):
     def __init__(self, window):
         self._modes = {}
         self._modes_group = Adw.PreferencesGroup(title="Power Mode")
@@ -295,7 +321,8 @@ class PerformancePage(Page):
         self._cooling.connect("notify::active", lambda row, _: window.set_cooling(row.get_active()))
         self._setup = setup_row(window, SETUP)
         self._refresh = Choice("Refresh rate", window.set_refresh)
-        self._firmware = ValueCard("Mode in use")
+        self._firmware = ValueRow("Mode in use")
+        self._modes_group.add(self._firmware)
         self._cpu = ValueCard("CPU temperature")
         self._fan = ValueCard("Fan")
         self._history = History("CPU temperature", " °C", (20, 60, 100), ("highest", max))
@@ -304,11 +331,11 @@ class PerformancePage(Page):
                                  subtitle="More power, limits, fast charging and firmware switches")
         advanced.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
         advanced.connect("activated", lambda _: window.show_advanced())
-        super().__init__(self._modes_group, group(
+        super().__init__((self._modes_group, group(
             self._cooling, self._setup, title="Cooling", description=(
                 "When the CPU stays hot, the laptop eases off for a while, then returns to your mode")),
-            group(self._refresh, title="Screen"), readings(self._firmware, self._cpu, self._fan, title="Now"),
-            self._history_group, group(advanced))
+            group(self._refresh, title="Screen")),
+            (readings(self._cpu, self._fan, title="Now"), self._history_group, group(advanced)))
 
     def update(self, state):
         reading = state["reading"]
@@ -330,7 +357,7 @@ class PerformancePage(Page):
         self._refresh.set_sensitive(hz is not None)
         self._refresh.set_subtitle("" if hz else "Needs GNOME, and the laptop’s own screen turned on")
         firmware = firmware_mode(state)
-        self._firmware.show_value("Unavailable" if firmware is None else mode_name(firmware))
+        self._firmware.set_value("Unavailable" if firmware is None else mode_name(firmware))
         self._cpu.show_value(show(reading["cpu_c"], "{:.0f} °C"))
         self._fan.show_value(show(reading["fan_rpm"], "{} RPM"))
 

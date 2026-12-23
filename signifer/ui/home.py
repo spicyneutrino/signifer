@@ -106,6 +106,8 @@ class SceneCard(Gtk.FlowBoxChild):
 
 
 class HomePage(Page):
+    width = 860
+
     def __init__(self, window):
         self._heat = Heat()
         self._insights = {kind: InsightRow(fix) for kind, fix in {  # most useful first
@@ -122,14 +124,13 @@ class HomePage(Page):
         self._rule.add_prefix(Gtk.Image(icon_name="media-playlist-repeat-symbolic", css_classes=["accent"]))
         self._rule_group = group(self._rule)
 
-        self._battery = ValueCard("Level", "battery-symbolic")
+        self._battery = ValueCard("Battery", "battery-symbolic")
         self._power = ValueCard("Power draw", "ac-adapter-symbolic")
         self._cpu = ValueCard("CPU temperature", "power-profile-performance-symbolic")
         self._fan = ValueCard("Fan", "weather-windy-symbolic")
         self._gpu = ValueCard("NVIDIA graphics", "video-display-symbolic")
         super().__init__(self._insight_group, self._rule_group, self._scenes_group,
-                         readings(self._battery, self._power, title="Battery"),
-                         readings(self._cpu, self._fan, self._gpu, title="System"))
+                         readings(self._battery, self._power, self._cpu, self._fan, self._gpu, title="Now"))
 
     def update(self, state):
         reading = state["reading"]
@@ -141,7 +142,7 @@ class HomePage(Page):
         self._fan.show_value(show(reading["fan_rpm"], "{} RPM"))
         self._gpu.set_visible(reading["gpu_awake"] is not None)
         self._gpu.show_value({True: "Awake", False: "Asleep", None: ""}[reading["gpu_awake"]],
-                             f"Apps using the NVIDIA GPU: {listed(state['gpu_users'])}" if state["gpu_users"] else
+                             f"Used by {listed(state['gpu_users'])}" if state["gpu_users"] else
                              {True: "Using extra power", False: "Saving power", None: ""}[reading["gpu_awake"]])
 
         found = insights(state, self._heat.update(reading["cpu_c"], time.monotonic()))

@@ -468,6 +468,19 @@ if os.environ.get(INSIDE):
             self.press_keys("win.page", GLib.Variant("s", "home"))
             self.assertEqual(self.window.views.get_visible_child_name(), "automation")
 
+        def test_columns_go_below_each_other_in_a_narrow_window(self):
+            self.open("performance")
+            spin(1500)  # the frame clock is slow without a viewer
+            page = self.window._pages["performance"][0]
+
+            def places():
+                return [part.compute_bounds(page)[1] for part in (page._modes_group, page._history_group)]
+            modes, history = places()
+            self.assertGreater(history.get_x(), modes.get_x() + modes.get_width())
+            self.window.set_default_size(400, 700)
+            self.wait_for(lambda: places()[0].get_x() == places()[1].get_x())
+            self.assertGreater(places()[1].get_y(), modes.get_y())
+
         def test_main_menu_items_open_their_dialogs(self):
             for action in ("win.about", "win.shortcuts")[:1 + hasattr(Adw, "ShortcutsDialog")]:
                 self.press_keys(action)
