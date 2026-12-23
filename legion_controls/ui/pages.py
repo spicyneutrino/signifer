@@ -11,6 +11,8 @@ PROFILES = {
     "performance": ("Performance", "Full speed, with more heat and fan noise"),
 }
 SETUP = "sudo ~/.local/share/legion-controls/setup-cooling.sh"
+ADVANCED_SETUP = "sudo ~/.local/share/legion-controls/setup-advanced.sh"
+ADVANCED = {"max-power": "Max Power", "custom": "Custom Limits"}  # firmware modes beyond our three
 SLEEPS_SHOWN = 5
 MUCH_SLEEP_W = 1
 FIRMWARE = {"low-power": "power-saver", "quiet": "power-saver"}  # firmware's words for our modes
@@ -38,7 +40,7 @@ def sleep_texts(sleep: dict) -> tuple[str, str, str]:
 
 
 def mode_name(mode: str) -> str:
-    return PROFILES[mode][0] if mode in PROFILES else mode.replace("-", " ").capitalize()
+    return PROFILES[mode][0] if mode in PROFILES else ADVANCED.get(mode) or mode.replace("-", " ").capitalize()
 
 
 def firmware_mode(state: dict) -> str | None:
@@ -97,6 +99,15 @@ def group(*rows, **properties) -> Adw.PreferencesGroup:
     for row in rows:
         result.add(row)
     return result
+
+
+def setup_row(window, command: str) -> Adw.ActionRow:
+    row = Adw.ActionRow(title="To set it up, run this once in a terminal", subtitle=command, subtitle_selectable=True)
+    copy = Gtk.Button(icon_name="edit-copy-symbolic", tooltip_text="Copy Command",
+                      valign=Gtk.Align.CENTER, css_classes=["flat"])
+    copy.connect("clicked", lambda _: window.copy(command))
+    row.add_suffix(copy)
+    return row
 
 
 def match_rows(rows: dict, ids: list, add, remove) -> None:
@@ -216,24 +227,23 @@ class PerformancePage(Page):
             self._modes[profile] = check
         self._cooling = Adw.SwitchRow(title="Smart Cooling", use_markup=False)
         self._cooling.connect("notify::active", lambda row, _: window.set_cooling(row.get_active()))
-        self._setup = Adw.ActionRow(title="To set it up, run this once in a terminal", subtitle=SETUP,
-                                    subtitle_selectable=True)
-        copy = Gtk.Button(icon_name="edit-copy-symbolic", tooltip_text="Copy Command",
-                          valign=Gtk.Align.CENTER, css_classes=["flat"])
-        copy.connect("clicked", lambda _: window.copy(SETUP))
-        self._setup.add_suffix(copy)
+        self._setup = setup_row(window, SETUP)
         self._refresh = Choice("Refresh rate", window.set_refresh)
         self._firmware = ValueRow("Mode the laptop is using")
         self._cpu = ValueRow("CPU temperature")
         self._fan = ValueRow("Fan")
         self._history = History("CPU temperature", " °C", (20, 60, 100), ("highest", max))
         self._history_group = group(self._history, title="CPU Temperature")
+        advanced = Adw.ActionRow(title="Advanced settings", activatable=True,
+                                 subtitle="More power, limits, fast charging and firmware switches")
+        advanced.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
+        advanced.connect("activated", lambda _: window.show_advanced())
         super().__init__(self._modes_group, group(
             self._cooling, self._setup, title="Cooling", description=(
                 "When the CPU stays hot, the laptop eases off for a while, then returns to your mode. "
                 "Measured on this laptop in light use: 83 °C in Performance, 59 °C with Smart Cooling.")),
             group(self._refresh, title="Screen"), group(self._firmware, self._cpu, self._fan, title="Now"),
-            self._history_group)
+            self._history_group, group(advanced))
 
     def update(self, state):
         reading = state["reading"]

@@ -56,7 +56,8 @@ if os.environ.get(INSIDE):
     from legion_controls.model import MAX_FRAMES, HardwareError, Reading
     from legion_controls.service.controller import Controller
     from legion_controls.service.animations import ANIMATIONS
-    from legion_controls.service.fake import FakeDisplay, FakeGames, FakePlayer, FakePower, FakeSensors
+    from legion_controls.service.fake import (FakeAdvanced, FakeDisplay, FakeGames, FakePlayer, FakePower,
+                                              FakeSensors)
     from legion_controls.ui.animations import FrameRow
     from legion_controls.ui.automation import new_id
     from legion_controls.ui.chart import History, segments
@@ -91,7 +92,7 @@ if os.environ.get(INSIDE):
             self.gpu_users = []
             self.history, self.history_reads = NO_HISTORY, 0  # None makes it fail
             self.controller = Controller(self.sensors, self.power, FakePlayer(), self.display, self.games,
-                                         lambda: self.gpu_users, ANIMATIONS, settings, self.changed)
+                                         lambda: self.gpu_users, ANIMATIONS, settings, self.changed, FakeAdvanced())
             self.controller.start()
             self.commands, self.reads = [], 0
             self.hold, self.held = False, []
@@ -124,8 +125,11 @@ if os.environ.get(INSIDE):
                 else:
                     invocation.return_value(GLib.Variant("(s)", (json.dumps(self.history),)))
                 return
+            if method == "GetAdvanced":
+                return invocation.return_value(GLib.Variant("(s)", (json.dumps(self.controller.advanced()),)))
             value, = parameters.unpack()
-            if method in ("SetLighting", "SetScenes", "SetRules", "SetAlerts", "SetAnimations"):
+            if method in ("SetLighting", "SetScenes", "SetRules", "SetAlerts", "SetAnimations",
+                          "SetAdvanced"):
                 value = json.loads(value)
             self.commands.append((method, value))
             def done(error=None):
@@ -135,6 +139,7 @@ if os.environ.get(INSIDE):
                     invocation.return_value(None)
             try:
                 match method:
+                    case "SetAdvanced": self.controller.set_advanced(value, done)
                     case "SetProfile": self.controller.set_profile(value, done)
                     case "SetChargeLimit": self.controller.set_charge_limit(value, done)
                     case "SetLighting": done(self.controller.set_lighting(value))
@@ -651,6 +656,47 @@ if os.environ.get(INSIDE):
             self.wait_for(lambda: not self.dialog())
             spin(500)
             self.assertEqual([method for method, _ in self.service.commands], ["SetAnimations"])
+
+        def open_advanced(self):
+            self.open("performance")
+            self.wait_for(lambda: self.sees("Advanced settings"))
+            self.row("Advanced settings").emit("activated")
+            self.wait_for(lambda: self.dialog() and self.in_dialog("Max Power").is_sensitive())
+
+        def test_advanced_changes_are_sent_and_shown(self):
+            self.open_advanced()
+            self.assertEqual(self.service.commands, [])
+            self.assertFalse(self.in_dialog("Fast charging").is_sensitive())  # the charge limit is on
+            lasting = self.in_dialog("CPU power, lasting (watts)")
+            lasting.set_value(200)
+            self.assertEqual(lasting.get_value(), 115)
+            self.in_dialog("CPU power, short bursts (watts)").set_value(100)
+            self.assertEqual(self.in_dialog("CPU power, short bursts (watts)").get_value(), 115)
+            self.in_dialog("Custom Limits").set_active(True)
+            self.wait_for(lambda: self.service.commands and self.in_dialog("Custom Limits").is_sensitive())
+            method, change = self.service.commands[0]
+            self.assertEqual((method, change["mode"], change["limits"]["ppt_pl1_spl"], change["limits"]["ppt_pl2_sppt"]),
+                             ("SetAdvanced", "custom", 115, 115))
+            self.assertTrue(self.in_dialog("Custom Limits").get_active())
+            self.in_dialog("Custom Limits").set_active(False)
+            self.wait_for(lambda: len(self.service.commands) == 2)
+            self.assertEqual(self.service.commands[1][0], "SetProfile")  # needs no password
+
+        def test_cancelled_password_puts_the_switch_back(self):
+            self.service.controller._advanced.change = lambda _data, done: done("Nothing changed")
+            self.open_advanced()
+            self.in_dialog("Max Power").set_active(True)
+            self.wait_for(lambda: not self.in_dialog("Max Power").get_active()
+                          and self.in_dialog("Max Power").is_sensitive())
+            self.wait_for(lambda: self.sees("Nothing changed"))
+
+        def test_advanced_needs_setup(self):
+            self.service.controller._advanced.values["available"] = False
+            self.open("performance")
+            self.wait_for(lambda: self.sees("Advanced settings"))
+            self.row("Advanced settings").emit("activated")
+            self.wait_for(lambda: self.sees("setup-advanced.sh"))
+            self.assertFalse(self.in_dialog("Max Power").is_sensitive())
 
         def test_failed_animation_save_keeps_the_editor_and_plays_nothing(self):
             def refuse(_):

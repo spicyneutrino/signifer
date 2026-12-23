@@ -2,6 +2,7 @@
 from gi.repository import Adw, Gio, GLib, Gtk
 
 from ..bus import Client
+from .advanced import AdvancedDialog
 from .animations import AnimationDialog
 from .automation import AutomationPage
 from .home import HomePage
@@ -208,6 +209,19 @@ class Window(Adw.ApplicationWindow):
 
     def edit_animation(self, id: str | None = None):
         AnimationDialog(self, next((a for a in self.state["own_animations"] if a["id"] == id), None)).present(self)
+
+    def show_advanced(self):
+        AdvancedDialog(self).present(self)
+
+    def get_advanced(self, done):
+        self._client.get_advanced(done)
+
+    def set_advanced(self, change: dict, finished):
+        self._send(self._client.set_advanced, change, finished)
+
+    def end_advanced_mode(self, finished):
+        """Go back to the normal power mode, which needs no password."""
+        self._send(self._client.set_profile, self.state["profile"] or "balanced", finished)
 
     def set_rules(self, rules: list[dict], finished=None):
         self._send_list("rules", self._client.set_rules, rules, finished)

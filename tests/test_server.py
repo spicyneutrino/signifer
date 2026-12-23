@@ -8,7 +8,8 @@ from gi.repository import GLib
 
 from legion_controls import bus
 from legion_controls.service.animations import ANIMATIONS
-from legion_controls.service.fake import FakeDisplay, FakeGames, FakePlayer, FakePower, FakeSensors, FakeSession
+from legion_controls.service.fake import (FakeAdvanced, FakeDisplay, FakeGames, FakePlayer, FakePower, FakeSensors,
+                                          FakeSession)
 from legion_controls.service.server import Server
 
 from .test_power import connect, private_bus, wait_for
@@ -35,7 +36,7 @@ class ServerTest(unittest.TestCase):
             return make
         self.server = Server(connect(self.address), FakeSensors(), keep("power", FakePower), keep("player", FakePlayer),
                              keep("session", FakeSession), keep("display", FakeDisplay),
-                             keep("games", FakeGames), lambda: ["Firefox"], ANIMATIONS, self.settings)
+                             keep("games", FakeGames), lambda: ["Firefox"], ANIMATIONS, self.settings, FakeAdvanced())
         self.server.start(lambda: self.lost.append(True))
         self.power, self.player, self.session = made["power"], made["player"], made["session"]
         self.display, self.games = made["display"], made["games"]

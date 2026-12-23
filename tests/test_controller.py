@@ -9,7 +9,7 @@ from gi.repository import GLib
 from legion_controls.model import Animated, Builtin, HardwareError, lighting_from_dict, lighting_to_dict
 from legion_controls.service.controller import Controller
 from legion_controls.service.animations import ANIMATIONS
-from legion_controls.service.fake import FakeDisplay, FakeGames, FakePlayer, FakePower, FakeSensors
+from legion_controls.service.fake import FakeAdvanced, FakeDisplay, FakeGames, FakePlayer, FakePower, FakeSensors
 
 RED = {"kind": "builtin", "effect": "static", "colors": [[255, 0, 0]] * 4, "speed": 1, "brightness": 2}
 AURORA = {"kind": "animated", "id": "aurora", "brightness": 2}
@@ -25,11 +25,11 @@ class ControllerTest(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.path = Path(folder.name) / "sub" / "config.json"
         self.player, self.power, self.display, self.games = FakePlayer(), FakePower(), FakeDisplay(), FakeGames()
-        self.sensors = FakeSensors()
+        self.sensors, self.advanced = FakeSensors(), FakeAdvanced()
 
     def make(self):
         controller = Controller(self.sensors, self.power, self.player, self.display, self.games, lambda: [],
-                                ANIMATIONS, self.path, lambda: None)
+                                ANIMATIONS, self.path, lambda: None, self.advanced)
         self.power._changed, self.games.changed = controller.power_changed, controller.games_changed
         return controller
 
@@ -466,6 +466,33 @@ class ControllerTest(unittest.TestCase):
                     [{**MINE, "frames": [{**frame, "hold_ms": 1e3}]}], [{**MINE, "frames": 5}], [{**MINE, "name": " "}]):
             with self.subTest(bad), self.assertRaises(ValueError):
                 c.set_animations(bad)
+
+    def watch_modes(self, firmware):
+        """The modes asked for from now on, while the firmware is in this one."""
+        asked, self.power.set_profile = [], lambda profile, done: (asked.append(profile), done(None))
+        self.read(firmware_profile=firmware)
+        return asked
+
+    def test_reset_and_unplugging_return_to_the_users_mode(self):
+        c = self.started()
+        asked = self.watch_modes("max-power")
+        c.set_advanced({"reset": True}, self.assertIsNone)
+        self.assertEqual(asked, ["balanced"])
+        c.set_condition("battery", True)
+        self.assertEqual(asked, ["balanced"] * 2)
+
+    def test_scene_ends_max_power(self):
+        c = self.started()
+        asked = self.watch_modes("max-power")
+        c.apply_scene("work", self.assertIsNone)
+        self.assertEqual(asked, ["balanced"])
+
+    def test_cooling_is_undone_before_max_power(self):
+        c, order = self.started(), []
+        self.power.tuned, c._cooling._level, c._cooling._want = "legion-warm", "legion-warm", "performance"
+        self.advanced.change = lambda data, done: (order.append(self.power.tuned), done(None))
+        c.set_advanced({"mode": "max-power"}, self.assertIsNone)
+        self.assertEqual(order, ["performance"])
 
     def test_nothing_runs_in_the_background_unless_needed(self):
         c = self.started()

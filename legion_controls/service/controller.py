@@ -11,6 +11,7 @@ from ..model import (PROFILES, Animated, Builtin, Off, Scene, lighting_from_dict
                      scene_to_dict)
 from . import animations as gallery
 from . import config
+from .advanced import MODES
 from .alerts import Alerts
 from .automation import Automation
 from .cooling import FIRMWARE, Cooling
@@ -25,9 +26,9 @@ DISPLAY_S = 60  # how long rules wait for the screen's refresh rate at startup
 
 class Controller:
     def __init__(self, sensors, power, player, display, games, gpu_users: Callable[[], list[str]],
-                 animations: dict, settings_path: Path, changed: Callable[[], None]):
+                 animations: dict, settings_path: Path, changed: Callable[[], None], advanced=None):
         self._sensors, self._power, self._display, self._games = sensors, power, display, games
-        self._find_gpu_users = gpu_users
+        self._find_gpu_users, self._advanced = gpu_users, advanced
         self._path, self._changed = settings_path, changed
         self.errors: dict[str, str] = {}
         try:
@@ -195,6 +196,32 @@ class Controller:
             self._save()
         self._power.set_charge_limit(not enabled, finish)
 
+    # Settings that need a password
+
+    def advanced(self) -> dict:
+        return self._advanced.state()
+
+    def set_advanced(self, data: object, done: Done) -> None:
+        """Never part of a scene or a rule, because each change asks for a password."""
+        def finish(error):
+            if not error and data == {"reset": True} and self._cooling.base:
+                # The helper leaves Balanced behind. The user's own mode needs no password.
+                return self._change("profile", self._cooling.base, done)
+            self._changed()
+            done(error)
+
+        def change(error=None):
+            if error:
+                return done(error)
+            try:
+                self._advanced.change(data, finish)
+            except ValueError as problem:
+                done(str(problem))
+        if isinstance(data, dict) and "mode" in data:
+            self._cooling.release(change)  # it cannot watch over a mode that is not one of ours
+        else:
+            change()
+
     @property
     def sleeps(self) -> tuple[dict, ...]:
         return self._settings.sleeps
@@ -281,9 +308,10 @@ class Controller:
     def _has_mode(self, profile: str) -> bool:
         if "profile" in self._pending:
             return self._pending["profile"] == profile
-        # A missed Fn+Q leaves the firmware in another mode. Cooling does so on purpose.
-        firmware = FIRMWARE.get(self._sensors.read().firmware_profile, profile)
-        return self._cooling.base == profile and (firmware == profile or bool(self._cooling.state()["level"]))
+        # A missed Fn+Q or an advanced mode leaves the firmware in another mode. Cooling does so on purpose.
+        firmware = self._sensors.read().firmware_profile
+        return self._cooling.base == profile and (
+            firmware is None or FIRMWARE.get(firmware) == profile or bool(self._cooling.state()["level"]))
 
     def _claiming(self, name: str, value: object, done: Done) -> Done:
         """done, for a value the user chose: once in place, it stays when a rule ends."""
@@ -327,6 +355,9 @@ class Controller:
                 self._cooling.power_source_changed()
             if active and not self._on_battery:
                 self._limit_due = self._settings.charge_full_once
+                if self._sensors.read().firmware_profile in MODES and self._cooling.base:
+                    # Max Power and Custom are only for the charger.
+                    self._change("profile", self._cooling.base, lambda _error: None)
             self._on_battery = active
             self._evaluate()
         self._changed()

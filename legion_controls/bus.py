@@ -23,6 +23,9 @@ PATH = "/org/legioncontrols/Service"
 # History JSON, over the last 24 hours, times in Unix seconds:
 #   {"battery": [[time, percent]], "power": [[time, watts]], "temperature": [[time, °C]],
 #    "sleeps": [{"start", "end", "asleep_s", "lost_pct", "watts"}]}   newest last; temperature starts at login
+# Advanced JSON: {"available": bool (the helper is installed), "mode": "max-power"|"custom"|null,
+#   "limits": {name: {"value", "default", "min", "max"}}, "fast_charging"|"fn_lock"|"usb_charging": bool|null}
+# SetAdvanced takes {"reset": true}, {"mode": "max-power"}, {"mode": "custom", "limits": {name: int}} or {switch: bool}.
 # "profile" stays the user's own choice while cooling is active.
 # "paused" reasons are "battery", "idle" and "locked"; it is empty unless an animation is paused.
 # Restore gives back what a rule, a full charge or cooling changed. uninstall.sh calls it; the window does not.
@@ -42,12 +45,15 @@ XML = f"""
   <method name="SetRules"><arg name="rules" type="s" direction="in"/></method>
   <method name="SetAlerts"><arg name="alerts" type="s" direction="in"/></method>
   <method name="SetChargeFullOnce"><arg name="enabled" type="b" direction="in"/></method>
+  <method name="GetAdvanced"><arg name="advanced" type="s" direction="out"/></method>
+  <method name="SetAdvanced"><arg name="change" type="s" direction="in"/></method>
   <method name="Restore"/>
   <signal name="Changed"/>
 </interface></node>
 """
 
 TIMEOUT_MS = 35_000  # longer than the service waits for TuneD
+PASSWORD_MS = 10 * 60_000
 
 Done = Callable[[object, str | None], None]  # (result, error message)
 
@@ -93,6 +99,12 @@ class Client:
     def get_history(self, done: Done) -> None:
         self._call("GetHistory", None, lambda r, e: done(json.loads(r[0]) if r else None, e))
 
+    def get_advanced(self, done: Done) -> None:
+        self._call("GetAdvanced", None, lambda r, e: done(json.loads(r[0]) if r else None, e))
+
+    def set_advanced(self, change: dict, done: Done) -> None:
+        self._call("SetAdvanced", GLib.Variant("(s)", (json.dumps(change),)), done, PASSWORD_MS)
+
     def set_rules(self, rules: list[dict], done: Done) -> None:
         self._call("SetRules", GLib.Variant("(s)", (json.dumps(rules),)), done)
 
@@ -102,7 +114,7 @@ class Client:
     def set_charge_full_once(self, enabled: bool, done: Done) -> None:
         self._call("SetChargeFullOnce", GLib.Variant("(b)", (enabled,)), done)
 
-    def _call(self, method, args, done):
+    def _call(self, method, args, done, timeout=TIMEOUT_MS):
         def finish(bus, result):
             try:
                 reply = bus.call_finish(result).unpack()
@@ -111,4 +123,4 @@ class Client:
                 done(None, error.message.removeprefix(f"GDBus.Error:{remote}: "))
             else:
                 done(reply, None)
-        self._bus.call(NAME, PATH, NAME, method, args, None, Gio.DBusCallFlags.NONE, TIMEOUT_MS, None, finish)
+        self._bus.call(NAME, PATH, NAME, method, args, None, Gio.DBusCallFlags.NONE, timeout, None, finish)
