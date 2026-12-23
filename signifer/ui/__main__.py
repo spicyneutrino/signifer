@@ -1,4 +1,4 @@
-"""python3 -m legion_controls.ui"""
+"""python3 -m signifer.ui"""
 import os
 import sys
 
@@ -16,7 +16,7 @@ from .window import Window
 class App(Adw.Application):
     def __init__(self):
         super().__init__(application_id=bus.APP_ID)
-        GLib.set_application_name("Legion Controls")
+        GLib.set_application_name("Signifer")
         self.set_accels_for_action("window.close", ["<Control>w", "<Control>q"])
 
     def do_activate(self):

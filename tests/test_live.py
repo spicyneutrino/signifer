@@ -10,11 +10,11 @@ from pathlib import Path
 
 from gi.repository import GLib
 
-from legion_controls.model import Animated, Builtin, HardwareError, Reading
-from legion_controls.service.keyboard import encode
-from legion_controls.service.lights import Lights
-from legion_controls.service.live import RATE, ZONES, Levels, Recorder, battery, music, temperature
-from legion_controls.service.player import Player
+from signifer.model import Animated, Builtin, HardwareError, Reading
+from signifer.service.keyboard import encode
+from signifer.service.lights import Lights
+from signifer.service.live import RATE, ZONES, Levels, Recorder, battery, music, temperature
+from signifer.service.player import Player
 from tests.test_animations import most_flashes_in_a_second
 
 DARK = ((0, 0, 0),) * 4

@@ -6,11 +6,11 @@ from pathlib import Path
 
 from gi.repository import GLib
 
-from legion_controls import bus
-from legion_controls.service.animations import ANIMATIONS
-from legion_controls.service.fake import (FakeAdvanced, FakeDisplay, FakeGames, FakePlayer, FakePower, FakeSensors,
+from signifer import bus
+from signifer.service.animations import ANIMATIONS
+from signifer.service.fake import (FakeAdvanced, FakeDisplay, FakeGames, FakePlayer, FakePower, FakeSensors,
                                           FakeSession)
-from legion_controls.service.server import Server
+from signifer.service.server import Server
 
 from .test_power import connect, private_bus, wait_for
 

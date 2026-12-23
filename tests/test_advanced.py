@@ -9,9 +9,9 @@ from unittest import mock
 
 from gi.repository import GLib
 
-from legion_controls.service import advanced
+from signifer.service import advanced
 
-HELPER = Path(__file__).parent.parent / "packaging/legion-controls-helper"
+HELPER = Path(__file__).parent.parent / "packaging/signifer-helper"
 loader = importlib.machinery.SourceFileLoader("helper", str(HELPER))
 helper = importlib.util.module_from_spec(importlib.util.spec_from_loader("helper", loader))
 sys.dont_write_bytecode, before = True, sys.dont_write_bytecode
@@ -129,7 +129,7 @@ class HelperTest(Files):
         self.assertEqual([self.read(self.limit(name)) for name in LIMITS], [str(LIMITS[name][0]) for name in LIMITS])
         self.assertEqual((self.read(self.profile), self.read(self.vpc + "fn_lock"), self.read(self.vpc + "usb_charging"),
                           self.read(self.charge)), ("balanced", "1", "0", "Standard"))
-        self.assertEqual(list((self.root / "var/lib/legion-controls").iterdir()), [])
+        self.assertEqual(list((self.root / "var/lib/signifer").iterdir()), [])
 
     def test_reset_clears_limits_kept_after_leaving_custom(self):
         self.run_helper("mode=custom", "ppt_pl1_spl=60")
@@ -141,7 +141,7 @@ class HelperTest(Files):
                 self.assertEqual((self.read(self.limit("ppt_pl1_spl")), self.read(self.profile)), ("70", after))
 
     def test_damaged_record_does_not_break_anything(self):
-        record = "var/lib/legion-controls/original.json"
+        record = "var/lib/signifer/original.json"
         for text in ("", '{"fn_lock": "1"', "[]"):
             with self.subTest(text):
                 (self.root / record).parent.mkdir(parents=True, exist_ok=True)

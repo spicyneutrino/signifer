@@ -1,4 +1,4 @@
-"""python3 -m legion_controls.cli, installed as legion-controls: the app's switches for shortcuts and scripts."""
+"""python3 -m signifer.cli, installed as signifer: the app's switches for shortcuts and scripts."""
 import argparse
 import fcntl
 import json
@@ -35,7 +35,7 @@ def call(method: str, signature: str | None = None, *args) -> tuple:
         remote = Gio.DBusError.get_remote_error(error)
         if remote in ("org.freedesktop.DBus.Error.ServiceUnknown", "org.freedesktop.DBus.Error.NameHasNoOwner"):
             raise Failure("The background service is not running. "
-                          "Start it with: systemctl --user start legion-controls") from error
+                          "Start it with: systemctl --user start signifer") from error
         message = error.message.removeprefix(f"GDBus.Error:{remote}: ")
         raise Failure(message if remote == NAME + ".Error" else
                       f"The background service did not answer: {message}") from error
@@ -87,7 +87,7 @@ def scene(args) -> None:
     found = ([s for s in scenes if s["id"] == wanted]
              or [s for s in scenes if s["name"].casefold() == wanted])
     if not found:
-        raise Failure(f"There is no scene called “{args.name}”. To list them: legion-controls scene")
+        raise Failure(f"There is no scene called “{args.name}”. To list them: signifer scene")
     if len(found) > 1:
         raise Failure(f"Several scenes are called “{args.name}”. Use one of these ids: "
                       + ", ".join(s["id"] for s in found))
@@ -97,7 +97,7 @@ def scene(args) -> None:
 def refuse_repeat(command: str) -> None:
     """GNOME repeats a shortcut while its keys are down. That would make the keyboard flash, and TuneD
     crashes after about 100 mode changes. Every try counts, so holding the keys works once."""
-    with open(os.path.join(GLib.get_user_runtime_dir(), f"legion-controls-{command}"), "a+") as file:
+    with open(os.path.join(GLib.get_user_runtime_dir(), f"signifer-{command}"), "a+") as file:
         fcntl.flock(file, fcntl.LOCK_EX)
         file.seek(0)
         last, now = float(file.read() or "-inf"), time.monotonic()
@@ -134,7 +134,7 @@ def cooling(args) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        prog="legion-controls", description="Control Legion Controls from a keyboard shortcut or a script.")
+        prog="signifer", description="Control Signifer from a keyboard shortcut or a script.")
     commands = parser.add_subparsers(required=True, metavar="COMMAND")
 
     def add(run, help):
@@ -152,7 +152,7 @@ def main() -> int:
     try:
         args.run(args)
     except Failure as error:
-        print(f"legion-controls: {error}", file=sys.stderr)
+        print(f"signifer: {error}", file=sys.stderr)
         return 1
     return 0
 

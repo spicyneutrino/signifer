@@ -7,11 +7,11 @@ from unittest.mock import patch
 
 from gi.repository import GLib
 
-from legion_controls.model import Animated, Builtin, HardwareError, lighting_from_dict, lighting_to_dict
-from legion_controls.service.controller import Controller
-from legion_controls.service.animations import ANIMATIONS
-from legion_controls.service.fake import FakeAdvanced, FakeDisplay, FakeGames, FakePlayer, FakePower, FakeSensors
-from legion_controls.service.keys import Keys, typing
+from signifer.model import Animated, Builtin, HardwareError, lighting_from_dict, lighting_to_dict
+from signifer.service.controller import Controller
+from signifer.service.animations import ANIMATIONS
+from signifer.service.fake import FakeAdvanced, FakeDisplay, FakeGames, FakePlayer, FakePower, FakeSensors
+from signifer.service.keys import Keys, typing
 
 RED = {"kind": "builtin", "effect": "static", "colors": [[255, 0, 0]] * 4, "speed": 1, "brightness": 2}
 AURORA = {"kind": "animated", "id": "aurora", "brightness": 2}
@@ -334,7 +334,7 @@ class ControllerTest(ControllerCase):
         for now[0] in range(0, 40, 5):
             c._cooling.tick()
         self.assertEqual((self.power.tuned, c.state()["profile"], c.state()["cooling"]["level"]),
-                         ("legion-warm", "performance", "warm"))
+                         ("signifer-warm", "performance", "warm"))
         self.assertEqual(json.loads(self.path.read_text())["cooling_base"], "performance")
         c.stop(self.assertIsNone)
         self.assertEqual(self.power.tuned, "performance")
@@ -482,12 +482,12 @@ class ControllerTest(ControllerCase):
     def test_crash_while_cooling_is_undone_and_unplugging_ends_cooling(self):
         self.path.parent.mkdir()
         self.path.write_text('{"cooling_base": "performance"}')
-        self.power.profile, self.power.tuned = None, "legion-hot"
+        self.power.profile, self.power.tuned = None, "signifer-hot"
         c = self.started()
         self.assertEqual(self.power.tuned, "performance")
-        c._cooling._level = "legion-warm"
+        c._cooling._level = "signifer-warm"
         c._cooling._next()
-        self.assertEqual(self.power.tuned, "legion-warm")
+        self.assertEqual(self.power.tuned, "signifer-warm")
         c.set_condition("battery", True)
         self.assertEqual(self.power.tuned, "performance")
 
@@ -597,11 +597,11 @@ class ControllerTest(ControllerCase):
         waiting[0]("cancelled")
         for now in range(60, 120, 5):
             c._cooling.tick()
-        self.assertEqual(self.power.tuned, "legion-warm")
+        self.assertEqual(self.power.tuned, "signifer-warm")
 
     def test_cooling_is_undone_before_max_power(self):
         c, order = self.started(), []
-        self.power.tuned, c._cooling._level, c._cooling._want = "legion-warm", "legion-warm", "performance"
+        self.power.tuned, c._cooling._level, c._cooling._want = "signifer-warm", "signifer-warm", "performance"
         self.advanced.change = lambda data, done: (order.append(self.power.tuned), done(None))
         c.set_advanced({"mode": "max-power"}, self.assertIsNone)
         self.assertEqual(order, ["performance"])

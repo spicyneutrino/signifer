@@ -9,8 +9,8 @@ from pathlib import Path
 from gi.repository import GLib
 
 REPO = Path(__file__).resolve().parent.parent
-SETTINGS = ".config/legion-controls/config.json"
-COMMAND = ".local/bin/legion-controls"
+SETTINGS = ".config/signifer/config.json"
+COMMAND = ".local/bin/signifer"
 
 
 class PackagingTest(unittest.TestCase):
@@ -19,12 +19,12 @@ class PackagingTest(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
         self.home = root / 'home with space, 100% "$HOME" `id` \\ & more'
-        self.app = self.home / ".local/share/legion-controls"
+        self.app = self.home / ".local/share/signifer"
         self.home.mkdir()
 
         self.source = root / "source"
         ignore = shutil.ignore_patterns("__pycache__")
-        for folder in ("packaging", "legion_controls"):
+        for folder in ("packaging", "signifer"):
             shutil.copytree(REPO / folder, self.source / folder, ignore=ignore)
 
         # Stands in for the real systemctl, which these tests must never reach.
@@ -51,14 +51,14 @@ class PackagingTest(unittest.TestCase):
         self.run_script("install.sh", "--no-start")
         entry = GLib.KeyFile()
         entry.load_from_file(
-            str(self.home / ".local/share/applications/org.legioncontrols.App.desktop"), 0)
+            str(self.home / ".local/share/applications/io.github.spicyneutrino.Signifer.desktop"), 0)
         command = entry.get_string("Desktop Entry", "Exec").replace("%%", "%")
         _, arguments = GLib.shell_parse_argv(command)
-        self.assertEqual(arguments[-2:], ["-m", "legion_controls.ui"])
+        self.assertEqual(arguments[-2:], ["-m", "signifer.ui"])
         found = subprocess.run(
-            [*arguments[:-2], "-c", "import legion_controls; print(legion_controls.__file__)"],
+            [*arguments[:-2], "-c", "import signifer; print(signifer.__file__)"],
             env=self.env, cwd=self.home, check=True, capture_output=True, text=True).stdout
-        self.assertEqual(found.strip(), str(self.app / "legion_controls/__init__.py"))
+        self.assertEqual(found.strip(), str(self.app / "signifer/__init__.py"))
 
     def test_command_runs_the_installed_package(self):
         self.run_script("install.sh", "--no-start")
@@ -69,7 +69,7 @@ class PackagingTest(unittest.TestCase):
                                                capture_output=True, text=True).stdout)
         traced = subprocess.run([command, "scene", "a  b"], cwd=self.home, capture_output=True, text=True,
                                 env=nowhere | {"PYTHONVERBOSE": "1"})
-        self.assertIn(str(self.app / "legion_controls"), traced.stderr.replace("\\\\", "\\"))
+        self.assertIn(str(self.app / "signifer"), traced.stderr.replace("\\\\", "\\"))
         self.assertEqual(traced.returncode, 1)
         self.run_script("uninstall.sh", "--no-start")
         self.assertFalse(command.exists())
@@ -82,7 +82,7 @@ class PackagingTest(unittest.TestCase):
         self.run_script("uninstall.sh", "--no-start")
         self.assertEqual(command.read_text(), "mine")
         for target in ("missing", "copy"):
-            (self.home / "copy").write_text("# Made by the Legion Controls installer.\n")
+            (self.home / "copy").write_text("# Made by the Signifer installer.\n")
             command.unlink()
             command.symlink_to(self.home / target)
             self.run_script("install.sh", "--no-start")
@@ -91,7 +91,7 @@ class PackagingTest(unittest.TestCase):
 
     def test_unit_is_valid(self):
         self.run_script("install.sh", "--no-start")
-        unit = self.home / ".local/share/systemd/user/legion-controls.service"
+        unit = self.home / ".local/share/systemd/user/signifer.service"
         result = subprocess.run(["systemd-analyze", "--user", "verify", unit],
                                 capture_output=True, text=True)
         self.assertEqual((result.returncode, result.stderr), (0, ""))
@@ -99,19 +99,19 @@ class PackagingTest(unittest.TestCase):
     def test_typing_reader_units_are_valid(self):
         folder = self.home / "units"
         shutil.copytree(self.source / "packaging/typing", folder)
-        socket = folder / "legion-controls-typing.socket"
+        socket = folder / "signifer-typing.socket"
         socket.write_text(socket.read_text().replace("@USER@", "1000"))
-        unit = folder / "legion-controls-typing.service"
-        unit.write_text(unit.read_text().replace("/usr/local/libexec/legion-controls-typing", "/usr/bin/true"))
+        unit = folder / "signifer-typing.service"
+        unit.write_text(unit.read_text().replace("/usr/local/libexec/signifer-typing", "/usr/bin/true"))
         result = subprocess.run(["systemd-analyze", "verify", socket, unit], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0)
-        self.assertNotIn("legion", result.stderr)  # it also reports other units on this system
+        self.assertNotIn("signifer", result.stderr)  # it also reports other units on this system
 
     def test_upgrade_removes_deleted_modules(self):
-        extra = self.source / "legion_controls/old_module.py"
+        extra = self.source / "signifer/old_module.py"
         extra.write_text("")
         self.run_script("install.sh", "--no-start")
-        self.assertTrue((self.app / "legion_controls/old_module.py").exists())
+        self.assertTrue((self.app / "signifer/old_module.py").exists())
         extra.unlink()
         self.run_script("install.sh", "--no-start")
         self.assertFalse([name for name in self.files() if "old_module" in name])
@@ -119,18 +119,18 @@ class PackagingTest(unittest.TestCase):
     def test_failed_upgrade_keeps_the_installed_version(self):
         self.run_script("install.sh", "--no-start")
         before = self.files()
-        (self.source / "legion_controls/model.py").write_text("def broken(")
-        (self.source / "legion_controls/new_module.py").write_text("")
+        (self.source / "signifer/model.py").write_text("def broken(")
+        (self.source / "signifer/new_module.py").write_text("")
         self.assertNotEqual(self.run_script("install.sh", check=False).returncode, 0)
         self.assertEqual(self.files(), before)
-        self.assertNotIn("def broken(", (self.app / "legion_controls/model.py").read_text())
+        self.assertNotIn("def broken(", (self.app / "signifer/model.py").read_text())
         self.assertFalse(self.systemctl_log.exists())
 
     def test_uninstall_keeps_settings_and_unrelated_files(self):
         self.write(SETTINGS)
         self.write(".config/other/config.json")
         self.write(".local/share/applications/other.desktop")
-        self.write(".local/share/legion-controls/notes.txt")
+        self.write(".local/share/signifer/notes.txt")
         before = self.files()
         self.run_script("install.sh", "--no-start")
         self.run_script("uninstall.sh", "--no-start")
@@ -141,14 +141,14 @@ class PackagingTest(unittest.TestCase):
 
     def test_service_is_restarted_on_install_and_stopped_on_uninstall(self):
         self.run_script("install.sh")
-        self.assertIn("--user restart legion-controls.service", self.systemctl_log.read_text())
+        self.assertIn("--user restart signifer.service", self.systemctl_log.read_text())
         gdbus = self.systemctl_log.with_name("bin") / "gdbus"
         gdbus.write_text((gdbus.parent / "systemctl").read_text())
         gdbus.chmod(0o755)
         self.run_script("uninstall.sh")
         log = self.systemctl_log.read_text()
         self.assertLess(log.index("Service.Restore"), log.index("disable --now"))
-        self.assertIn("--user disable --now legion-controls.service",
+        self.assertIn("--user disable --now signifer.service",
                       self.systemctl_log.read_text())
         self.assertFalse(self.app.exists())
 

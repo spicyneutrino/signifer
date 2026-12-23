@@ -10,7 +10,7 @@ import time
 import unittest
 from pathlib import Path
 
-PROGRAM = Path(__file__).parent.parent / "packaging/typing/legion-controls-typing"
+PROGRAM = Path(__file__).parent.parent / "packaging/typing/signifer-typing"
 loader = importlib.machinery.SourceFileLoader("typing_reader", str(PROGRAM))
 reader = importlib.util.module_from_spec(importlib.util.spec_from_loader("typing_reader", loader))
 sys.dont_write_bytecode, before = True, sys.dont_write_bytecode

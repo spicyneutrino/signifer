@@ -3,7 +3,7 @@ import unittest
 
 from gi.repository import GLib
 
-from legion_controls.service.session import Session
+from signifer.service.session import Session
 
 from .test_power import connect, own, private_bus, serve
 

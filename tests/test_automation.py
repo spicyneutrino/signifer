@@ -1,8 +1,8 @@
 import unittest
 from dataclasses import replace
 
-from legion_controls.model import Builtin, Off, Rule, Scene, scene_from_dict, scene_to_dict
-from legion_controls.service.automation import Automation
+from signifer.model import Builtin, Off, Rule, Scene, scene_from_dict, scene_to_dict
+from signifer.service.automation import Automation
 
 BLUE = Builtin("static", ((0, 0, 255),) * 4)
 GAMING = Scene("gaming", "Gaming", "performance", 165, BLUE)

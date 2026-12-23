@@ -3,11 +3,11 @@ from unittest import mock
 
 from gi.repository import GLib
 
-from legion_controls.model import Builtin, HardwareError
-from legion_controls.service import player as player_module
-from legion_controls.service.animations import Animation
-from legion_controls.service.keyboard import encode
-from legion_controls.service.player import Player
+from signifer.model import Builtin, HardwareError
+from signifer.service import player as player_module
+from signifer.service.animations import Animation
+from signifer.service.keyboard import encode
+from signifer.service.player import Player
 
 
 def color(value):

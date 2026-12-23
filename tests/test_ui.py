@@ -12,7 +12,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-INSIDE = "LEGION_CONTROLS_TEST_SESSION"
+INSIDE = "SIGNIFER_TEST_SESSION"
 ROOT = Path(__file__).parent.parent
 # No service folders, so nothing from the desktop gets started on the private bus.
 BUS_CONFIG = """<busconfig><type>session</type><listen>unix:tmpdir=/tmp</listen><auth>EXTERNAL</auth>
@@ -48,23 +48,23 @@ class PrivateSession(unittest.TestCase):
 
 
 if os.environ.get(INSIDE):
-    from legion_controls.ui.__main__ import App  # first: it picks the GTK version
+    from signifer.ui.__main__ import App  # first: it picks the GTK version
 
     from gi.repository import Adw, Gio, GLib, Gtk
 
-    from legion_controls import bus
-    from legion_controls.model import MAX_FRAMES, HardwareError, Reading
-    from legion_controls.service.controller import Controller
-    from legion_controls.service.animations import ANIMATIONS
-    from legion_controls.service.fake import (FakeAdvanced, FakeDisplay, FakeGames, FakePlayer, FakePower,
+    from signifer import bus
+    from signifer.model import MAX_FRAMES, HardwareError, Reading
+    from signifer.service.controller import Controller
+    from signifer.service.animations import ANIMATIONS
+    from signifer.service.fake import (FakeAdvanced, FakeDisplay, FakeGames, FakePlayer, FakePower,
                                               FakeSensors)
-    from legion_controls.ui.animations import FrameRow
-    from legion_controls.ui.automation import new_id
-    from legion_controls.ui.chart import History, segments
-    from legion_controls.ui.home import Heat, SceneCard, insights
-    from legion_controls.ui.keyboard import look, rgba
-    from legion_controls.ui.pages import cooling_status, sleep_texts, time_left
-    from legion_controls.ui.window import Window
+    from signifer.ui.animations import FrameRow
+    from signifer.ui.automation import new_id
+    from signifer.ui.chart import History, segments
+    from signifer.ui.home import Heat, SceneCard, insights
+    from signifer.ui.keyboard import look, rgba
+    from signifer.ui.pages import cooling_status, sleep_texts, time_left
+    from signifer.ui.window import Window
 
     RED = {"kind": "builtin", "effect": "breath", "colors": [[255, 0, 0]] * 4, "speed": 1, "brightness": 2}
     SPARKS = {"id": "my-sparks", "name": "Sparks", "frames": [
@@ -537,7 +537,7 @@ if os.environ.get(INSIDE):
             self.service.power.cooling_available = False
             self.service.changed()
             self.open("performance")
-            self.wait_for(lambda: self.sees("sudo ~/.local/share/legion-controls/setup-cooling.sh"))
+            self.wait_for(lambda: self.sees("sudo ~/.local/share/signifer/setup-cooling.sh"))
             self.assertFalse(self.row("Smart Cooling").is_sensitive())
             self.service.power.cooling_available = True
             self.service.changed()

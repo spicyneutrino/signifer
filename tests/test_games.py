@@ -6,8 +6,8 @@ from unittest.mock import patch
 
 from gi.repository import GLib
 
-from legion_controls.service import games
-from legion_controls.service.games import Games
+from signifer.service import games
+from signifer.service.games import Games
 
 from .test_power import connect, own, private_bus, serve, wait_for
 

@@ -2,7 +2,7 @@ import unittest
 
 from gi.repository import GLib
 
-from legion_controls.service.display import Display
+from signifer.service.display import Display
 
 from .test_power import connect, own, private_bus, serve, wait_for
 

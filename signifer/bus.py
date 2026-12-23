@@ -4,9 +4,9 @@ from collections.abc import Callable
 
 from gi.repository import Gio, GLib
 
-APP_ID = "org.legioncontrols.App"
-NAME = "org.legioncontrols.Service"
-PATH = "/org/legioncontrols/Service"
+APP_ID = "io.github.spicyneutrino.Signifer"
+NAME = "io.github.spicyneutrino.Signifer.Service"
+PATH = "/io/github/spicyneutrino/Signifer/Service"
 
 # State JSON: {"reading": {Reading fields}, "profile": str|null, "charge_limit": bool|null,
 #   "lighting": {lighting}|null, "last_lit": {lighting}|null, "paused": [reasons], "pause_on_battery": bool,

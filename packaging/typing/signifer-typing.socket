@@ -1,0 +1,11 @@
+[Unit]
+Description=Signifer: where you type, for lighting
+
+[Socket]
+ListenStream=/run/signifer-typing.sock
+SocketUser=@USER@
+SocketMode=0600
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

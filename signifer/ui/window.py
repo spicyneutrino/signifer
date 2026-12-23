@@ -29,7 +29,7 @@ viewswitcherbar viewswitcher button.toggle > stack > box.narrow > label { paddin
 
 class Window(Adw.ApplicationWindow):
     def __init__(self, app: Gtk.Application):
-        super().__init__(application=app, title="Legion Controls", default_width=900, default_height=760,
+        super().__init__(application=app, title="Signifer", default_width=900, default_height=760,
                          width_request=360, height_request=300)
         css = Gtk.CssProvider()
         css.load_from_string(CSS)
@@ -66,7 +66,7 @@ class Window(Adw.ApplicationWindow):
         self._stack.add_named(Adw.Spinner(), "loading")
         self._stack.add_named(Adw.StatusPage(
             icon_name="network-offline-symbolic", title="Background Service Not Running",
-            description="Legion Controls can't reach the service that talks to your laptop. "
+            description="Signifer can't reach the service that talks to your laptop. "
                         "This page goes away by itself when the service is back."), "offline")
         self._stack.add_named(content, "ready")
         self._toasts = Adw.ToastOverlay(child=self._stack)

@@ -1,10 +1,10 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# legion-controls
+# Signifer
 
 Created in [T3 Code](https://t3.codes).
 
-A GNOME app for the Lenovo Legion 5 16IRX9, with a small background service that does the work.
+Controls for Lenovo Legion laptops: a GNOME app for the Legion 5 16IRX9, with a small background service that does the work.
 Animations, cooling and rules keep working after you close the window.
 
 | Page | What it does |
@@ -43,27 +43,27 @@ From this folder, as your normal user:
 packaging/install.sh
 ```
 
-Then open **Legion Controls** from the app grid. Run the same command again to upgrade.
+Then open **Signifer** from the app grid. Run the same command again to upgrade.
 Files go in `~/.local/share` and `~/.local/bin`, and the service starts each time you log in.
 
 ### Keyboard shortcuts and scripts
 
-The `legion-controls` command does some of what the window does:
+The `signifer` command does some of what the window does:
 
 ```sh
-legion-controls status             # mode, charge limit, lighting, CPU temperature and active rule
-legion-controls scene              # list your scenes
-legion-controls scene gaming       # apply one, by its id or name
-legion-controls mode performance   # or balanced, or power-saver
-legion-controls light toggle       # or on, or off
-legion-controls cooling on         # or off
+signifer status             # mode, charge limit, lighting, CPU temperature and active rule
+signifer scene              # list your scenes
+signifer scene gaming       # apply one, by its id or name
+signifer mode performance   # or balanced, or power-saver
+signifer light toggle       # or on, or off
+signifer cooling on         # or off
 ```
 
 For example, to switch the keyboard light with a key: open **Settings > Keyboard > View and Customize
 Shortcuts > Custom Shortcuts**, add a shortcut, and enter this command with your own user name:
 
 ```
-/home/you/.local/bin/legion-controls light toggle
+/home/you/.local/bin/signifer light toggle
 ```
 
 Holding the keys down switches the light or the mode only once. If a command fails, it says why and its exit code is not zero.
@@ -88,7 +88,7 @@ The laptop's own temperature protection always stays in charge.
 ### Advanced settings
 
 Optional: Max Power, your own CPU and GPU limits, fast charging, Fn lock and USB charging. Only root can
-change these, so a small [helper](packaging/legion-controls-helper) does it. Read it, then install it once:
+change these, so a small [helper](packaging/signifer-helper) does it. Read it, then install it once:
 
 ```sh
 sudo packaging/setup-advanced.sh
@@ -114,7 +114,7 @@ What keeps it from being a keylogger:
 - It sends one byte at most every 0.6 seconds: which quarter of the keyboard, and one of four typing speeds.
   Connecting again, or several times at once, gets no more.
   It never sends, stores or logs a key. That is far too little to work out what you typed.
-- It runs only while such a lighting shows, and stops when the screen locks. `journalctl -u legion-controls-typing`
+- It runs only while such a lighting shows, and stops when the screen locks. `journalctl -u signifer-typing`
   lists every time it ran.
 - Only your user can connect. It runs without root, network or access to your files, and only root can change it.
 
@@ -137,11 +137,11 @@ a minute. Restart the laptop, or run `sudo systemctl restart tuned`.
 ### If the keyboard is not writable
 
 The installer tells you when your user cannot write to the keyboard (USB `048d:c994`).
-These commands add a [udev rule](packaging/70-legion-controls.rules) that gives access to
+These commands add a [udev rule](packaging/70-signifer.rules) that gives access to
 whoever is logged in at the laptop:
 
 ```sh
-sudo install -m 644 packaging/70-legion-controls.rules /etc/udev/rules.d/
+sudo install -m 644 packaging/70-signifer.rules /etc/udev/rules.d/
 sudo udevadm control --reload
 sudo udevadm trigger --subsystem-match=hidraw
 ```
@@ -152,12 +152,12 @@ sudo udevadm trigger --subsystem-match=hidraw
 packaging/uninstall.sh
 ```
 
-This keeps your settings in `~/.config/legion-controls`. Add `--purge` to delete them too.
+This keeps your settings in `~/.config/signifer`. Add `--purge` to delete them too.
 Anything a rule, a full charge or Smart Cooling changed goes back first. The power mode, charge limit
 and keyboard colors then stay as you last set them.
 To reset and remove the advanced settings, run `sudo packaging/setup-advanced.sh --remove`.
 To remove the cooling profiles, run `sudo packaging/setup-cooling.sh --remove`.
-If you added the udev rule, remove it with `sudo rm /etc/udev/rules.d/70-legion-controls.rules`.
+If you added the udev rule, remove it with `sudo rm /etc/udev/rules.d/70-signifer.rules`.
 
 ## Development
 
@@ -170,13 +170,13 @@ Run the tests:
 Try the app with simulated hardware. Stop the installed service first, because only one copy can run:
 
 ```sh
-systemctl --user stop legion-controls
-/usr/bin/python3 -m legion_controls.service --fake
-/usr/bin/python3 -m legion_controls.ui    # in a second terminal
+systemctl --user stop signifer
+/usr/bin/python3 -m signifer.service --fake
+/usr/bin/python3 -m signifer.ui    # in a second terminal
 ```
 
 `packaging/install.sh --no-start` copies the files without starting the service.
-If something goes wrong, read the log with `journalctl --user -u legion-controls`.
+If something goes wrong, read the log with `journalctl --user -u signifer`.
 
 ## License
 

@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from gi.repository import GLib
 
-from legion_controls.service import cooling
+from signifer.service import cooling
 from tests.test_controller import AURORA, RED, ControllerCase
 
 GAMING = {"trigger": "game", "scene": "gaming"}  # performance
