@@ -24,6 +24,7 @@ TICK_S = 5
 GPU_USERS_S = 10  # finding them takes about 40 ms, so not at every look
 GAME_S = 2  # without a new picture, a game is over
 DISPLAY_S = 60  # how long rules wait for the screen's refresh rate at startup
+NEWER = "Another power mode was chosen meanwhile"
 
 
 class Controller:
@@ -61,6 +62,7 @@ class Controller:
         self._on_battery: bool | None = None
         self._limit_due = self._restoring_limit = False  # the charge limit has to come back
         self._timer = 0
+        self._chosen: object = None  # the mode and limits the user picked last; an older pick must not replace them
         self._mode_due = False  # an advanced mode may have to end, because the charger is gone
         self._started_at: float | None = None
         self._ready = False
@@ -135,6 +137,7 @@ class Controller:
     def set_profile(self, profile: str, done: Done) -> None:
         if profile not in PROFILES:
             raise ValueError(f"unknown power mode {profile!r}")
+        self._chosen = profile, None
         self._change("profile", profile, self._claiming("profile", profile, done))
 
     def set_charge_limit(self, enabled: bool, done: Done) -> None:
@@ -246,13 +249,21 @@ class Controller:
         return self._advanced.state()
 
     def set_advanced(self, data: object, done: Done) -> None:
-        """Never part of a scene or a rule, because each change asks for a password."""
+        """Never part of a rule, because each change asks for a password."""
+        if isinstance(data, dict) and "mode" in data and not self._cooling.held_off:
+            self._chosen = data
+        self._change_advanced(data, self._chosen, done)
+
+    def _change_advanced(self, data, chosen, done):
+        """chosen is what the user had picked when asking for this."""
         if self._cooling.held_off:
             return done("Another change is still waiting for a password")
 
         def finish(error):
             self._cooling.held_off = False
             self._mode_due = True  # the charger may have gone while the password was asked
+            if not error and "mode" in data and self._chosen != chosen and (newer := self._current().profile):
+                return self._change("profile", newer, lambda error: done(error or NEWER))
             self._end_unplugged_mode()
             if not error and data == {"reset": True} and self._cooling.base:
                 # The helper leaves Balanced behind. The user's own mode needs no password.
@@ -261,8 +272,8 @@ class Controller:
             done(error)
 
         def change(error=None):
-            if error:
-                return finish(error)
+            if error or self._chosen != chosen:
+                return finish(error or NEWER)
             try:
                 self._advanced.change(data, finish)
             except ValueError as problem:
@@ -308,7 +319,40 @@ class Controller:
         scene = next((s for s in self._settings.scenes if s.id == id), None)
         if scene is None:
             raise ValueError("That scene no longer exists")
-        self._apply(scene, done, by_user=True)
+        if scene.profile or scene.limits:
+            self._chosen = scene.profile, scene.limits
+        if not scene.limits or self._has_limits(scene.limits):
+            return self._apply(scene, done, by_user=True)
+        chosen = self._chosen
+
+        def set_limits(error):
+            def finish(problem):
+                done("; ".join(filter(None, (error, problem and f"CPU and GPU limits not set. {problem}"))) or None)
+            if self._chosen != chosen:
+                finish(None)
+            elif problem := self._no_limits():
+                finish(problem)
+            else:
+                self._change_advanced({"mode": "custom", "limits": scene.limits}, chosen, finish)
+        self._apply(scene, set_limits, by_user=True)
+
+    def _no_limits(self) -> str | None:
+        """Why the user's own limits cannot be used now."""
+        advanced = self._advanced.state()
+        if not advanced["supported"]:
+            return "They only work on the Legion 5 16IRX9 (83DG)"
+        if not advanced["available"]:
+            return "Advanced Settings shows how to set them up"
+        return "Plug in the charger first" if self._on_ac(self._sensors.read()) is False else None
+
+    def _has_limits(self, limits: dict) -> bool:
+        """Whether Custom is in use with exactly these. The helper gives the ones not named their defaults."""
+        if self._pending.get("profile") or self._cooling.coming or self._no_limits():
+            return False
+        advanced = self._advanced.state()
+        now, normal = ({name: limit[kind] for name, limit in advanced["limits"].items()}
+                       for kind in ("value", "default"))
+        return advanced["mode"] == "custom" and now == normal | limits
 
     def _apply_rule(self, scene: Scene, done: Done) -> None:
         self._keep_held()  # saved first, so that a restart can undo it
@@ -343,7 +387,8 @@ class Controller:
             if value is None:
                 continue
             waiting += 1
-            in_place = self._has_mode(value, by_user) if name == "profile" else value == getattr(now, name)
+            in_place = (self._has_mode(value, by_user) or by_user and scene.limits and self._has_limits(scene.limits)
+                        ) if name == "profile" else value == getattr(now, name)
             if in_place:
                 wrap(name, value, finish)(None)
             else:
@@ -447,16 +492,15 @@ class Controller:
         if not self._ready:
             return
         reading = self._sensors.read()
-        # UPower's signal can come before /sys shows the change, or after.
-        on_ac = reading.on_ac if self._on_battery is None else not self._on_battery
         before = self._active_rule, self._lights.error
         # Automation compares these with what is set, so they need the same colors and rate.
         # A rule takes the colors from the user's own lighting, not from what another rule shows.
+        # It leaves out the limits, because they need a password.
         own = self._automation.held and self._automation.held[1].lighting
-        scenes = [replace(self._with_rate(scene), lighting=self._with_colors(scene.lighting, own))
+        scenes = [replace(self._with_rate(scene), lighting=self._with_colors(scene.lighting, own), limits=None)
                   for scene in self._settings.scenes]
         self._active_rule = self._automation.update(self._settings.rules, scenes, {
-            "on_ac": on_ac, "battery_pct": reading.battery_pct, "game": self._games.running,
+            "on_ac": self._on_ac(reading), "battery_pct": reading.battery_pct, "game": self._games.running,
             "time": datetime.now().strftime("%H:%M")})
         if not self._active_rule and not self._automation.held:
             self.errors.pop("rules", None)
@@ -469,6 +513,10 @@ class Controller:
             self._changed()
 
     # Helpers
+
+    def _on_ac(self, reading) -> bool | None:
+        # UPower's signal can come before /sys shows the change, or after.
+        return reading.on_ac if self._on_battery is None else not self._on_battery
 
     def _end_unplugged_mode(self):
         """Max Power and Custom are only for the charger. Waits until the user's own mode is known."""

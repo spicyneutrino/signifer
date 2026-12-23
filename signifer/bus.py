@@ -35,6 +35,8 @@ PATH = "/io/github/spicyneutrino/Signifer/Service"
 #   "mode": "max-power"|"custom"|null,
 #   "limits": {name: {"value", "default", "min", "max"}}, "fast_charging"|"fn_lock"|"usb_charging": bool|null}
 # SetAdvanced takes {"reset": true}, {"mode": "max-power"}, {"mode": "custom", "limits": {name: int}} or {switch: bool}.
+# {scene} may have "limits": {name: int}, as in Advanced JSON. ApplyScene sets them last, and then waits for the
+# password. A rule leaves them out.
 # "profile" stays the user's own choice while cooling is active.
 # "paused" reasons are "battery", "idle" and "locked"; it is empty unless an animation is paused.
 # GetColors gives the four colors now on the keyboard, or null when it runs an effect by itself.
@@ -111,7 +113,7 @@ class Client:
         self._call("SetCooling", GLib.Variant("(b)", (enabled,)), done)
 
     def apply_scene(self, id: str, done: Done) -> None:
-        self._call("ApplyScene", GLib.Variant("(s)", (id,)), done)
+        self._call("ApplyScene", GLib.Variant("(s)", (id,)), done, PASSWORD_MS)
 
     def set_scenes(self, scenes: list[dict], done: Done) -> None:
         self._call("SetScenes", GLib.Variant("(s)", (json.dumps(scenes),)), done)

@@ -90,7 +90,7 @@ class ServerTest(unittest.TestCase):
     def test_automation_commands_reach_the_service(self):
         self.start()
         scenes = [{"id": "quiet", "name": "Quiet", "profile": "power-saver", "refresh_hz": 60, "lighting": None,
-                   "charge_limit": None}]
+                   "charge_limit": None, "limits": {"cpu_temp": 90}}]
         rules = [{"trigger": "time", "scene": "quiet", "percent": None, "start": "22:00", "end": "07:00"}]
         for call in (("SetScenes", "(s)", json.dumps(scenes)), ("SetRules", "(s)", json.dumps(rules)),
                      ("SetAlerts", "(s)", '["hot"]'), ("SetCooling", "(b)", True), ("SetChargeFullOnce", "(b)", True),
@@ -99,7 +99,8 @@ class ServerTest(unittest.TestCase):
         state = self.state()
         self.assertEqual((state["scenes"], state["rules"], state["alerts"], state["cooling"]["enabled"],
                           state["charge_full_once"], state["refresh_hz"]), (scenes, rules, ["hot"], True, True, 60))
-        self.assertIsNone(self.call("ApplyScene", "(s)", "quiet")[1])
+        self.assertIn("CPU and GPU limits not set. Plug in the charger first",
+                      self.call("ApplyScene", "(s)", "quiet")[1])
         self.assertEqual(self.power.profile, "power-saver")
         for call in (("SetCooling", "(b)", False), ("SetRules", "(s)", "[]"), ("SetAlerts", "(s)", "[]"),
                      ("SetChargeFullOnce", "(b)", False)):

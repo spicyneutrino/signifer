@@ -21,7 +21,7 @@ The pictures show simulated hardware.
 | Keyboard | Sets the four lighting zones, built-in effects and animations. Point at one to see it move before you choose it. You can make your own |
 | Battery | Turns the charge limit on or off, or charges to full once; shows the time left or until charged, the last day, health, cycles and what each sleep used |
 | Power | Switches power mode and refresh rate; Smart Cooling; shows the CPU temperature since you logged in |
-| Scenes | Edits scenes, the rules that apply them, and keyboard alerts |
+| Scenes | Edits scenes, the rules that apply them, and keyboard alerts. A scene can include your own CPU and GPU limits |
 
 The main menu has two games. In **Snake** the snake moves from key to key on the picture of the keyboard. The real
 one has only four lights, so each shows a mix of what is on its keys. **Light Chase** is on the real keyboard alone:
@@ -151,6 +151,11 @@ Each change asks for your password. The helper accepts only these settings, and 
 allows. Max Power and your own limits need the charger, and end when you unplug or choose a normal power
 mode. **Reset Everything Here** in the window puts all of them back.
 
+A scene can include your CPU and GPU limits. Set them in Advanced Settings, then edit the scene and turn on
+**Use My CPU and GPU Limits**. When you pick the scene, it asks for your password, unless those limits are already
+in use. A rule never asks, so it applies the scene without them. If the limits cannot be set, the rest of the scene
+still applies.
+
 There are no fan curves: the standard kernel does not support them on this laptop.
 
 ### Lighting that follows your typing
@@ -249,7 +254,7 @@ Signifer has no accounts, tracking or update checks, and makes no internet conne
   and ended. They are in `~/.config/signifer`, in a file only your account can read. `packaging/uninstall.sh --purge`
   deletes them.
 - **What it looks at:** hardware readings, and whether the screen is locked or you are away. With a game rule, it looks
-  for running Steam games. While the NVIDIA GPU is awake, it can list your apps that use it. It saves neither.
+  for running Steam games. While the NVIDIA GPU is awake, it can list your apps that have it open. It saves neither.
 - **Music** lighting listens to what the laptop plays, not the microphone, and saves nothing.
 - **Lighting that follows your typing** is optional, and [explained above](#lighting-that-follows-your-typing).
 - **System log:** it shows when the typing reader ran and which advanced settings you changed. Uninstalling does not
