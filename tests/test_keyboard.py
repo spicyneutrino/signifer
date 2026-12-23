@@ -1,0 +1,105 @@
+import errno
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from legion_controls.model import Builtin, HardwareError
+from legion_controls.service.keyboard import Keyboard, encode
+
+COLORS = ((1, 2, 3), (4, 5, 6), (7, 8, 9), (10, 11, 12))
+LIGHTING_DESCRIPTOR = bytes.fromhex("0689ff09cca101")
+
+
+class EncodeTest(unittest.TestCase):
+    def test_exact_message_for_each_effect(self):
+        rgb = "0102030405060708090a0b0c"
+        for effect, start in {
+            "static": "cc16010301" + rgb,
+            "breath": "cc16030301" + rgb,
+            "smooth": "cc16060301",
+            "wave-right": "cc16040301" + "00" * 13 + "01",
+            "wave-left": "cc16040301" + "00" * 14 + "01",
+        }.items():
+            with self.subTest(effect):
+                self.assertEqual(encode(Builtin(effect, COLORS, speed=3, brightness=1)).hex(),
+                                 start.ljust(66, "0"))
+
+
+class KeyboardTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        (self.root / "dev").mkdir()
+        self.sent = []  # (device name, request, message)
+        self.failures = []  # errno for each coming ioctl, before they succeed
+        patch = mock.patch("legion_controls.service.keyboard.fcntl.ioctl", self.ioctl)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.keyboard = Keyboard(self.root)
+        self.addCleanup(self.keyboard._close)
+
+    def ioctl(self, fd, request, message):
+        if self.failures:
+            code = self.failures.pop(0)
+            raise OSError(code, os.strerror(code))
+        self.sent.append((os.path.basename(os.readlink(f"/proc/self/fd/{fd}")), request, message))
+
+    def add(self, name, hid_id="0003:0000048D:0000C994", descriptor=LIGHTING_DESCRIPTOR):
+        device = self.root / "sys/class/hidraw" / name / "device"
+        device.mkdir(parents=True)
+        (device / "uevent").write_text(f"DRIVER=hid-generic\nHID_ID={hid_id}\n")
+        (device / "report_descriptor").write_bytes(descriptor)
+        (self.root / "dev" / name).touch()
+
+    def remove(self, name):
+        (self.root / "sys/class/hidraw" / name / "device/uevent").unlink()
+        (self.root / "sys/class/hidraw" / name / "device/report_descriptor").unlink()
+        (self.root / "sys/class/hidraw" / name / "device").rmdir()
+        (self.root / "sys/class/hidraw" / name).rmdir()
+        (self.root / "dev" / name).unlink()
+
+    def test_only_the_lighting_interface_is_written(self):
+        self.add("hidraw0", hid_id="0003:0000046D:0000C52B")
+        self.add("hidraw1", descriptor=b"\x05\x01\x09\x06")
+        self.add("hidraw2")
+        self.keyboard.send(bytes(33))
+        self.assertEqual(self.sent, [("hidraw2", 0xC0214806, bytes(33))])
+
+    def test_follows_the_device_when_it_reappears_under_another_name(self):
+        self.add("hidraw2")
+        self.keyboard.send(b"a" * 33)
+        self.remove("hidraw2")
+        self.add("hidraw5")
+        self.failures = [errno.ENODEV]
+        self.keyboard.send(b"b" * 33)
+        self.assertEqual([(name, message[:1]) for name, _, message in self.sent],
+                         [("hidraw2", b"a"), ("hidraw5", b"b")])
+
+    def test_gives_up_after_one_retry_and_works_again_later(self):
+        self.add("hidraw2")
+        self.failures = [errno.EPIPE, errno.EPIPE]
+        with self.assertRaises(HardwareError):
+            self.keyboard.send(bytes(33))
+        self.assertEqual(self.failures, [])
+        self.keyboard.send(bytes(33))
+        self.assertEqual(len(self.sent), 1)
+
+    def test_missing_keyboard_is_explained_and_found_when_it_arrives(self):
+        with self.assertRaisesRegex(HardwareError, "not found"):
+            self.keyboard.send(bytes(33))
+        self.add("hidraw0")
+        self.keyboard.send(bytes(33))
+        self.assertEqual(len(self.sent), 1)
+
+    def test_missing_permission_is_explained(self):
+        self.add("hidraw0")
+        with mock.patch("legion_controls.service.keyboard.os.open", side_effect=PermissionError):
+            with self.assertRaisesRegex(HardwareError, "No permission"):
+                self.keyboard.send(bytes(33))
+
+
+if __name__ == "__main__":
+    unittest.main()

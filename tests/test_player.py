@@ -1,0 +1,144 @@
+import unittest
+from unittest import mock
+
+from gi.repository import GLib
+
+from legion_controls.model import Builtin, HardwareError
+from legion_controls.service import player as player_module
+from legion_controls.service.animations import Animation
+from legion_controls.service.keyboard import encode
+from legion_controls.service.player import Player
+
+
+def color(value):
+    return ((value, 0, 0),) * 4
+
+
+# Red shows the animation time in tenths of a second.
+COUNTER = Animation("counter", "Counter", 200, lambda t: color(round(t * 10)))
+RED = Builtin("static", color(255))
+
+
+class PlayerTest(unittest.TestCase):
+    def setUp(self):
+        self.now = 1000.0
+        patch = mock.patch.object(player_module, "time", mock.Mock(monotonic=lambda: self.now))
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.sent, self.errors, self.broken = [], [], False
+        self.attempts = 0
+        self.player = Player(self.send, self.errors.append)
+        self.addCleanup(self.stop)
+
+    def stop(self):
+        self.broken = False
+        self.player.show(RED)
+
+    def send(self, message):
+        self.attempts += 1
+        if self.broken:
+            raise HardwareError("The keyboard is gone.")
+        self.sent.append(message)
+
+    def run_loop(self, milliseconds=30):
+        """Let several 5 ms animation ticks happen on the real main loop."""
+        done = []
+        GLib.timeout_add(milliseconds, lambda: done.append(True))
+        while not done:
+            GLib.MainContext.default().iteration(True)
+
+    def reds(self):
+        return [message[5] for message in self.sent]
+
+    def test_animation_follows_the_clock_at_the_chosen_brightness(self):
+        self.player.play(COUNTER, 1)
+        self.now += 2
+        self.run_loop()
+        self.assertEqual(self.sent, [encode(Builtin("static", color(c), brightness=1)) for c in (0, 20)])
+
+    def test_unchanged_frames_are_not_sent(self):
+        self.player.play(COUNTER, 2)
+        self.run_loop()
+        self.assertEqual(self.attempts, 1)
+
+    def test_same_lighting_is_sent_again_on_request(self):
+        """After sleep the keyboard may have forgotten it."""
+        self.player.show(RED)
+        self.player.show(RED)
+        self.assertEqual(self.sent, [encode(RED)] * 2)
+
+    def test_pause_holds_and_resume_continues_from_the_same_moment(self):
+        self.player.play(COUNTER, 2)
+        self.now += 1
+        self.run_loop()
+        self.player.set_paused(True)
+        self.player.set_paused(True)
+        self.now += 5
+        self.run_loop()
+        self.assertEqual(self.reds(), [0, 10])
+        self.player.set_paused(False)
+        self.player.set_paused(False)
+        self.now += 0.5
+        self.run_loop()
+        self.assertEqual(self.reds(), [0, 10, 15])
+
+    def test_playing_while_paused_shows_only_the_first_frame(self):
+        self.player.set_paused(True)
+        self.player.play(COUNTER, 2)
+        self.now += 1
+        self.run_loop()
+        self.assertEqual(self.reds(), [0])
+        self.player.set_paused(False)
+        self.now += 1
+        self.run_loop()
+        self.assertEqual(self.reds(), [0, 10])
+
+    def test_builtin_lighting_ends_the_animation(self):
+        self.player.play(COUNTER, 2)
+        self.player.show(RED)
+        self.player.set_paused(True)
+        self.player.set_paused(False)
+        self.now += 1
+        self.run_loop()
+        self.assertEqual(self.reds(), [0, 255])
+
+    def test_only_the_newest_animation_runs(self):
+        self.player.play(COUNTER, 2)
+        self.player.play(Animation("still", "Still", 200, lambda t: color(99)), 2)
+        self.now += 1
+        self.run_loop()
+        self.assertEqual(self.reds(), [0, 99])
+
+    def test_failure_during_an_animation_is_reported_once_then_silent(self):
+        self.player.play(COUNTER, 2)
+        self.broken = True
+        self.now += 1
+        self.run_loop(60)
+        self.assertEqual(self.errors, ["The keyboard is gone."])
+        self.assertEqual(self.attempts, 2)
+        self.player.set_paused(True)
+        self.player.set_paused(False)
+        self.run_loop()
+        self.assertEqual(self.attempts, 2)
+
+        self.broken = False
+        self.player.play(COUNTER, 2)
+        self.now += 1
+        self.run_loop()
+        self.assertEqual(self.reds(), [0, 0, 10])
+
+    def test_failure_on_request_is_raised_and_keeps_the_current_animation(self):
+        self.player.play(COUNTER, 2)
+        self.broken = True
+        for request in (lambda: self.player.show(RED), lambda: self.player.play(COUNTER, 2)):
+            with self.assertRaises(HardwareError):
+                request()
+        self.assertEqual(self.errors, [])
+        self.broken = False
+        self.now += 1
+        self.run_loop()
+        self.assertEqual(self.reds(), [0, 10])
+
+
+if __name__ == "__main__":
+    unittest.main()
