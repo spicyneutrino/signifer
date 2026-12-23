@@ -2,6 +2,7 @@
 from gi.repository import Adw, Gdk, GLib, Graphene, Gsk, Gtk, Pango
 
 from ..model import BRIGHTNESS, MY_COLORS
+from .games import KEYS, UNITS, start, zone as zone_of
 from .pages import Page, add_button, group, match_rows
 from .previews import preview
 
@@ -60,11 +61,6 @@ FOLLOWS = {"temperature": "Temperature follows the CPU temperature",
            "wake": f"Wake Up glows where you type, and is dim when you stop. {TYPING}"}
 UNKNOWN = ((90, 95, 110), (125, 130, 145), (125, 130, 145), (90, 95, 110))
 PAUSES = {"battery": "the laptop is on battery", "idle": "you are away", "locked": "the screen is locked"}
-# Key widths by row, close to the real 16-inch layout. Every row adds up to 19.
-KEYS = ((1,) * 19, (1,) * 13 + (2,) + (1,) * 4, (1.5,) + (1,) * 12 + (1.5,) + (1,) * 4,
-        (1.75,) + (1,) * 11 + (2.25,) + (1,) * 4, (2.25,) + (1,) * 10 + (2.75,) + (1,) * 4,
-        (1, 1, 1, 1.25, 5.5, 1.25, 1, 1, 1, 1, 2, 1, 1))
-UNITS = 19
 MIRROR_FPS = 30
 MARGIN = 0.018  # around the keys, as a part of the width
 
@@ -161,6 +157,42 @@ class Moving(Gtk.Widget):
             self.queue_draw()
 
 
+def push_deck(snapshot, width, height):
+    deck = rect(0, 0, width, height)
+    snapshot.push_rounded_clip(rounded(deck, width * MARGIN))
+    snapshot.append_color(rgba((24, 24, 28)), deck)
+
+
+def key_paths(width, height, keys) -> tuple[Gsk.Path, Gsk.Path]:
+    """The outlines of these keys and of their letters."""
+    margin = width * MARGIN
+    unit, row_height = (width - 2 * margin) / UNITS, (height - 2 * margin) / len(KEYS)
+    gap = unit * 0.07
+    keycaps, legends = Gsk.PathBuilder(), Gsk.PathBuilder()
+    for row, place in keys:
+        x, size = start((row, place)), KEYS[row][place]
+        keycaps.add_rounded_rect(rounded(rect(
+            margin + x * unit + gap, margin + row * row_height + gap,
+            size * unit - 2 * gap, row_height - 2 * gap), unit * 0.14))
+        legends.add_rounded_rect(rounded(rect(
+            margin + (x + size / 2 - 0.15) * unit, margin + (row + 0.42) * row_height,
+            unit * 0.3, row_height * 0.16), unit * 0.06))
+    return keycaps.to_path(), legends.to_path()
+
+
+def draw_keys(snapshot, width, paths, color, dim, inside=0.3):
+    """inside is how much of the light the keys themselves show."""
+    keycaps, legends = paths
+    unit, lit = width * (1 - 2 * MARGIN) / UNITS, any(color)
+    if lit:
+        snapshot.push_blur(unit * 0.3)
+        snapshot.append_fill(keycaps, Gsk.FillRule.WINDING, rgba(color, dim))
+        snapshot.append_stroke(keycaps, Gsk.Stroke.new(unit * 0.2), rgba(color, dim))
+        snapshot.pop()
+    snapshot.append_fill(keycaps, Gsk.FillRule.WINDING, rgba(color, dim * inside) if lit else rgba((52, 52, 58)))
+    snapshot.append_fill(legends, Gsk.FillRule.WINDING, rgba(color, dim) if lit else rgba((78, 78, 86)))
+
+
 class Preview(Moving):
     """The keyboard with each zone lit in its color."""
 
@@ -192,42 +224,15 @@ class Preview(Moving):
         colors = self._frame or colors
         if self._drawn_size != (width, height):
             self._drawn_size, self._zones = (width, height), self._draw_keys(width, height)
-        unit = width * (1 - 2 * MARGIN) / UNITS
-        deck = rect(0, 0, width, height)
-        snapshot.push_rounded_clip(rounded(deck, width * MARGIN))
-        snapshot.append_color(rgba((24, 24, 28)), deck)
-        for (keycaps, legends), color in zip(self._zones, colors):
-            lit = any(color)
-            if lit:
-                snapshot.push_blur(unit * 0.3)
-                snapshot.append_fill(keycaps, Gsk.FillRule.WINDING, rgba(color, dim))
-                snapshot.append_stroke(keycaps, Gsk.Stroke.new(unit * 0.2), rgba(color, dim))
-                snapshot.pop()
-            snapshot.append_fill(keycaps, Gsk.FillRule.WINDING,
-                                 rgba(color, dim * 0.3) if lit else rgba((52, 52, 58)))
-            snapshot.append_fill(legends, Gsk.FillRule.WINDING,
-                                 rgba(color, dim) if lit else rgba((78, 78, 86)))
+        push_deck(snapshot, width, height)
+        for paths, color in zip(self._zones, colors):
+            draw_keys(snapshot, width, paths, color, dim)
         snapshot.pop()
 
     def _draw_keys(self, width, height):
         """The outlines of the keys and of their letters, for each zone."""
-        margin = width * MARGIN
-        unit, row_height = (width - 2 * margin) / UNITS, (height - 2 * margin) / len(KEYS)
-        gap = unit * 0.07
-        zones = [(Gsk.PathBuilder(), Gsk.PathBuilder()) for _ in ZONES]
-        for row, keys in enumerate(KEYS):
-            x = 0
-            for size in keys:
-                zone = min(int((x + size / 2) // 5), 3)
-                key = rect(margin + x * unit + gap, margin + row * row_height + gap,
-                           size * unit - 2 * gap, row_height - 2 * gap)
-                keycaps, legends = zones[zone]
-                keycaps.add_rounded_rect(rounded(key, unit * 0.14))
-                legends.add_rounded_rect(rounded(rect(
-                    margin + (x + size / 2 - 0.15) * unit, margin + (row + 0.42) * row_height,
-                    unit * 0.3, row_height * 0.16), unit * 0.06))
-                x += size
-        return [(keycaps.to_path(), legends.to_path()) for keycaps, legends in zones]
+        return [key_paths(width, height, [(row, n) for row, keys in enumerate(KEYS) for n in range(len(keys))
+                                          if zone_of((row, n)) == zone]) for zone in range(4)]
 
 
 class Swatch(Moving):

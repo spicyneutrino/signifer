@@ -525,21 +525,11 @@ if os.environ.get(INSIDE):
             spin(200)
             self.assertEqual(len(self.service.commands), count)
 
-        def test_keyboard_snake_is_steered_by_the_halves_of_the_keyboard(self):
-            dialog = self.play("slither")
-            for value, code, way in ((Gdk.KEY_q, 24, -1), (Gdk.KEY_j, 44, -1), (Gdk.KEY_Return, 36, 1),
-                                     (Gdk.KEY_KP_5, 84, 1), (Gdk.KEY_Left, 113, -1), (Gdk.KEY_Right, 114, 1)):
-                self.assertEqual(dialog._key(value, code), way)
-            dialog._key_pressed(None, Gdk.KEY_Left, 113, 0)
-            self.wait_for(lambda: dialog._game.head < .9)
-            shown = self.service.controller._lights._player.shown
-            self.wait_for(lambda: shown and max(shown[-1].colors[0]) > 100)
-
         def test_snake_follows_the_arrows_and_waits_for_the_window(self):
             dialog = self.play("snake")
             self.assertFalse(dialog._key_pressed(None, Gdk.KEY_Tab, 23, 0))
             dialog._key_pressed(None, Gdk.KEY_Up, 111, 0)
-            self.wait_for(lambda: dialog._game.body[0][1] != 2)
+            self.wait_for(lambda: dialog._game.body[0][0] != 2)
             self.window.is_active = lambda: False
             spin(100)
             body = list(dialog._game.body)

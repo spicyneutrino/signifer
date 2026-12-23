@@ -1,8 +1,8 @@
 """The games, played on the real keyboard and shown in a dialog."""
-from gi.repository import Adw, Gdk, GLib, Gsk, Gtk
+from gi.repository import Adw, Gdk, GLib, Gtk
 
-from .games import ZONE, Chase, Slither, Snake
-from .keyboard import DARK, Preview, rect, rgba, rounded
+from .games import KEYS, RED, ZONE, Chase, Snake, zone
+from .keyboard import DARK, Preview, draw_keys, key_paths, push_deck
 
 FRAME_MS = 33
 RESEND_S = 1  # the service ends a game it hears nothing from
@@ -11,43 +11,29 @@ STEER = {name: way for names, way in ((("Left", "a"), (-1, 0)), (("Right", "d"),
                                       (("Up", "w"), (0, -1)), (("Down", "s"), (0, 1))) for name in names}
 
 
-class Board(Gtk.Widget):
-    """The snake and its food on the keys."""
+class Board(Preview):
+    """The snake and its food on their keys. The other keys show, more faintly, what the real keyboard shows."""
 
-    def __init__(self):
-        super().__init__(accessible_role=Gtk.AccessibleRole.IMG, hexpand=True)
-        self.update_property([Gtk.AccessibleProperty.LABEL], ["Snake board"])
-        self._game = None
-
-    def show_game(self, game):
+    def show_game(self, game, colors):
         self._game = game
+        self.show_colors(colors, 1, "Snake on the keyboard")
         self.queue_draw()
 
-    def do_get_request_mode(self):
-        return Gtk.SizeRequestMode.HEIGHT_FOR_WIDTH
-
-    def do_measure(self, orientation, for_size):
-        if orientation == Gtk.Orientation.HORIZONTAL:
-            return 280, 760, -1, -1
-        height = (for_size if for_size > 0 else 280) * Snake.HEIGHT // Snake.WIDTH
-        return height, height, -1, -1
-
     def do_snapshot(self, snapshot):
-        width, height = self.get_width(), self.get_height()
-        size = min(width / Snake.WIDTH, height / Snake.HEIGHT)
-        snapshot.append_color(rgba((24, 24, 28)), rect(0, 0, width, height))
-        body = self._game.body if self._game else []
-        for x in range(Snake.WIDTH):
-            for y in range(Snake.HEIGHT):
-                color, radius = (52, 52, 58), .15
-                if (x, y) in body:
-                    color = (225, 60, 60) if self._game.over else (120, 255, 150) if (x, y) == body[0] else (0, 190, 80)
-                elif self._game and (x, y) == self._game.food:
-                    color, radius = (255, 150, 30), .5  # round, so that it does not differ only in color
-                area = rect((x + .06) * size, (y + .06) * size, .88 * size, .88 * size)
-                snapshot.push_rounded_clip(rounded(area, .88 * size * radius))
-                snapshot.append_color(rgba(color), area)
-                snapshot.pop()
+        width, height, game = self.get_width(), self.get_height(), self._game
+        push_deck(snapshot, width, height)
+        keys = [(row, n) for row, line in enumerate(KEYS) for n in range(len(line))]
+        body = game.body if game else []
+        food = game and game.food
+        for z, color in enumerate(self._look[0]):
+            draw_keys(snapshot, width, key_paths(width, height, [
+                key for key in keys if zone(key) == z and key not in body and key != food]), color, .3)
+        if game:
+            draw_keys(snapshot, width, key_paths(width, height, body[1:]), RED if game.over else game.BODY, 1, .9)
+            draw_keys(snapshot, width, key_paths(width, height, body[:1]), RED if game.over else game.HEAD, 1, 1)
+        if food:  # dark inside, so that it does not differ only in color
+            draw_keys(snapshot, width, key_paths(width, height, [food]), game.FOOD, 1, .15)
+        snapshot.pop()
 
 
 class GameDialog(Adw.Dialog):
@@ -137,8 +123,10 @@ class GameDialog(Adw.Dialog):
                 self._window.show_game(None, lambda *_: None)
 
 
-class KeyboardGameDialog(GameDialog):
-    """A game on the real keyboard alone. The picture only copies it."""
+class ChaseDialog(GameDialog):
+    TITLE, WIDTH, GAME, KEYS = "Light Chase", 560, Chase, "any key"
+    HELP = ("Look at your keyboard. When a part lights up, press any key there before the light fades. "
+            "Each one is a little faster")
 
     def __init__(self, window):
         super().__init__(window, Preview())
@@ -148,40 +136,23 @@ class KeyboardGameDialog(GameDialog):
         return ZONE.get(code - 8)  # Wayland and X11 count from 8
 
     def _show(self, colors):
-        self._picture.show_colors(colors, 1, "The game on your keyboard")
-
-
-class ChaseDialog(KeyboardGameDialog):
-    TITLE, WIDTH, GAME, KEYS = "Light Chase", 560, Chase, "any key"
-    HELP = ("Look at your keyboard. When a part lights up, press any key there before the light fades. "
-            "Each one is a little faster")
-
-
-class SlitherDialog(KeyboardGameDialog):
-    TITLE, WIDTH, GAME, KEYS = "Keyboard Snake", 560, Slither, "any key"
-    HELP = ("Look at your keyboard. The green snake glides over it and grows with each orange bite. Press any key on "
-            "the left half to go left, or on the right half to go right. Turn before an end, and eat before the food fades")
-
-    def _key(self, value, code):
-        name, zone = Gdk.keyval_name(value), super()._key(value, code)
-        if name in ("Left", "Right"):  # both are on the right half
-            return -1 if name == "Left" else 1
-        return None if zone is None else -1 if zone < 2 else 1
+        self._picture.show_colors(colors, 1, "Keyboard with the light to catch")
 
 
 class SnakeDialog(GameDialog):
-    TITLE, WIDTH, GAME, KEYS = "Snake on Screen", 800, Snake, "an arrow key"
-    HELP = ("Steer with the arrow keys or W, A, S and D. The edges are open. "
-            "Your keyboard glows green where the snake’s head is and orange where the food is")
+    TITLE, WIDTH, GAME, KEYS = "Snake", 860, Snake, "an arrow key"
+    HELP = ("Steer with the arrow keys or W, A, S and D. The edges are open. Your keyboard has four lights, so each "
+            "shows a mix of what is on its keys: green for the snake, brighter near its head, and orange for the food")
 
     def __init__(self, window):
         super().__init__(window, Board())
+        self._show(DARK)
 
     def _key(self, value, _code):
         return STEER.get(Gdk.keyval_name(Gdk.keyval_to_lower(value)))
 
-    def _show(self, _colors):
-        self._picture.show_game(self._game)
+    def _show(self, colors):
+        self._picture.show_game(self._game, colors)
 
 
-GAMES = {"slither": SlitherDialog, "chase": ChaseDialog, "snake": SnakeDialog}
+GAMES = {"snake": SnakeDialog, "chase": ChaseDialog}
