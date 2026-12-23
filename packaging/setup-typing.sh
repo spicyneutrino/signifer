@@ -34,7 +34,8 @@ case "${1-}" in
         add_reader
         install -D -m 644 "$source/93-signifer-private-keyboard.rules" -t /etc/udev/rules.d
         apply_rules
-        echo "Other programs can no longer read the built-in keyboard." ;;
+        echo "Other programs can no longer read key presses of the built-in keyboard."
+        echo "Those that already had it open can, until you restart the laptop." ;;
     --shared)
         rm -f /etc/udev/rules.d/93-signifer-private-keyboard.rules
         apply_rules

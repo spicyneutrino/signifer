@@ -56,6 +56,8 @@ Environment="PYTHONPATH=$path" PYTHONSAFEPATH=1
 ExecStart=/usr/bin/python3 -m signifer.service
 Restart=on-failure
 RestartSec=2
+UMask=0077
+LimitCORE=0
 
 [Install]
 WantedBy=graphical-session.target

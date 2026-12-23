@@ -3,8 +3,8 @@
 
 systemd starts this when something connects, without root and without network or file access. It answers
 with one byte: which quarter of the keyboard, and how fast you type in four steps. It sends at most one
-byte in GAP_S, the same to everyone, so most key presses are never reported. It takes no input and keeps
-no keys."""
+byte in GAP_S, the same to everyone, so most key presses of fast typing are never reported. For the number
+row it names a random quarter, so that it cannot help to guess a PIN. It takes no input and keeps no keys."""
 import os
 import select
 import socket
@@ -27,6 +27,7 @@ ZONE_KEYS = (  # from linux/input-event-codes.h, left to right
      103, 105, 106, 108),
     (102, 104, 107, 109, 55, 69, *range(71, 84), 96, 98))
 ZONE = {key: zone for zone, keys in enumerate(ZONE_KEYS) for key in keys}
+NUMBER_ROW = range(2, 12)  # the keypad needs no such care: all of it is in one zone
 
 
 def keyboards(root: Path):
@@ -71,7 +72,8 @@ def follow(listener: socket.socket, root: Path = Path("/"), clock=time.monotonic
                         if now - sent >= GAP_S:
                             sent = now
                             pressed = sum(now - when < 1 for when in recent)
-                            report = bytes([ZONE[code] + 4 * sum(pressed >= speed for speed in SPEEDS)])
+                            zone = os.urandom(1)[0] % 4 if code in NUMBER_ROW else ZONE[code]
+                            report = bytes([zone + 4 * sum(pressed >= speed for speed in SPEEDS)])
                             for client in clients.values():
                                 try:
                                     client.send(report)

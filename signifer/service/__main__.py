@@ -1,4 +1,5 @@
 """python3 -m signifer.service [--fake]"""
+import contextlib
 import logging
 import signal
 import sys
@@ -63,8 +64,9 @@ def main() -> int:
         GLib.timeout_add_seconds(STOP_S, loop.quit)
         server.stop(lambda _error: loop.quit())
 
-    with tempfile.TemporaryDirectory(prefix="signifer-") as folder:
-        server = fake(session_bus, folder) if "--fake" in sys.argv[1:] else real(session_bus)
+    simulated = "--fake" in sys.argv[1:]
+    with tempfile.TemporaryDirectory(prefix="signifer-") if simulated else contextlib.nullcontext() as folder:
+        server = fake(session_bus, folder) if simulated else real(session_bus)
         server.start(lost)
         for number in (signal.SIGINT, signal.SIGTERM):
             GLibUnix.signal_add(GLib.PRIORITY_DEFAULT, number, stop)
