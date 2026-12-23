@@ -19,7 +19,8 @@ class Service:
         self._bus = Gio.bus_get_sync(Gio.BusType.SESSION)
         if fake:
             from .fake import FAKE_ANIMATIONS, FakePlayer, FakePower, FakeSensors
-            settings = Path(tempfile.mkdtemp(prefix="legion-controls-")) / "config.json"
+            self._folder = tempfile.TemporaryDirectory(prefix="legion-controls-")
+            settings = Path(self._folder.name) / "config.json"
             self._controller = Controller(FakeSensors(), FakePower(), FakePlayer(),
                                           FAKE_ANIMATIONS, settings, self._changed)
         else:
@@ -35,7 +36,7 @@ class Service:
             self._controller = Controller(Sensors(), Power(system), player, ANIMATIONS,
                                           settings, self._changed)
             self._session = Session(self._bus, system, self._controller.set_condition,
-                                    self._controller.reapply)
+                                    self._resumed)
 
     def run(self) -> int:
         interface = Gio.DBusNodeInfo.new_for_xml(bus.XML).interfaces[0]
@@ -58,6 +59,11 @@ class Service:
         logging.error("another copy of the service is already running")
         self._exit = 1
         self._loop.quit()
+
+    def _resumed(self):
+        self._controller.reapply()
+        # The keyboard can take a moment to reconnect after sleep.
+        GLib.timeout_add_seconds(3, self._controller.reapply)
 
     def _changed(self):
         self._bus.emit_signal(None, bus.PATH, bus.NAME, "Changed", None)
