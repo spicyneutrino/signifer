@@ -174,13 +174,34 @@ class TypingTest(unittest.TestCase):
         red, _, blue = self.play("heat", [(n, 1) for n in range(8)], 8)[-1][0]
         self.assertGreater(blue, red)
 
+    def test_bounce_starts_at_the_key_and_turns_back_at_both_ends(self):
+        frames = self.play("bounce", [(0, 1)], 8)
+        # It is red on the way out, green after the right end and violet after the left end.
+        for channel, path in (0, [1, 2, 3]), (1, [3, 2, 1, 0]), (2, [0, 1, 2]):
+            reached = [next(n for n, frame in enumerate(frames) if frame[z][channel] > 80) for z in path]
+            self.assertEqual(reached, sorted(set(reached)))
+
+    def test_wake_up_glows_most_where_you_type(self):
+        glow = [sum(color) for color in self.play("wake", [(n * .6, 0) for n in range(4)], 2)[-1]]
+        self.assertEqual(glow, sorted(glow, reverse=True))
+        self.assertGreater(glow[0], 2 * glow[3])
+
+    def test_bounce_and_wake_up_rest_after_typing(self):
+        for id in ("bounce", "wake"):
+            with self.subTest(id):
+                rest = self.effects[id].still
+                self.assertEqual(self.effects[id].render(0), rest)
+                frames = self.play(id, [(n * .6, n % 4) for n in range(10)], 25)
+                self.assertGreater(max(max(map(max, frame)) for frame in frames), 200)
+                self.assertEqual(set(frames[-60:]), {rest})
+
     def test_no_typing_flashes_more_than_three_times_a_second(self):
         chance = random.Random(4)
         styles = {"one zone": lambda n: 1, "both ends": lambda n: n % 2 * 3, "two zones": lambda n: n % 2,
                   "anywhere": lambda n: chance.randrange(4)}
         for id in self.effects:
             for style, zone in styles.items():
-                for rate in (1.7, 3, 5, 12):
+                for rate in (.4, 1.7, 3, 5, 12):
                     with self.subTest(id=id, style=style, rate=rate):
                         self.setUp()
                         frames = self.play(id, [(n / rate, zone(n)) for n in range(round(12 * rate))], 12)

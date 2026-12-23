@@ -154,11 +154,80 @@ class HistoryTest(unittest.TestCase):
         self.set(cpu_c=61.5)
         self.pass_time(60)
         self.assertEqual(self.report(), {"battery": [[WALL, 50.0], [WALL + 1120, 50]], "power": [[WALL, 9.5]], "sleeps": [],
+                                         "recent": None,
                                          "temperature": [[WALL + 1000, 50.0], [WALL + 1120, 61.5]]})
         self.sleep(23.99 * HOUR)
         self.assertEqual(len(self.report()["temperature"]), 1)
         self.pass_time(30 * HOUR)
         self.assertEqual(len(self.report()["temperature"]), 1440)
+
+    def use(self, minutes, watts, **values):
+        for _ in range(minutes):
+            self.set(battery_wh=self.reading.battery_wh - watts / 60, **values)
+            self.pass_time(60)
+
+    def test_recent_power_is_an_average_of_ten_minutes(self):
+        self.use(20, 40)
+        self.use(5, 10)
+        self.use(5, 30)
+        self.assertEqual(self.report()["recent"], {"charging": False, "watts": 20.0, "minutes": 10})
+
+    def test_recent_power_needs_three_minutes(self):
+        self.assertIsNone(self.report()["recent"])  # one sample
+        self.use(2, 12)
+        self.assertIsNone(self.report()["recent"])
+        self.use(1, 12)
+        self.assertEqual(self.report()["recent"], {"charging": False, "watts": 12.0, "minutes": 3})
+
+    def test_recent_power_allows_for_inexact_timers(self):
+        for interval in (59.9, 60.1):
+            with self.subTest(interval=interval):
+                self.setUp()
+                self.timers.clear()
+                minutes = []
+                for _ in range(12):
+                    self.awake += interval
+                    self.set(battery_wh=self.reading.battery_wh - .2)
+                    self.history.sample()
+                    minutes.append((self.report()["recent"] or {}).get("minutes"))
+                self.assertEqual(minutes, [None, None, 3, 4, 5, 6, 7, 8, 9, 10, 10, 10])
+
+    def test_recent_power_starts_again_with_the_charger(self):
+        self.use(10, 12)
+        self.use(3, -50, on_ac=True, charging=True)
+        self.assertIsNone(self.report()["recent"])
+        self.use(1, -50)
+        self.assertEqual(self.report()["recent"], {"charging": True, "watts": 50.0, "minutes": 3})
+        self.use(5, 0, charging=False)  # the charge limit is reached
+        self.assertIsNone(self.report()["recent"])
+        self.use(3, 12, on_ac=False)
+        self.assertIsNone(self.report()["recent"])
+        self.use(1, 12)
+        self.assertEqual(self.report()["recent"], {"charging": False, "watts": 12.0, "minutes": 3})
+
+    def test_recent_power_leaves_out_a_sleep(self):
+        self.use(10, 12)
+        self.sleep(60, battery_wh=30.0)  # even a short one
+        self.pass_time(60)
+        self.assertIsNone(self.report()["recent"])
+        self.pass_time(60)
+        self.use(3, 12)
+        self.assertEqual(self.report()["recent"], {"charging": False, "watts": 12.0, "minutes": 3})
+
+    def test_no_recent_power_without_usable_values(self):
+        for values in ({"battery_wh": None}, {"charging": None}, {"on_ac": None}, {"charging": None, "on_ac": None},
+                       {"on_ac": True}, {}):  # {} is 0 W: the energy never changes
+            with self.subTest(values=values):
+                self.setUp()
+                self.set(**values)
+                self.pass_time(600)
+                self.assertIsNone(self.report()["recent"])
+        self.use(5, -5)  # gains energy, though it says it is on battery
+        self.assertIsNone(self.report()["recent"])
+        self.use(5, 12)
+        self.set(battery_wh=None)
+        self.pass_time(60)
+        self.assertIsNone(self.report()["recent"])
 
 
 if __name__ == "__main__":

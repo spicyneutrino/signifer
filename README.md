@@ -11,7 +11,7 @@ Animations, cooling and rules keep working after you close the window.
 |---|---|
 | Home | Applies scenes, suggests fixes, and shows battery, power draw, temperature, fan and NVIDIA GPU |
 | Keyboard | Sets the four lighting zones, built-in effects and animations. You can make your own |
-| Battery | Turns the charge limit on or off, or charges to full once; shows the last day, health, cycles and what each sleep used |
+| Battery | Turns the charge limit on or off, or charges to full once; shows the time left or until charged, the last day, health, cycles and what each sleep used |
 | Performance | Switches power mode and refresh rate; Smart Cooling; shows the CPU temperature since you logged in |
 | Automation | Edits scenes, the rules that apply them, and keyboard alerts |
 
@@ -19,7 +19,7 @@ Animations pause while the laptop is on battery, idle or locked. You can turn of
 Temperature follows the CPU. Music follows the sound the laptop plays, not the microphone, and needs
 `pw-record` from PipeWire.
 
-The Ripples, Paint and Typing Heat follow where you type, and need [one more step](#lighting-that-follows-your-typing).
+The Ripples, Paint, Typing Heat, Bounce and Wake Up follow where you type, and need [one more step](#lighting-that-follows-your-typing).
 Auto Ripple sends light out if the keyboard was dark when you chose it, and darkness over your colors if it was lit.
 
 ## Supported laptop
@@ -44,7 +44,29 @@ packaging/install.sh
 ```
 
 Then open **Legion Controls** from the app grid. Run the same command again to upgrade.
-Files go in `~/.local/share`, and the service starts each time you log in.
+Files go in `~/.local/share` and `~/.local/bin`, and the service starts each time you log in.
+
+### Keyboard shortcuts and scripts
+
+The `legion-controls` command does some of what the window does:
+
+```sh
+legion-controls status             # mode, charge limit, lighting, CPU temperature and active rule
+legion-controls scene              # list your scenes
+legion-controls scene gaming       # apply one, by its id or name
+legion-controls mode performance   # or balanced, or power-saver
+legion-controls light toggle       # or on, or off
+legion-controls cooling on         # or off
+```
+
+For example, to switch the keyboard light with a key: open **Settings > Keyboard > View and Customize
+Shortcuts > Custom Shortcuts**, add a shortcut, and enter this command with your own user name:
+
+```
+/home/you/.local/bin/legion-controls light toggle
+```
+
+Holding the keys down switches the light or the mode only once. If a command fails, it says why and its exit code is not zero.
 
 ### Smart Cooling
 
@@ -155,3 +177,9 @@ systemctl --user stop legion-controls
 
 `packaging/install.sh --no-start` copies the files without starting the service.
 If something goes wrong, read the log with `journalctl --user -u legion-controls`.
+
+## License
+
+[GPL-3.0-only](LICENSE). It comes with no warranty.
+
+This is an independent project. It is not made, supported or endorsed by Lenovo. Lenovo and Legion are trademarks of Lenovo.
