@@ -28,7 +28,8 @@ class Session:
         self._idle_watch = self._active_watch = None
         # What each lock service said last: "locked" or "unlocked". "absent" when there is none, None before we know.
         self._said: dict[tuple, str | None] = {LOCK: None, KDE_LOCK: None}
-        self._unsure = {LOCK, KDE_LOCK}  # those for which that may be out of date
+        self._unsure: set[tuple] = set()  # those for which that may be out of date
+        self._asleep = False  # from just before the laptop sleeps until it woke up
         self._wait_timer = 0
         self._turns: dict[tuple, object] = {}  # changes when answers on their way from a service become worthless
 
@@ -56,8 +57,11 @@ class Session:
             self._on_condition("battery", changed["OnBattery"])
 
     def _sleep(self, sleeping):
-        if sleeping:  # after waking, nothing may listen before the lock is known again
-            self._doubt(LOCK, KDE_LOCK)
+        # After waking, nothing may listen before the lock is known again.
+        self._asleep = sleeping
+        self._unsure.clear()  # a new wait begins
+        self._doubt(LOCK, KDE_LOCK)
+        if sleeping:
             self._on_suspend()
         else:
             for lock in (LOCK, KDE_LOCK):
@@ -66,12 +70,14 @@ class Session:
 
     def _doubt(self, *locks):
         """What these said no longer counts, and neither do their answers on the way."""
+        # A service that keeps restarting does not make the wait for another one longer.
+        if not self._unsure or any(self._said[lock] == "locked" for lock in locks):
+            if self._wait_timer:
+                GLib.source_remove(self._wait_timer)
+            self._wait_timer = GLib.timeout_add_seconds(LOCK_WAIT_S, self._stop_waiting)
         for lock in locks:
             self._turns[lock] = object()
             self._unsure.add(lock)
-        if self._wait_timer:
-            GLib.source_remove(self._wait_timer)
-        self._wait_timer = GLib.timeout_add_seconds(LOCK_WAIT_S, self._stop_waiting)
         self._report_lock()
 
     def _stop_waiting(self):
@@ -86,11 +92,11 @@ class Session:
                        failed=partial(failed, pause))
 
         def failed(pause, error):
-            # A lock service that is gone does not unlock the screen, but a desktop may have none. Another desktop's
-            # may be installed too, and only fail.
+            # A lock service that is gone does not tell whether the screen is locked, but a desktop may have none.
+            # Another desktop's may be installed too, and only fail.
             missing = any(error.matches(Gio.dbus_error_quark(), code) for code in MISSING)
             silent = any(error.matches(*code) for code in SILENT)
-            if missing and self._said[lock] != "locked" or not self._said[lock] and not silent and self._answers():
+            if missing and self._said[lock] in (None, "absent") or not self._said[lock] and not silent and self._answers():
                 self._lock_known(lock, "absent")
             else:
                 self._retry(lock, ask, pause, error)
@@ -111,7 +117,7 @@ class Session:
         doubts = [self._said[lock] for lock in self._unsure]
         self._on_condition("locked", "locked" in answers
                            or self._wait_timer > 0 and ("locked" in doubts or None in doubts))
-        self._on_condition("unsure", bool(doubts))
+        self._on_condition("unsure", self._asleep or bool(doubts))
 
     def _answers(self) -> list[str]:
         return [said for lock, said in self._said.items() if lock not in self._unsure and said in ("locked", "unlocked")]
@@ -120,11 +126,11 @@ class Session:
         self._turns[IDLE] = object()
 
         def added(watch): self._idle_watch = watch
+        self._ask_idle("AddIdleWatch", GLib.Variant("(t)", (IDLE_MS,)), added)
 
-        def ask(pause=1):
-            self._call(self._session, IDLE, "AddIdleWatch", GLib.Variant("(t)", (IDLE_MS,)), added,
-                       failed=partial(self._retry, IDLE, ask, pause))
-        ask()
+    def _ask_idle(self, method, args, done, pause=1):
+        self._call(self._session, IDLE, method, args, done,
+                   failed=partial(self._retry, IDLE, partial(self._ask_idle, method, args, done), pause))
 
     def _retry(self, service, ask, pause, error):
         if pause == 1:
@@ -139,7 +145,7 @@ class Session:
     def _watch_fired(self, watch):
         if watch == self._idle_watch:
             # Report idle only once we are sure to hear about its end.
-            self._call(self._session, IDLE, "AddUserActiveWatch", None, self._idle_began)
+            self._ask_idle("AddUserActiveWatch", None, self._idle_began)
         elif watch == self._active_watch:
             self._active_watch = None  # Mutter removes it after it fires
             self._on_condition("idle", False)

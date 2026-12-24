@@ -161,6 +161,18 @@ class SessionTest(unittest.TestCase):
             self.pass_time(1.2)
             self.assertTrue(self.conditions["unsure"])
 
+    def test_nothing_listens_once_a_lock_service_that_answered_is_gone(self):
+        lock = self.add_lock(False)
+        self.start()
+        self.wait_for(locked=False, unsure=False)
+        with self.assertLogs(level="WARNING"):
+            lock.close_sync()
+            self.wait_for(unsure=True)
+            self.pass_time(1.2)
+        self.assertTrue(self.conditions["unsure"])
+        _lock = self.add_lock(False)
+        self.wait_for(unsure=False)
+
     def test_a_lock_service_that_starts_later_is_asked_first(self):
         self.start()
         self.wait_for(locked=False, unsure=False)  # a desktop without one
@@ -218,6 +230,37 @@ class SessionTest(unittest.TestCase):
         self.answer(calls[-1], True)
         self.wait_for(locked=True, unsure=False)
 
+    def test_nothing_listens_between_going_to_sleep_and_waking(self):
+        lock, path, interface = self.add_lock(False), "/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver"
+        kde = self.add_lock(False, "org.kde.screensaver", path, interface)
+        own(lock, "org.freedesktop.login1")
+        self.start()
+        self.wait_for(unsure=False)
+
+        def sleeping(value):
+            lock.emit_signal(None, "/org/freedesktop/login1", "org.freedesktop.login1.Manager",
+                             "PrepareForSleep", GLib.Variant("(b)", (value,)))
+        sleeping(True)
+        self.wait_for(unsure=True)
+        self.says(lock, False)
+        kde.emit_signal(None, path, interface, "ActiveChanged", GLib.Variant("(b)", (False,)))
+        self.pass_time()
+        self.assertTrue(self.conditions["unsure"])
+        sleeping(False)
+        self.wait_for(unsure=False)
+
+    def test_a_lock_service_that_keeps_restarting_does_not_hold_up_the_lighting(self):
+        _bus, calls = self.slow_lock()
+        kde = "org.kde.screensaver", "/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver"
+        with mock.patch.object(session_module, "LOCK_WAIT_S", 1):
+            self.start()
+            for _ in range(4):
+                lock = self.add_lock(False, *kde)
+                self.pass_time(.4)
+                lock.close_sync()
+            self.assertFalse(self.conditions["locked"])
+            self.assertTrue(self.conditions["unsure"])
+
     def test_an_idle_service_that_goes_away_cannot_leave_the_user_away(self):
         bus, calls = connect(self.address), []
         serve(bus, "/org/gnome/Mutter/IdleMonitor/Core", IDLE_XML, {}, lambda name, _args, call: calls.append((name, call)))
@@ -231,6 +274,9 @@ class SessionTest(unittest.TestCase):
         self.pass_time()
         self.fire(bus, 7)
         self.wait(lambda: calls)
+        with self.assertLogs(level="WARNING"):
+            calls.pop()[1].return_dbus_error("org.freedesktop.DBus.Error.Failed", "not ready")
+            self.wait(lambda: calls)  # asked again
         name, call = calls.pop()
         self.assertEqual(name, "AddUserActiveWatch")
         self.conditions.clear()
