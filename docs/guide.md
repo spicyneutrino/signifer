@@ -65,6 +65,7 @@ the package in that folder, as your normal user. Do the same to upgrade:
 ```sh
 cd packaging
 makepkg -si
+systemctl --user enable --now signifer   # start it at each login
 ```
 
 ## Updates
@@ -86,14 +87,15 @@ let new versions install by themselves.
 
 ## Before you uninstall
 
-Undo the parts you set up. With a package, use `/usr/share/signifer/` instead of `packaging/`.
+Undo the parts you set up. With a package or after an update in the app, use the
+[other path](#running-the-setup-scripts) instead of `packaging/`.
 
 | If you set up | Run |
 |---|---|
 | Advanced settings | `sudo packaging/setup-advanced.sh --remove`, which also resets them |
 | Typing lights | `sudo packaging/setup-typing.sh --remove` |
-| The private keyboard (`--private`) | `sudo packaging/setup-typing.sh --shared` |
-| Smart Cooling, without a package | `sudo packaging/setup-cooling.sh --remove` |
+| The private keyboard (`--private`) | `sudo packaging/setup-typing.sh --shared`, then the same with `--remove`, because `--private` also installed the reader |
+| Smart Cooling, without a package | Turn it off on the Power page first, so your power mode comes back. Then `sudo packaging/setup-cooling.sh --remove` |
 | The udev rule, by hand | `sudo rm /etc/udev/rules.d/70-signifer.rules` |
 | Start at login, with a package | `systemctl --user disable signifer` |
 
@@ -203,7 +205,7 @@ with Fn+Q. The laptop's own temperature protection always stays in charge.
 ## Advanced settings
 
 Max Power, your own CPU and GPU limits, fast charging, Fn lock and USB charging. Only root can change these, so a small
-[helper](../packaging/signifer-helper) does it. Read it, then install it once:
+[helper](../packaging/signifer-helper) does it. Read it, then [install it once](#running-the-setup-scripts):
 
 ```sh
 sudo packaging/setup-advanced.sh
@@ -221,7 +223,7 @@ applies. A rule never asks, so it applies the scene without them.
 ## Lighting that follows your typing
 
 Something has to read the keyboard for this. It is a small separate [reader](../packaging/typing), not the app. Read it, then
-install it once:
+[install it once](#running-the-setup-scripts):
 
 ```sh
 sudo packaging/setup-typing.sh

@@ -70,6 +70,9 @@ Run this as your normal user, so Signifer also starts at each login:
 systemctl --user enable --now signifer
 ```
 
+Packages also add a [rule](docs/guide.md#the-keyboard-is-not-writable) that lets every program, also those of other accounts,
+set the keyboard lighting.
+
 ### Other systems
 
 You need Python 3.13, PyGObject 3.50, GTK 4.18 and libadwaita 1.7, or newer. The guide has the
@@ -96,9 +99,9 @@ Legion laptops.
 1. Read these two pages, and follow the Install section of the first:
    https://raw.githubusercontent.com/spicyneutrino/signifer/main/README.md
    https://raw.githubusercontent.com/spicyneutrino/signifer/main/docs/guide.md
-2. Check /etc/os-release, /sys/class/dmi/id/product_name and whether Signifer is already installed. If it is
-   installed, or the laptop is not an 83DG and so untested, tell me and ask before you go on. If my system is
-   older than the README allows, stop and tell me. Do not upgrade Python or system libraries for this.
+2. Check /etc/os-release, /sys/class/dmi/id/product_name and whether Signifer is already installed. If my system
+   is older than the README allows, stop and tell me. Do not upgrade Python or system libraries for this. If
+   Signifer is installed, or the laptop is not an 83DG and so untested, tell me and ask before you go on.
 3. Pick the method for my system. On an image-based system such as Bluefin or Silverblue, use packaging/install.sh
    from the latest release, and do not layer the package. Unpack it in a folder I can keep, and run it without sudo.
 4. Show me every command that needs sudo, say what it does, and wait for my yes. If you cannot enter a password, ask
@@ -126,16 +129,19 @@ There is also a [`signifer` command](docs/guide.md#command-line) for scripts and
 ## Update
 
 - **Installed with `dnf` or `apt`:** new versions come with your system updates.
+- **Built on Arch:** [build the package](docs/guide.md#arch) again from the new release.
 - **Installed with `packaging/install.sh`:** press **Update** on the Home page when it appears. You choose whether
   Signifer [checks by itself](docs/guide.md#updates).
 
 ## Uninstall
 
-1. Undo what you turned on. The guide has [the steps](docs/guide.md#before-you-uninstall), and a package always needs some.
-2. Use your package manager, or run `packaging/uninstall.sh` in the unpacked folder of the version you have. If that folder
-   is gone, download that [release](https://github.com/spicyneutrino/signifer/releases) again.
+1. Undo what you turned on. The guide has [the steps](docs/guide.md#before-you-uninstall), also for packages.
+2. Use your package manager, or run `packaging/uninstall.sh` in the unpacked folder of the version you have, which
+   `signifer report` shows. If you updated in the app or that folder is gone, download that
+   [release](https://github.com/spicyneutrino/signifer/releases) again.
 
-Your settings stay in `~/.config/signifer`. `packaging/uninstall.sh --purge` deletes them too.
+Your settings stay in `~/.config/signifer`. To delete them too, use `packaging/uninstall.sh --purge`, or delete that folder
+after removing a package.
 
 ## Privacy
 
