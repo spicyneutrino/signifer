@@ -14,6 +14,8 @@ from .window import PAGES, Window
 
 
 class App(Adw.Application):
+    restarting = False  # after an update
+
     def __init__(self):
         super().__init__(application_id=bus.APP_ID)
         GLib.set_application_name("Signifer")
@@ -28,4 +30,8 @@ class App(Adw.Application):
 
 
 if __name__ == "__main__":
-    sys.exit(App().run(sys.argv))
+    app = App()
+    status = app.run(sys.argv)
+    if app.restarting:
+        os.execv(sys.executable, [sys.executable, "-m", "signifer.ui"])
+    sys.exit(status)

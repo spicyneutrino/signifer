@@ -27,6 +27,7 @@ PATH = "/io/github/spicyneutrino/Signifer/Service"
 #   "limited_scenes": [ids of the scenes whose own CPU and GPU limits are in use],
 #     missing from a service older than 0.2.0,
 #   "alerts": [enabled alert names],
+#   "busy": bool (a change is on its way or waits for a password, so install.sh does not restart the service yet),
 #   "charge_full_once": bool, "gpu_users": [process names; only filled while the GPU is awake]
 # Own animations, live lighting and history:
 #   "own_animations": [{"id", "name", "frames": [{"colors", "hold_ms", "fade_ms"}]}]; they are also in "animations".

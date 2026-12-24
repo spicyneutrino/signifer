@@ -20,6 +20,9 @@ BuildRequires:  libadwaita
 BuildRequires:  dbus-daemon
 BuildRequires:  systemd
 BuildRequires:  util-linux
+BuildRequires:  openssh
+BuildRequires:  openssl
+BuildRequires:  git-core
 
 Requires:       python3-gobject
 Requires:       gobject-introspection

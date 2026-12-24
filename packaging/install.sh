@@ -27,6 +27,12 @@ uuid=signifer@spicyneutrino.github.io
 extension=$data/gnome-shell/extensions/$uuid
 marker="# Made by the Signifer installer."  # uninstall.sh looks for this line too
 
+# One lock for this script, uninstall.sh and the updater, which passes on the one it already has.
+mkdir -p "$data"
+lock=${SIGNIFER_LOCK:-}
+[[ $lock ]] || exec {lock}<"$data"
+flock -w 180 "$lock" || fail "another copy of this script, uninstall.sh or an update is still running"
+
 # Prepare everything first, so a failure here leaves the installed version alone.
 rm -rf "$staging"
 mkdir -p "$staging" "$data"/{applications,metainfo,systemd/user,dbus-1/services} "$icons/scalable/apps" "${command%/*}" "${extension%/*}"
@@ -66,6 +72,37 @@ LimitCORE=0
 WantedBy=graphical-session.target
 UNIT
 
+# The window turns this timer on when the user wants automatic checks.
+cat > "$staging/signifer-update.service" <<UNIT
+[Unit]
+Description=Check for a new version of Signifer
+StartLimitIntervalSec=6h
+StartLimitBurst=4
+
+[Service]
+Type=oneshot
+TimeoutStartSec=30min
+UMask=0077
+LimitCORE=0
+# After a night asleep the timer is due at once, before there is a network.
+Restart=on-failure
+RestartSec=10min
+Environment="PYTHONPATH=$path" PYTHONSAFEPATH=1
+ExecStart=/usr/bin/python3 -m signifer.update auto
+UNIT
+cat > "$staging/signifer-update.timer" <<UNIT
+[Unit]
+Description=Check for a new version of Signifer once a day
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+
 # Desktop entry: quoted arguments escape \ " \` and \$ with a backslash, then every
 # backslash is doubled again because the value is itself an escaped string.
 path=${app//\\/\\\\\\\\}
@@ -101,18 +138,27 @@ PYTHONPATH=$(printf %q "$app") PYTHONSAFEPATH=1 exec /usr/bin/python3 -m signife
 COMMAND
 chmod 755 "$staging/command"
 
-# Swapping whole folders drops modules deleted since the last version.
-if [[ -e $app/signifer ]]; then
-    mv --exchange -T "$staging/signifer" "$app/signifer"
-else
-    mv -T "$staging/signifer" "$app/signifer"
+if $start && systemctl --user --quiet is-active signifer.service; then
+    # A restart in the middle of a scene would lose the rest of it. An older service does not say, which counts as no.
+    for _ in {1..60}; do
+        gdbus call --session --timeout 5 --dest io.github.spicyneutrino.Signifer.Service \
+            --object-path /io/github/spicyneutrino/Signifer/Service \
+            --method io.github.spicyneutrino.Signifer.Service.GetState 2>/dev/null | grep -q 'busy\\*": true' || break
+        sleep 1
+    done
 fi
-rm -rf "$app/tuned" "$app/typing" "$extension"
-mv "$staging/tuned" "$staging/typing" "$app/"
-mv -T "$staging/shell-extension" "$extension"
+
+# From here an interruption leaves each folder complete, old or new. The old ones stay in $staging until the end.
+place() {
+    if [[ -e $2 || -L $2 ]]; then mv --exchange -T "$1" "$2"; else mv -T "$1" "$2"; fi
+}
+sync -f "$staging"  # a power failure must not leave a new version with empty files
+place "$staging/tuned" "$app/tuned"
+place "$staging/typing" "$app/typing"
+place "$staging/shell-extension" "$extension"
 mv -f "$staging/setup-cooling.sh" "$staging/setup-advanced.sh" "$staging/setup-typing.sh" "$staging/signifer-helper" "$app/"
 mv -f "$staging/io.github.spicyneutrino.Signifer.svg" "$icons/scalable/apps/"
-mv -f "$staging/signifer.service" "$data/systemd/user/"
+mv -f "$staging"/signifer{,-update}.service "$staging/signifer-update.timer" "$data/systemd/user/"
 mv -f "$staging/io.github.spicyneutrino.Signifer.Service.service" "$data/dbus-1/services/"
 mv -f "$staging/io.github.spicyneutrino.Signifer.desktop" "$data/applications/"
 mv -f "$staging/io.github.spicyneutrino.Signifer.metainfo.xml" "$data/metainfo/"
@@ -122,6 +168,8 @@ if [[ ! -e $command && ! -L $command ]] ||
 else
     echo "The signifer command was not installed, because another file is already at $command" >&2
 fi
+# Last, because it has the version number: after an interruption the update is offered again.
+place "$staging/signifer" "$app/signifer"
 touch "$icons"  # GTK ignores an icon cache older than this folder.
 echo "Installed in $app"
 echo "For scenes in GNOME's Quick Settings, log out and in once, then run: gnome-extensions enable $uuid"

@@ -93,7 +93,8 @@ unpack it. In that folder, as your normal user:
 packaging/install.sh
 ```
 
-Then open **Signifer** from the app grid. Run the same command again to upgrade.
+Then open **Signifer** from the app grid. To upgrade, use [Updates](#updates) in the main menu, or run the same command in
+the folder of a newer version.
 Files go in `~/.local/share` and `~/.local/bin`, and the service starts each time you log in.
 
 ### As a package
@@ -134,6 +135,19 @@ With any package:
 - Opening the window starts the service. To start it at each login, run `systemctl --user enable --now signifer`.
   Undo that with `disable` before you remove the package.
 - Removing the package keeps your settings in `~/.config/signifer`.
+
+### Updates
+
+**Updates** in the main menu checks for a new version when you press **Check for Updates**, shows what changed, and
+installs it with one button. Two switches there make it check once a day, and install new versions by itself. Both
+start off, and until you use one of them or the button, Signifer never connects to the internet.
+
+- This works for a copy made with `packaging/install.sh`. Your package manager updates a copy from a package.
+- An update is installed only if it has a valid signature from Signifer's maker for exactly that version. Checking it
+  needs `ssh-keygen`, from the package `openssh` on Fedora and Arch and `openssh-client` on Ubuntu and Debian. The text
+  about what changed comes from GitHub and is not signed.
+- The parts you set up with `sudo` are never updated for you. When one is out of date, Home shows the command.
+- [Privacy and access](#privacy-and-access) says what GitHub learns.
 
 ### Keyboard shortcuts and scripts
 
@@ -315,15 +329,45 @@ git archive --prefix=signifer-0.1.2/ -o ~/rpmbuild/SOURCES/signifer-0.1.2.tar.gz
 rpmbuild -ba packaging/signifer.spec
 ```
 
+### Making a release
+
+Installed copies update only from releases with a signed `signifer-X.Y.Z.tar.gz`. The key that signs them is not in this
+repository. Its public half is `KEY` in [update.py](signifer/update.py).
+
+1. Set the new version in `signifer/__init__.py`, in `packaging/signifer.spec`, `packaging/PKGBUILD` and the store page
+   (`packaging/*.metainfo.xml`), and in the commands above. Merge that.
+2. In an up-to-date and clean checkout of `main`, make and sign the two files. This also checks them as an installed
+   copy would:
+
+   ```sh
+   out=$(mktemp -d)
+   packaging/release.sh /path/to/private-key "$out"
+   ```
+
+3. In the same terminal, write what changed in a file. The window shows it as plain text, without the signs for
+   headings, bold and links, and only the first 10,000 characters. Then publish both files together with the release:
+
+   ```sh
+   gh release create vX.Y.Z --target "$(git rev-parse HEAD)" --title "Signifer X.Y.Z" --notes-file notes.md \
+       "$out"/signifer-X.Y.Z.tar.gz "$out"/signifer-X.Y.Z.tar.gz.sig
+   ```
+
+Drafts, pre-releases and tags that are not exactly `vX.Y.Z` are not offered. Without both files, the window shows the version but cannot install it.
+
 ## Privacy and access
 
-Signifer has no accounts, tracking or update checks, and makes no internet connections.
+Signifer has no accounts or tracking. It connects to the internet only for [updates](#updates): when you press **Check for
+Updates** or **Update**, and once a day if you turn on automatic checks, with up to three
+more tries 10 minutes apart when a check fails. Each time it asks GitHub (`api.github.com`, `github.com` and the servers
+GitHub sends downloads from) for the list of releases, and for the new version when it
+installs one. GitHub sees your IP address and that the program is Signifer. Nothing about you or your laptop is sent, not
+even the installed version. A copy from a package never connects.
 
 - **What runs:** the window and the background service run as you, not as root. Advanced settings use a small root
   helper that runs once for each change, after your password.
 - **What it stores:** your settings, scenes, rules and animations, and when your last 14 longer sleeps on battery began
   and ended. They are in `~/.config/signifer`, in a file only your account can read. `packaging/uninstall.sh --purge`
-  deletes them.
+  deletes them. The result of the last update check is in `~/.local/share/signifer`, until you uninstall.
 - **What it looks at:** hardware readings, and whether the screen is locked or you are away. With a game rule, it looks
   for running Steam games. While the NVIDIA GPU is awake, it can list your apps that have it open. It saves neither.
 - **Music** lighting listens to what the laptop plays, not the microphone, and saves nothing.
