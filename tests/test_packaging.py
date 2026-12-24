@@ -41,7 +41,9 @@ class PackagingTest(unittest.TestCase):
         fake = root / "bin/systemctl"
         fake.parent.mkdir()
         fake.write_text(f'#!/bin/sh\necho "$@" >> {shlex.quote(str(self.systemctl_log))}\n')
-        fake.chmod(0o755)
+        fake.with_name("gdbus").write_text("#!/bin/sh\necho \"('{}',)\"\n")
+        for tool in (fake, fake.with_name("gdbus")):
+            tool.chmod(0o755)
         self.env = {"HOME": str(self.home), "PATH": f"{fake.parent}:/usr/bin"}
 
     def test_app_and_packages_have_the_same_version(self):

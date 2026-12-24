@@ -104,7 +104,9 @@ class UpdateTest(unittest.TestCase):
         fake = self.root / "bin/systemctl"
         fake.parent.mkdir()
         fake.write_text(f'#!/bin/sh\necho "$@" >> {shlex.quote(str(self.systemctl_log))}\n')
-        fake.chmod(0o755)
+        fake.with_name("gdbus").write_text("#!/bin/sh\necho \"('{}',)\"\n")
+        for tool in (fake, fake.with_name("gdbus")):
+            tool.chmod(0o755)
         self.temporary = self.root / "tmp"
         self.temporary.mkdir()
         self.env = {"HOME": str(self.home), "PATH": f"{fake.parent}:{os.environ['PATH']}", "TMPDIR": str(self.temporary),
@@ -345,7 +347,7 @@ class UpdateTest(unittest.TestCase):
         self.publish(self.archive())
         systemctl = self.root / "bin/systemctl"
         systemctl.write_text('#!/bin/sh\n[ "$2" != restart ]\n')
-        self.assertIn(f"{NEW} is installed, but its service did not start", self.run_updater("install", NEW))
+        self.assertIn(f"{NEW} is installed, but its service was not restarted", self.run_updater("install", NEW))
         self.assertEqual(self.version(), NEW)
 
     def test_interrupted_update_is_repaired_by_the_next_one(self):
@@ -443,6 +445,11 @@ class UpdateTest(unittest.TestCase):
         flag = self.app / ".updates/install"
         flag.parent.mkdir()
         flag.touch()
+        link = next(self.home.rglob("timers.target.wants/*"))
+        self.assertEqual(self.while_downloading(link.unlink, "auto"), "")
+        self.assertEqual(self.version(), OLD)
+        self.turn_on_checks()
+        self.publish(self.archive())
         self.assertEqual(self.while_downloading(flag.unlink, "auto"), "")
         self.assertEqual(self.version(), OLD)
 
@@ -493,6 +500,22 @@ class UpdateTest(unittest.TestCase):
         self.assertIn("nothing was changed, because Signifer is still busy", self.run_updater("install", NEW))
         self.assertEqual(self.files(), before)
         self.assertNotIn("restart", self.systemctl_log.read_text())
+
+    def test_password_prompt_that_opens_during_the_update_is_left_alone(self):
+        self.answers(f"case $asked in 1) {self.IDLE};; *) {self.BUSY};; esac")
+        self.publish(self.archive())
+        self.assertIn("is installed, but its service was not restarted", self.run_updater("install", NEW))
+        self.assertEqual(self.version(), NEW)
+        self.assertNotIn("restart signifer", self.systemctl_log.read_text())
+
+    def test_one_missing_answer_is_not_idle_but_a_service_that_hangs_can_be_updated(self):
+        self.answers(f"case $asked in 1|3) exit 1;; 2) {self.BUSY};; *) {self.IDLE};; esac")
+        self.publish(self.archive())
+        self.assertEqual(self.run_updater("install", NEW), "")
+        self.assertEqual(self.systemctl_log.read_text().count("gdbus"), 5)
+        self.answers("exit 1")
+        self.publish(self.archive("7.9.0"), version="7.9.0")
+        self.assertEqual(self.run_updater("install", "7.9.0"), "")
 
     def test_name_of_a_scene_does_not_look_busy(self):
         self.answers("""echo '("{\\"busy\\": false, \\"scenes\\": [\\"busy\\\\\\": true\\"]}",)'""")

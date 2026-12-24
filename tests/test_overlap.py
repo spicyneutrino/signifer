@@ -215,6 +215,43 @@ class OverlapTest(ControllerCase):
         slow.finish()
         self.assertTrue(self.power.charge_limit)  # the user's own setting
 
+    def test_limit_comes_back_if_the_laptop_was_unplugged_while_it_was_turned_off(self):
+        c = self.started()
+        c.set_scenes([scene | {"charge_limit": False} if scene["id"] == "travel" else scene
+                      for scene in c.state()["scenes"]])
+        c.set_rules([{"trigger": "battery", "scene": "travel"}])
+        slow = Slow(self.power, "set_charge_limit")
+        c.set_charge_full_once(True, self.assertIsNone)
+        self.assertTrue(c.state()["busy"])
+        self.read(on_ac=False)
+        c.set_condition("battery", True)
+        (first, first_done), (second, second_done) = slow.calls
+        slow.calls.clear()
+        slow._real(first, first_done)
+        second_done("UPower is gone")
+        self.assertFalse(c.state()["busy"])
+        self.read(on_ac=True)
+        c.set_condition("battery", False)
+        c.tick()
+        slow.finish()
+        self.assertEqual((self.power.charge_limit, c.state()["charge_full_once"]), (True, False))
+
+    def test_rule_that_ends_during_a_password_prompt_leaves_the_mode_that_was_asked_for(self):
+        for refused in (None, "no password"):
+            with self.subTest(refused):
+                self.setUp()
+                c, waiting = self.started(), []
+                c.set_rules([GAMING])
+                self.game(True)
+                self.advanced.change = lambda _data, done: waiting.append(done)
+                c.set_advanced({"mode": "max-power"}, lambda _error: None)
+                slow = Slow(self.power, "set_profile")
+                self.game(False)
+                waiting[0](refused)
+                c.tick()
+                slow.finish()
+                self.assertEqual(self.power.profile, "balanced" if refused else "performance")
+
     def test_choosing_the_scene_a_rule_shows_makes_its_light_the_users(self):
         c = self.started()
         c.set_lighting(RED)

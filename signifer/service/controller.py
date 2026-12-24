@@ -69,6 +69,7 @@ class Controller:
         self._pending: dict[str, object] = {}  # values on their way to the hardware
         self._on_battery: bool | None = None
         self._limit_due = self._restoring_limit = False  # the charge limit has to come back
+        self._limits_moving = 0  # requests for a full charge or its end that have no answer yet
         self._timer = 0
         self._chosen: object = None  # the mode and limits the user picked last; an older pick must not replace them
         self._mode_due = False  # an advanced mode may have to end, because the charger is gone
@@ -164,7 +165,7 @@ class Controller:
             "alerts": list(settings.alerts),
             "gpu_users": self._gpu_users_now(reading.gpu_awake),
             "errors": errors,
-            "busy": bool(self._pending or self._cooling.coming or self._cooling.held_off or self._advanced.busy),
+            "busy": bool(self._pending or self._limits_moving or self._cooling.coming or self._cooling.held_off or self._advanced.busy),
         }
 
     # Single choices
@@ -268,7 +269,9 @@ class Controller:
             raise ValueError("The charge limit is already off")
 
         def finish(error):
-            self._limit_due = bool(error)  # it has to come back, so the tick tries again
+            self._limits_moving -= 1
+            if error or not enabled:  # unplugging while it was turned off may have made it due
+                self._limit_due = bool(error)  # it has to come back, so the tick tries again
             if not error:
                 self.errors.pop("full_charge", None)
             if self._power.charge_limit:  # only once it is really back
@@ -284,6 +287,7 @@ class Controller:
                 self._settings.charge_full_once = False
                 self._save()
                 return done(problem)
+        self._limits_moving += 1
         self._power.set_charge_limit(not enabled, finish)
 
     # Settings that need a password
@@ -581,9 +585,10 @@ class Controller:
         own = self._automation.held and self._automation.held[1].lighting
         scenes = [replace(self._with_rate(scene), lighting=self._with_colors(scene.lighting, own), limits=None)
                   for scene in self._settings.scenes]
-        self._active_rule = self._automation.update(self._settings.rules, scenes, {
-            "on_ac": self._on_ac(reading), "battery_pct": reading.battery_pct, "game": self._games.running,
-            "time": datetime.now().strftime("%H:%M")})
+        if not self._cooling.held_off:  # a mode that waits for a password must not be replaced afterwards
+            self._active_rule = self._automation.update(self._settings.rules, scenes, {
+                "on_ac": self._on_ac(reading), "battery_pct": reading.battery_pct, "game": self._games.running,
+                "time": datetime.now().strftime("%H:%M")})
         if not self._active_rule and not self._automation.held:
             self.errors.pop("rules", None)
         self._keep_held()

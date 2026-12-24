@@ -261,6 +261,22 @@ class SessionTest(unittest.TestCase):
             self.assertFalse(self.conditions["locked"])
             self.assertTrue(self.conditions["unsure"])
 
+    def test_a_lock_service_that_fails_again_and_again_does_not_hold_up_the_lighting(self):
+        _bus, _calls = self.slow_lock()
+        path, interface = "/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver"
+        with mock.patch.object(session_module, "LOCK_WAIT_S", 1):
+            lock = self.add_lock(True, "org.kde.screensaver", path, interface)
+            self.start()
+            self.wait(lambda: self.session._answers())
+            lock.close_sync()
+            for _ in range(4):
+                lock = connect(self.address)
+                serve(lock, path, LOCK_XML.replace(LOCK, interface), {}, lambda *_: None)  # never answers
+                own(lock, "org.kde.screensaver")
+                self.pass_time(.4)
+                lock.close_sync()
+            self.assertEqual((self.conditions["locked"], self.conditions["unsure"]), (False, True))
+
     def test_an_idle_service_that_goes_away_cannot_leave_the_user_away(self):
         bus, calls = connect(self.address), []
         serve(bus, "/org/gnome/Mutter/IdleMonitor/Core", IDLE_XML, {}, lambda name, _args, call: calls.append((name, call)))

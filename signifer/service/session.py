@@ -71,7 +71,8 @@ class Session:
     def _doubt(self, *locks):
         """What these said no longer counts, and neither do their answers on the way."""
         # A service that keeps restarting does not make the wait for another one longer.
-        if not self._unsure or any(self._said[lock] == "locked" for lock in locks):
+        if not self._unsure or any(
+                self._said[lock] == "locked" and lock not in self._unsure for lock in locks):
             if self._wait_timer:
                 GLib.source_remove(self._wait_timer)
             self._wait_timer = GLib.timeout_add_seconds(LOCK_WAIT_S, self._stop_waiting)

@@ -81,7 +81,7 @@ if os.environ.get(INSIDE):
     from signifer.ui.games import ZONE_KEYS
     from signifer.ui.home import Heat, SceneCard, insights
     from signifer.ui.keyboard import look, rgba
-    from signifer.ui.pages import cooling_status, mode_reason, sleep_texts, time_left
+    from signifer.ui.pages import cooling_status, mode_reason, setup_row, sleep_texts, time_left
     from signifer.ui.updates import plain
     from signifer.ui.window import Window
 
@@ -380,6 +380,19 @@ if os.environ.get(INSIDE):
                     if not frames:
                         break
                 self.assertEqual(len(frames), 0, page)
+
+        def test_setup_command_shows_any_folder_name(self):
+            command, found = "sudo '/data/A & B/setup-cooling.sh'", []
+
+            def look(widget):
+                if isinstance(widget, Gtk.Label):
+                    found.append(widget.get_text())
+                child = widget.get_first_child()
+                while child:
+                    look(child)
+                    child = child.get_next_sibling()
+            look(setup_row(self.window, command))
+            self.assertIn(command, found)
 
         def test_missing_values_say_unavailable(self):
             self.service.sensors.read = Reading

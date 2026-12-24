@@ -253,7 +253,7 @@ def install(version: str, allowed: Path | None = None) -> None:
         source = unpack(archive, signature, version, Path(work))
         with _alone() as lock:
             old = look()
-            if allowed and not allowed.exists():
+            if allowed and not (allowed.exists() and checks_daily()):
                 return
             # The script keeps the lock too, in case this process is stopped before it.
             result = subprocess.run(
@@ -265,7 +265,7 @@ def install(version: str, allowed: Path | None = None) -> None:
                 reason = (result.stderr.strip().splitlines() or ["the installer gave no reason"])[-1]
                 raise UpdateError(f"The update did not work, so you still have {old}: {reason}")
     if result.returncode:
-        raise UpdateError(f"Signifer {version} is installed, but its service did not start. Log out and in again")
+        raise UpdateError(f"Signifer {version} is installed, but its service was not restarted. Log out and in again")
 
 
 def auto() -> None:
