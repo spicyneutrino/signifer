@@ -149,7 +149,8 @@ class ValueCard(Gtk.FlowBoxChild):
     """One reading, with its value in large type."""
 
     def __init__(self, title, icon=None):
-        super().__init__(css_classes=["card", "reading"], focusable=False, accessible_role=Gtk.AccessibleRole.GROUP)
+        super().__init__(css_classes=["card", "reading"], focusable=False, can_target=False,  # or it lights up under the pointer
+                         accessible_role=Gtk.AccessibleRole.GROUP)
         self._title, self._value, self._detail = (
             Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR) for _ in range(3))
         self._title.set_label(title)

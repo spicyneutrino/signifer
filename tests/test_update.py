@@ -216,6 +216,11 @@ class UpdateTest(unittest.TestCase):
         self.run_updater("check")
         self.assertEqual(self.found(), [{"version": NEW, "notes": "", "signed": False}])
 
+    def test_check_that_cannot_save_says_so_in_plain_words(self):
+        self.offer(NEW)
+        (self.app / ".updates").mkdir(mode=0o500)
+        self.assertEqual(self.run_updater("check"), "Signifer’s files could not be changed: Permission denied")
+
     def test_same_and_older_versions_are_not_installed(self):
         for version in (OLD, "6.9.9", "7.1", "../7.1.0", ""):
             self.refuses("already installed", "install", version)

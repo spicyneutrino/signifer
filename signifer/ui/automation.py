@@ -270,7 +270,7 @@ class TimeRow(Adw.ActionRow):
             spin.connect("output", lambda s: s.set_text(f"{s.get_value_as_int():02}") or True)
             spin.set_value(int(value))
             spin.update()
-            spin.connect("value-changed", changed)
+            spin.connect("changed", changed)
             spin.update_property([Gtk.AccessibleProperty.LABEL], [f"{title.strip('_')} {name}"])
             if self._parts:
                 self.add_suffix(Gtk.Label(label=":"))
@@ -280,7 +280,9 @@ class TimeRow(Adw.ActionRow):
 
     @property
     def value(self) -> str:
-        return ":".join(f"{part.get_value_as_int():02}" for part in self._parts)
+        """With a number that is still being typed."""
+        return ":".join(f"{min(int(text), int(part.get_adjustment().get_upper())) if text.isdecimal() else part.get_value_as_int():02}"
+                        for part, text in ((part, part.get_text()) for part in self._parts))
 
     def commit(self):
         for part in self._parts:

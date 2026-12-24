@@ -135,7 +135,6 @@ class UpdateCard(Adw.PreferencesGroup):
         self._ask.add_suffix(self._no)
         self._new, self._install = self._row(
             "software-update-available-symbolic", ("Update", lambda: updates.start("install", updates.offer)))
-        self._new.set_activatable(True)  # a second button would not fit a narrow window with large text
         self._new.connect("activated", lambda _: window.show_updates())
         self._install.add_css_class("suggested-action")
         self._restart, _ = self._row("view-refresh-symbolic", ("Restart", window.restart))
@@ -166,6 +165,8 @@ class UpdateCard(Adw.PreferencesGroup):
         if about == REOPENS != self._new.get_subtitle():
             self._window.say(REOPENS)
         self._new.set_subtitle(about)
+        # Not a second button, which would not fit a narrow window. And not when the second press of a double click lands on it.
+        self._new.set_activatable(about != REOPENS)
         self._install.set_visible(bool(updates.offer))
         self._ask.set_visible(updates.ask and not updates.releases)
         for button in (self._install, self._turn_on, self._no):

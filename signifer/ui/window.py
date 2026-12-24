@@ -49,7 +49,7 @@ class Window(Adw.ApplicationWindow):
         style = Adw.StyleManager.get_default()
         self._style_signal = style.connect("notify::high-contrast", self._contrast_changed)
         self._contrast_changed(style)
-        for name, act in (("close-top", self._close_top), ("page", self._go_to_page), ("play", self._play),
+        for name, act in (("close-top", self._close_top), ("quit", self._quit), ("page", self._go_to_page), ("play", self._play),
                           ("shortcuts", self._show_shortcuts), ("updates", self.show_updates), ("about", self._show_about)):
             action = Gio.SimpleAction.new(name, GLib.VariantType("s") if name in ("page", "play") else None)
             action.connect("activate", act)
@@ -134,8 +134,9 @@ class Window(Adw.ApplicationWindow):
         dialog = self.get_visible_dialog()
         if dialog and not hasattr(dialog, "closes"):
             dialog.closes = Gtk.ShortcutController(propagation_phase=Gtk.PropagationPhase.CAPTURE)  # before a game
-            dialog.closes.add_shortcut(Gtk.Shortcut.new(
-                Gtk.ShortcutTrigger.parse_string("<Control>w"), Gtk.NamedAction.new("win.close-top")))
+            for keys, action in ("<Control>w", "win.close-top"), ("<Control>q", "win.quit"):
+                dialog.closes.add_shortcut(Gtk.Shortcut.new(
+                    Gtk.ShortcutTrigger.parse_string(keys), Gtk.NamedAction.new(action)))
             dialog.add_controller(dialog.closes)
 
     def _focus_changed(self, *_):
@@ -155,6 +156,12 @@ class Window(Adw.ApplicationWindow):
 
     def _close_top(self, *_):
         (self.get_visible_dialog() or self).close()
+
+    def _quit(self, *_):
+        """From a dialog."""
+        self.close()  # closes only the dialog
+        if not self.get_visible_dialog():  # it can ask about unsaved changes
+            self.close()
 
     def _go_to_page(self, _, name):
         if not self.get_visible_dialog() and self._stack.get_visible_child_name() == "ready":
@@ -250,6 +257,7 @@ class Window(Adw.ApplicationWindow):
     def _show(self, name):
         changed = name != self._stack.get_visible_child_name()
         self._stack.set_visible_child_name(name)
+        self.lookup_action("play").set_enabled(name == "ready")
         if changed:
             self._follow_history()
         self._place_switcher(self._narrow)

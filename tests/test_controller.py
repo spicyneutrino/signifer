@@ -147,6 +147,7 @@ class ControllerTest(ControllerCase):
                 kept = self.path.with_name(f"config.json.bad{number if number > 1 else ''}")
                 self.assertIn(str(kept), controller.state()["errors"]["config"])
                 controller.set_lighting(RED)
+                self.assertIn(str(kept), controller.state()["errors"]["config"])  # nobody may have seen it yet
                 self.assertEqual(kept.read_text(), text)
         self.assertEqual(self.path.with_name("config.json.bad").read_text(), "{")
 
