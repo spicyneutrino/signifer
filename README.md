@@ -5,11 +5,15 @@
 Controls for Lenovo Legion laptops: a GNOME app for the Legion 5 16IRX9, with a small background service that does the work.
 Animations, cooling and rules keep working after you close the window.
 
-![The Keyboard page, with the four zones lit in two blues, teal and green by the Aurora animation](assets/screenshots/keyboard.png)
+![The Keyboard page, with the four zones lit in blue, dark blue, teal and green by the Aurora animation](assets/screenshots/keyboard.png)
 
 | Home | Scenes |
 |---|---|
 | ![The Home page, with a suggestion, four scenes, and battery, temperature and fan readings](assets/screenshots/home.png) | ![The Scenes page, with the list of scenes and the rules that apply them](assets/screenshots/scenes.png) |
+
+| Battery | Power |
+|---|---|
+| ![The Battery page, with the time left, the charge limit, battery health, the last 24 hours and what each sleep used](assets/screenshots/battery.png) | ![The Power page, with three power modes, Smart Cooling, the refresh rate and the CPU temperature of the last 24 hours](assets/screenshots/power.png) |
 
 The pictures show simulated hardware.
 
@@ -118,7 +122,7 @@ sudo apt install ./signifer_*_all.deb
 
 The charge limit needs a newer UPower than the one in Debian 13.
 
-**Arch:** in the unpacked source code of a release after 0.1.2, as your normal user. It is not in the AUR.
+**Arch:** in the unpacked source code of 0.2.0 or newer, as your normal user. It is not in the AUR.
 
 ```sh
 cd packaging
@@ -325,7 +329,7 @@ If something goes wrong, read the log with `journalctl --user -u signifer`.
 sudo dnf install rpm-build rpmdevtools
 sudo dnf builddep packaging/signifer.spec
 rpmdev-setuptree
-git archive --prefix=signifer-0.1.2/ -o ~/rpmbuild/SOURCES/signifer-0.1.2.tar.gz HEAD
+git archive --prefix=signifer-0.2.0/ -o ~/rpmbuild/SOURCES/signifer-0.2.0.tar.gz HEAD
 rpmbuild -ba packaging/signifer.spec
 ```
 
