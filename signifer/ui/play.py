@@ -105,6 +105,7 @@ class GameDialog(Adw.Dialog):
         status = f"Game over. {score}\nPress {self.KEYS} to play again" if self._game.over else score
         if status != self._status.get_label():
             self._status.set_label(status)
+            self._window.say(status)
         colors = self._game.colors(self._now)
         self._show(colors)
         now = GLib.get_monotonic_time() / 1_000_000
@@ -115,6 +116,8 @@ class GameDialog(Adw.Dialog):
 
     def _answered(self, _result, error):
         self._sending = False
+        if error and error != self._problem.get_label():
+            self._window.say(error)
         self._problem.set_label(error or "")
         self._problem.set_visible(bool(error))
 

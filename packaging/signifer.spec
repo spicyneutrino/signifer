@@ -11,6 +11,7 @@ BuildArch:      noarch
 BuildRequires:  python3-devel
 BuildRequires:  systemd-rpm-macros
 BuildRequires:  desktop-file-utils
+BuildRequires:  appstream
 # For the tests
 BuildRequires:  python3-gobject
 BuildRequires:  gobject-introspection
@@ -44,22 +45,12 @@ as administrator.
 %build
 
 %install
-HOME=$PWD/home XDG_DATA_HOME=%{buildroot}%{_datadir} packaging/install.sh --no-start
-app=%{buildroot}%{_datadir}/%{name}
-install -d %{buildroot}{%{_bindir},%{_userunitdir},%{_udevrulesdir},%{_prefix}/lib/tuned/profiles}
-mv home/.local/bin/%{name} %{buildroot}%{_bindir}/
-mv %{buildroot}%{_datadir}/systemd/user/%{name}.service %{buildroot}%{_userunitdir}/
-mv $app/tuned/* %{buildroot}%{_prefix}/lib/tuned/profiles/
-rm -r %{buildroot}%{_datadir}/systemd $app/tuned $app/setup-cooling.sh
-install -m 644 packaging/70-signifer.rules %{buildroot}%{_udevrulesdir}/
-sed -i 's|%{buildroot}||' %{buildroot}%{_bindir}/%{name} %{buildroot}%{_userunitdir}/%{name}.service \
-    %{buildroot}%{_datadir}/applications/*.desktop
-# install.sh compiled these for the build folder.
-find $app -name __pycache__ -prune -exec rm -r {} +
-%py_byte_compile %{python3} $app
+packaging/stage.sh %{buildroot}
+%py_byte_compile %{python3} %{buildroot}%{_datadir}/%{name}
 
 %check
 desktop-file-validate %{buildroot}%{_datadir}/applications/*.desktop
+appstreamcli validate --no-net %{buildroot}%{_metainfodir}/*.metainfo.xml
 # test_ui needs a display server and minutes, so only CI runs it.
 export XDG_RUNTIME_DIR=$(mktemp -d)
 %{python3} -W ignore -m unittest $(ls tests/test_*.py | grep -v test_ui | sed 's#/#.#;s/.py$//')
@@ -80,6 +71,7 @@ udevadm control --reload && udevadm trigger --subsystem-match=hidraw || :
 %{_bindir}/%{name}
 %{_datadir}/%{name}/
 %{_datadir}/applications/io.github.spicyneutrino.Signifer.desktop
+%{_metainfodir}/io.github.spicyneutrino.Signifer.metainfo.xml
 %{_datadir}/dbus-1/services/io.github.spicyneutrino.Signifer.Service.service
 %{_datadir}/icons/hicolor/scalable/apps/io.github.spicyneutrino.Signifer.svg
 %{_datadir}/gnome-shell/extensions/signifer@spicyneutrino.github.io/

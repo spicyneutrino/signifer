@@ -22,7 +22,8 @@ class FrameRow(Adw.ExpanderRow):
         self.add_prefix(self._swatch)
 
         self._colors = []
-        colors = Gtk.Box(spacing=6, homogeneous=True, margin_top=12, margin_bottom=12, margin_start=12, margin_end=12)
+        colors = Adw.WrapBox(child_spacing=6, line_spacing=6, justify=Adw.JustifyMode.FILL, justify_last_line=True,
+                             margin_top=12, margin_bottom=12, margin_start=12, margin_end=12)
         for zone, color in zip(ZONES, frame["colors"]):
             button = Gtk.ColorDialogButton(dialog=Gtk.ColorDialog(with_alpha=False, title=f"{zone} Color"),
                                            rgba=rgba(color), tooltip_text=f"{zone} color")
@@ -89,7 +90,7 @@ class AnimationDialog(EditDialog):
         super().__init__(window, "Edit Animation" if animation else "New Animation", 680)
         self._id = animation and animation["id"]
         self._rows, self._frames = [], ()
-        self._name = Adw.EntryRow(title="Name", max_length=40, activates_default=True)
+        self._name = Adw.EntryRow(title="_Name", use_underline=True, max_length=40, activates_default=True)
         self._name.set_text(animation["name"] if animation else "")
         self._name.connect("changed", self._check)
 
@@ -106,7 +107,7 @@ class AnimationDialog(EditDialog):
         groups = [group(self._name), group(self._list, title="Frames", header_suffix=self._add, description=(
             f"Played in order, again and again. A frame lasts at least {MIN_FRAME_MS / 1000:g} seconds."))]
         if animation:
-            delete = Adw.ButtonRow(title="Delete Animation…")
+            delete = Adw.ButtonRow(title="_Delete Animation…", use_underline=True)
             delete.add_css_class("destructive-action")
             delete.connect("activated", lambda _: self._confirm_delete())
             groups.append(group(delete))
@@ -164,7 +165,7 @@ class AnimationDialog(EditDialog):
         now = clock.get_frame_time()
         if now - self._drawn_at >= PREVIEW_US:
             self._drawn_at = now
-            self._show_at(now / 1_000_000)
+            self._show_at(now / 1_000_000 if Adw.get_enable_animations(self) else 0)
         return True
 
     def _show_at(self, seconds):
@@ -214,4 +215,4 @@ class AnimationDialog(EditDialog):
 
     def _delete(self):
         self._window.set_animations(
-            [a for a in self._window.state["own_animations"] if a["id"] != self._id], self._finished)
+            [a for a in self._window.state["own_animations"] if a["id"] != self._id], self._deleted)
