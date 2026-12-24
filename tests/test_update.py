@@ -479,6 +479,7 @@ if [ $(wc -l < '{count}') -lt 3 ]; then echo '("{{\\"busy\\": true}}",)'; else e
         log = self.systemctl_log.read_text()
         self.assertEqual(log.count("gdbus"), 3)
         self.assertLess(log.rindex("gdbus"), log.index("restart signifer.service"))
+        self.assertLess(log.index("enable signifer.service"), log.index("gdbus"))  # asked right before the restart
 
     def turn_on_checks(self):
         timer = self.home / ".config/systemd/user/timers.target.wants" / update.TIMER
