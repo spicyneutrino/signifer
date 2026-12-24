@@ -141,6 +141,7 @@ class PackagingTest(unittest.TestCase):
                                 capture_output=True, text=True)
         self.assertEqual((result.returncode, result.stderr), (0, ""))
 
+    @unittest.skipUnless(Path("/run/systemd").is_dir(), "systemd-analyze needs /run/systemd, which build systems lack")
     def test_typing_reader_units_are_valid(self):
         folder = self.home / "units"
         shutil.copytree(self.source / "packaging/typing", folder)
