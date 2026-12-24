@@ -542,7 +542,8 @@ if os.environ.get(INSIDE):
             self.mode("Performance").set_active(True)
             self.wait_for(lambda: self.service.power.profile == "performance")
             self.open("keyboard")
-            self.assertFalse(self.row("Turn Off Light While Away").get_active())
+            self.service.controller.set_lighting({"kind": "off"})
+            self.wait_for(lambda: self.sees("Backlight off"))  # the page still follows the service
 
         def test_mode_in_use_says_why_it_differs(self):
             self.assertEqual(mode_reason(self.window.state), "")
