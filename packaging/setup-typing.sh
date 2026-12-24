@@ -28,12 +28,29 @@ add_reader() {
     echo "Lighting that follows your typing is ready."
 }
 
+# c992 has keys too. On c994 they are on the first interface, and the other one only sets the lighting.
+still_readable() {
+    local device
+    for device in /sys/class/hidraw/*; do
+        case $(realpath "$device") in
+            *:048D:C992.*/hidraw/* | *:1.0/*:048D:C994.*/hidraw/*)
+                (( (8#$(stat -c %a "/dev/${device##*/}") & 8#044) == 0 )) || return 0 ;;
+        esac
+    done
+    return 1
+}
+
 case "${1-}" in
     "") add_reader ;;
     --private)
         add_reader
         install -D -m 644 "$source/93-signifer-private-keyboard.rules" -t /etc/udev/rules.d
         apply_rules
+        if still_readable; then
+            echo "Other programs can still read the built-in keyboard. Another rule in /etc/udev/rules.d or" >&2
+            echo "/usr/lib/udev/rules.d may open it again." >&2
+            exit 1
+        fi
         if grep -qs '^HID_ID=0003:0000048D:0000C994$' /sys/class/hidraw/*/device/uevent; then
             echo "Other programs can no longer read key presses of the built-in keyboard."
         else
