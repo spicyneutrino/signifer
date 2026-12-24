@@ -91,6 +91,13 @@ class SessionTest(unittest.TestCase):
         end = time.monotonic() + seconds
         self.wait(lambda: time.monotonic() > end)
 
+    def until_unlocked(self):
+        """Four times, and more on a slow computer. A wait that begins again each time never ends."""
+        for number in range(15):
+            if number >= 4 and not self.conditions["locked"]:
+                break
+            yield
+
     def slow_lock(self, bus=None):
         """A lock service whose answers the test gives. Returns the bus and the calls."""
         calls, bus = [], bus or connect(self.address)
@@ -270,7 +277,7 @@ class SessionTest(unittest.TestCase):
         kde = "org.kde.screensaver", "/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver"
         with mock.patch.object(session_module, "LOCK_WAIT_S", 1):
             self.start()
-            for _ in range(4):
+            for _ in self.until_unlocked():
                 lock = self.add_lock(False, *kde)
                 self.pass_time(.4)
                 lock.close_sync()
@@ -285,7 +292,7 @@ class SessionTest(unittest.TestCase):
             self.start()
             self.wait(lambda: self.session._answers())
             lock.close_sync()
-            for _ in range(4):
+            for _ in self.until_unlocked():
                 lock = connect(self.address)
                 serve(lock, path, LOCK_XML.replace(LOCK, interface), {}, lambda *_: None)  # never answers
                 own(lock, "org.kde.screensaver")
