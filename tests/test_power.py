@@ -71,7 +71,8 @@ DEVICE_XML = """<interface name="org.freedesktop.UPower.Device">
 <arg type="a(udu)" direction="out"/></method>
 <property name="Type" type="u" access="read"/><property name="PowerSupply" type="b" access="read"/>
 <property name="ChargeThresholdSupported" type="b" access="read"/>
-<property name="ChargeThresholdEnabled" type="b" access="read"/></interface>"""
+<property name="ChargeThresholdEnabled" type="b" access="read"/>
+<property name="ChargeEndThreshold" type="u" access="read"/></interface>"""
 
 
 def wait_for(test: unittest.TestCase, condition, seconds=3):
@@ -101,7 +102,7 @@ class PowerTest(unittest.TestCase):
         serve(self.services, "/net/hadess/PowerProfiles", PPD_XML, self.ppd)
         own(self.services, "net.hadess.PowerProfiles")
 
-    def add_upower(self, *devices, refuse=False, works=True, history=()):
+    def add_upower(self, *devices, refuse=False, works=True, history=(), end=0):
         """devices are (type, power_supply, supported, enabled)."""
         self.asked = []
         self.paths = paths = [f"/device{n}" for n in range(len(devices))]
@@ -110,7 +111,8 @@ class PowerTest(unittest.TestCase):
         for path, (kind, supply, supported, enabled) in zip(paths, devices):
             properties = {"Type": GLib.Variant("u", kind), "PowerSupply": GLib.Variant("b", supply),
                           "ChargeThresholdSupported": GLib.Variant("b", supported),
-                          "ChargeThresholdEnabled": GLib.Variant("b", enabled)}
+                          "ChargeThresholdEnabled": GLib.Variant("b", enabled),
+                          "ChargeEndThreshold": GLib.Variant("u", end)}
 
             def handle(name, args, call, path=path, properties=properties):
                 if refuse:
@@ -416,6 +418,15 @@ class PowerTest(unittest.TestCase):
         wait_for(self, lambda: self.power.charge_limit is False)
         self.assertIsNone(self.do(self.power.set_charge_limit, True))
         wait_for(self, lambda: self.power.charge_limit is True)
+
+    def test_where_the_charge_limit_is(self):
+        for end, known in ((60, 60), (0, None), (100, None), (2**32 - 1, None)):
+            with self.subTest(end):
+                self.setUp()
+                self.add_upower((2, True, True, True), end=end)
+                self.power.start()
+                wait_for(self, lambda: self.power.charge_limit)
+                self.assertEqual(self.power.charge_limit_pct, known)
 
     def test_switch_that_fails_or_is_replaced_at_once_is_noticed(self):
         self.add_tuned("balanced")

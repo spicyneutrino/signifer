@@ -45,6 +45,7 @@ class Power:
         self._settling: list[tuple[str, Done]] = []
         self._checking = False
         self.charge_limit: bool | None = None
+        self.charge_limit_pct: int | None = None  # None when UPower does not say where the limit is
         self.errors: dict[str, str] = {}
         self._base = base
         self.holds = False  # another program, such as GNOME's low battery saver, holds a mode for a while
@@ -331,6 +332,8 @@ class Power:
                 self._battery = path
                 self.charge_limit = device.get("ChargeThresholdEnabled") \
                     if device.get("ChargeThresholdSupported") else None
+                end = device.get("ChargeEndThreshold", 0)
+                self.charge_limit_pct = end if 1 <= end <= 99 else None
                 self._changed()
             then()
         self._call((UPOWER[0], path, PROPERTIES), "GetAll", GLib.Variant("(s)", (DEVICE,)), finish)
@@ -342,7 +345,7 @@ class Power:
         self._find_battery()  # there may be another one, and a late answer can bring this one back
 
     def _upower_changed(self, *args):
-        if args[2] == self._battery and "ChargeThresholdEnabled" in args[5].unpack()[1]:
+        if args[2] == self._battery and {"ChargeThresholdEnabled", "ChargeEndThreshold"} & args[5].unpack()[1].keys():
             self._read_battery(self._battery)
 
     def _upower_lost(self):
