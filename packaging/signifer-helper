@@ -181,6 +181,7 @@ class Laptop:
 
 
 def main() -> int:
+    os.umask(0o022)  # pkexec keeps the caller's, which could let others write to what root makes here
     try:
         Laptop().run(sys.argv[1:])
     except Refused as error:

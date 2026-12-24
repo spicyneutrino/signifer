@@ -1,6 +1,7 @@
 """The helper that runs as root, and the service side that starts it. Never touches the real /sys."""
 import importlib.machinery
 import importlib.util
+import os
 import sys
 import tempfile
 import unittest
@@ -74,6 +75,14 @@ class HelperTest(Files):
 
     def run_helper(self, *arguments):
         Kernel(self.root).run(list(arguments))
+
+    def test_others_cannot_write_to_what_it_makes_whatever_the_callers_umask(self):
+        self.addCleanup(os.umask, os.umask(0))
+        with mock.patch.object(helper, "Laptop", lambda: Kernel(self.root)), \
+                mock.patch.object(sys, "argv", ["signifer-helper", "fn_lock=0"]):
+            self.assertEqual(helper.main(), 0)
+        for path in ("var/lib/signifer", "var/lib/signifer/original.json"):
+            self.assertEqual((self.root / path).stat().st_mode & 0o022, 0, path)
 
     def test_anything_unexpected_is_refused_before_any_write(self):
         before = self.everything()
