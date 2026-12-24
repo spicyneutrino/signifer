@@ -109,7 +109,7 @@ class MatchingTest(unittest.TestCase):
                     for balance in (Balance(on=False), *BALANCES):
                         with self.subTest(id=id, colors=colors, rate=rate, style=number, balance=balance):
                             clock, press, typed = [0.0], [None], [0]
-                            keys = mock.Mock(failure=None, start=lambda to: press.__setitem__(0, to))
+                            keys = mock.Mock(failure=None, start=lambda to, _failed: press.__setitem__(0, to))
                             animation = next(a for a in typing(keys, lambda: clock[0]) if a.id == id)
                             if colors:
                                 animation = animation.recolor(colors)
