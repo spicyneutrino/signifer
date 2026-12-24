@@ -1,6 +1,6 @@
 """Decides what the keyboard shows: an alert if there is one, then a game, otherwise the user's choice."""
 from ..model import Animated, Builtin, Colors, HardwareError, Lighting, Off
-from .animations import imitate
+from .animations import Animation, imitate
 
 BLACK = ((0, 0, 0),) * 4
 # The keyboard cannot be read, so this follows an alert when the user never chose a lighting.
@@ -17,7 +17,7 @@ class Lights:
         self._conditions: set[str] = set()
         self._alert: Builtin | None = None
         self._game: Builtin | None = None
-        self._showing: Lighting | None = None  # what the keyboard last accepted
+        self._playing: Animation | None = None  # None while the keyboard shows something by itself
         self._unsent = False  # the keyboard refused what it should be showing
         self._fallback: Builtin | None = None
 
@@ -28,10 +28,13 @@ class Lights:
 
     @property
     def paused(self) -> list[str]:
-        if not isinstance(self._showing, Animated):
+        return self._pauses(self._playing)
+
+    def _pauses(self, animation: Animation | None) -> list[str]:
+        if animation is None:
             return []
         ignored = {"battery"} if not self._pause_on_battery else set()
-        if self._showing.id in self._animations and self._animations[self._showing.id].live:
+        if animation.live:
             ignored.add("idle")  # listening to music is not being away
         return sorted(self._conditions - ignored)
 
@@ -113,16 +116,18 @@ class Lights:
 
     def _show(self, lighting: Lighting) -> None:
         self._check(lighting)
+        animation, brightness = None, 2
         match lighting:
             case Off():
                 self._player.show(Builtin("static", BLACK))
-            case Builtin("smooth" | "wave-left" | "wave-right", colors, speed, brightness) if brightness < 1:
+            case Builtin("smooth" | "wave-left" | "wave-right", colors, speed, dim) if dim < 1:
                 # The keyboard picks these colors itself, and cannot make them darker.
-                self._player.play(imitate(lighting.effect, colors, speed), brightness)
+                animation, brightness = imitate(lighting.effect, colors, speed), dim
             case Builtin():
                 self._player.show(lighting)
             case Animated():
-                self._player.play(self._animation(lighting), lighting.brightness)
-        self.error = None
-        self._showing = lighting
+                animation, brightness = self._animation(lighting), lighting.brightness
+        if animation:
+            self._player.play(animation, brightness, bool(self._pauses(animation)))
+        self.error, self._playing = None, animation
         self._player.set_paused(bool(self.paused))

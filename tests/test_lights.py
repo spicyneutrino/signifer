@@ -21,10 +21,10 @@ class Keyboard(FakePlayer):
             raise HardwareError("unplugged")
         super().show(lighting)
 
-    def play(self, animation, brightness):
+    def play(self, animation, brightness, paused=False):
         if self.broken:
             raise HardwareError("unplugged")
-        super().play(animation, brightness)
+        super().play(animation, brightness, paused)
 
 
 class LightsTest(unittest.TestCase):
@@ -120,6 +120,16 @@ class LightsTest(unittest.TestCase):
         self.assertEqual((self.lights.paused, self.keyboard.paused), ([], False))
         self.lights.set_condition("locked", True)
         self.assertEqual((self.lights.paused, self.keyboard.paused), (["locked"], True))
+
+    def test_dim_effects_pause_because_the_app_animates_them(self):
+        self.lights.set_condition("idle", True)
+        for effect in ("smooth", "wave-left", "wave-right"):
+            for brightness, paused in ((.4, ["idle"]), (1, [])):
+                with self.subTest(effect, brightness=brightness):
+                    self.lights.set(Builtin(effect, BLUE.colors, 1, brightness))
+                    self.assertEqual((self.lights.paused, self.keyboard.paused), (paused, bool(paused)))
+        self.lights.set(Builtin("breath", BLUE.colors, 1, .4))  # the keyboard does this by itself
+        self.assertEqual(self.lights.paused, [])
 
     def test_alert_covers_the_choice_and_then_returns_it(self):
         self.lights.set_condition("idle", True)

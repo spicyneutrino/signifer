@@ -12,6 +12,7 @@ IDLE = ("org.gnome.Mutter.IdleMonitor", "/org/gnome/Mutter/IdleMonitor/Core", "o
 LOGIND = ("org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager")
 PROPERTIES = "org.freedesktop.DBus.Properties"
 IDLE_MS = 120_000
+LOCK_WAIT_S = 10  # for the first answer about the lock
 
 
 class Session:
@@ -22,8 +23,12 @@ class Session:
         self._on_condition, self._on_resume, self._on_suspend = on_condition, on_resume, on_suspend
         self._idle_watch = self._active_watch = None
         self._locks: set[tuple] = set()  # the lock services that say the screen is locked
+        self._unknown = {LOCK, KDE_LOCK}  # those that have not answered yet
 
     def start(self) -> None:
+        """Reports the screen as locked at once, until it is known, so that nothing listens before."""
+        self._on_condition("locked", True)
+        GLib.timeout_add_seconds(LOCK_WAIT_S, self._stop_waiting)
         self._subscribe(self._system, UPOWER, "PropertiesChanged", self._battery_changed, PROPERTIES)
         self._subscribe(self._system, LOGIND, "PrepareForSleep",
                         lambda sleeping: self._on_suspend() if sleeping else self._on_resume())
@@ -33,7 +38,7 @@ class Session:
         # These run now and again whenever the service restarts.
         self._watch(self._system, UPOWER, self._read_battery, lambda: None)
         for lock, flags in ((LOCK, Gio.BusNameWatcherFlags.AUTO_START), (KDE_LOCK, Gio.BusNameWatcherFlags.NONE)):
-            self._watch(self._session, lock, partial(self._read_lock, lock), partial(self._locked, lock, False), flags)
+            self._watch(self._session, lock, partial(self._read_lock, lock), partial(self._lock_lost, lock), flags)
         self._watch(self._session, IDLE, self._add_idle_watch, self._idle_lost)
 
     def _read_battery(self):
@@ -48,8 +53,21 @@ class Session:
         self._call(self._session, lock, "GetActive", None, partial(self._locked, lock))
 
     def _locked(self, lock, locked):
+        self._unknown.discard(lock)
         (self._locks.add if locked else self._locks.discard)(lock)
-        self._on_condition("locked", bool(self._locks))
+        self._on_condition("locked", bool(self._locks or self._unknown))
+
+    def _lock_lost(self, lock):
+        if lock in self._locks:
+            self._read_lock(lock)  # the screen stays locked until the service, which this starts again, says otherwise
+        else:
+            self._locked(lock, False)
+
+    def _stop_waiting(self):
+        if self._unknown:
+            logging.warning("nothing says whether the screen is locked")
+            self._unknown.clear()
+            self._on_condition("locked", bool(self._locks))
 
     def _add_idle_watch(self):
         def added(watch): self._idle_watch = watch

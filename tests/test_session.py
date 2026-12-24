@@ -1,8 +1,10 @@
 import time
 import unittest
+from unittest import mock
 
 from gi.repository import GLib
 
+from signifer.service import session as session_module
 from signifer.service.session import Session
 
 from .test_power import connect, own, private_bus, serve
@@ -80,9 +82,42 @@ class SessionTest(unittest.TestCase):
         self.wait_for(battery=True, locked=True)
         upower.close_sync()
         lock.close_sync()
+        upower, lock = self.add_upower(False), self.add_lock(False)
+        self.wait_for(battery=False, locked=False)
+
+    def pass_time(self, seconds=.2):
+        end = time.monotonic() + seconds
+        self.wait(lambda: time.monotonic() > end)
+
+    def test_counts_as_locked_until_the_lock_service_answers(self):
+        calls, bus = [], connect(self.address)
+        serve(bus, "/org/gnome/ScreenSaver", LOCK_XML, {}, lambda _name, _args, call: calls.append(call))
+        own(bus, LOCK)
+        self.start()
+        self.assertEqual(self.conditions, {"locked": True})  # at once
+        self.wait(lambda: calls)
+        self.pass_time()  # KDE's missing service is no answer
+        self.assertTrue(self.conditions["locked"])
+        calls[0].return_value(GLib.Variant("(b)", (False,)))
         self.wait_for(locked=False)
-        upower, lock = self.add_upower(False), self.add_lock(True)
-        self.wait_for(battery=False, locked=True)
+
+    def test_a_lock_service_that_never_answers_does_not_stop_the_lighting_forever(self):
+        calls, bus = [], connect(self.address)
+        serve(bus, "/org/gnome/ScreenSaver", LOCK_XML, {}, lambda _name, _args, call: calls.append(call))
+        own(bus, LOCK)
+        with mock.patch.object(session_module, "LOCK_WAIT_S", 1), self.assertLogs(level="WARNING"):
+            self.start()
+            self.wait_for(locked=False)
+
+    def test_a_lock_service_that_disappears_does_not_unlock(self):
+        lock = self.add_lock(True)
+        self.start()
+        self.wait_for(idle=False)
+        self.pass_time()
+        with self.assertLogs(level="WARNING"):  # it is asked once more, which starts GNOME's again
+            lock.close_sync()
+            self.pass_time()
+        self.assertTrue(self.conditions["locked"])
 
     def test_kde_lock(self):
         path, interface = "/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver"
@@ -96,8 +131,6 @@ class SessionTest(unittest.TestCase):
             for locked in (False, True):
                 lock.emit_signal(None, path, interface, "ActiveChanged", GLib.Variant("(b)", (locked,)))
                 self.wait_for(locked=locked)
-            lock.close_sync()
-            self.wait_for(locked=False)
 
     def test_idle_until_the_user_returns_every_time(self):
         bus, watches = self.add_idle()

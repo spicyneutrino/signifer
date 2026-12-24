@@ -1,4 +1,5 @@
 import unittest
+from dataclasses import replace
 from unittest import mock
 
 from gi.repository import GLib
@@ -135,8 +136,7 @@ class PlayerTest(unittest.TestCase):
         self.assertEqual(self.reds(), [0, 10, 15])
 
     def test_playing_while_paused_shows_only_the_first_frame(self):
-        self.player.set_paused(True)
-        self.player.play(COUNTER, 2)
+        self.player.play(COUNTER, 2, paused=True)
         self.now += 1
         self.run_loop()
         self.assertEqual(self.reds(), [0])
@@ -211,13 +211,44 @@ class PlayerTest(unittest.TestCase):
 
     def test_source_does_not_start_while_paused(self):
         self.calls = []
-        self.player.set_paused(True)
-        self.player.play(self.live("a"), 2)
+        self.player.play(self.live("a"), 2, paused=True)
         self.player.show(RED)
         self.assertEqual(self.calls, [])
-        self.player.play(self.live("b"), 2)
+        self.player.play(self.live("b"), 2, paused=True)
         self.player.set_paused(False)
         self.assertEqual(self.calls, ["start b"])
+
+    def resting(self):
+        """An animation at rest from its second picture on, and what wakes it."""
+        wakes, times = [], []
+
+        def rest(wake):
+            wakes.append(wake)
+            return True
+        animation = replace(self.live("a"), render=lambda t: times.append(t) or color(0), rest=rest)
+        self.calls = []
+        self.player.play(animation, 2)
+        self.now += 1
+        self.run_loop()
+        return wakes, times
+
+    def test_an_animation_at_rest_is_drawn_again_only_after_it_wakes(self):
+        wakes, times = self.resting()
+        self.assertEqual(times, [0, 1])
+        self.now += 1
+        wakes[0]()
+        wakes[0]()
+        self.run_loop()
+        self.assertEqual((times, self.calls), ([0, 1, 2], ["start a"]))
+
+    def test_source_at_rest_still_stops_and_cannot_wake_afterwards(self):
+        for end in (lambda: self.player.set_paused(True), lambda: self.player.show(RED)):
+            wakes, times = self.resting()
+            end()
+            wakes[0]()
+            self.run_loop()
+            self.assertEqual((times, self.calls), ([0, 1], ["start a", "stop a"]))
+            self.player.show(RED)
 
     def test_source_stops_once_when_the_keyboard_is_lost(self):
         self.calls = []

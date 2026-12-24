@@ -55,6 +55,7 @@ class Player:
         self._brightness = 2
         self._elapsed = 0.0  # animation time when the timer last started
         self._started = 0.0  # clock time when the timer last started
+        self._running = False  # also while the animation rests, without a timer
         self._timer: int | None = None
         self._paused = False
         self._last = b""
@@ -108,12 +109,13 @@ class Player:
         self._mixed = self._animation and self._animation.mixed and self._animation.mixed(
             lambda color: matched(color, self._balance))
 
-    def play(self, animation: Animation, brightness: float) -> None:
-        colors = animation.still if self._paused and animation.still else animation.render(0)
+    def play(self, animation: Animation, brightness: float, paused=False) -> None:
+        colors = animation.still if paused and animation.still else animation.render(0)
         self.show(Builtin("static", colors, brightness=brightness))
         self._animation, self._brightness, self._elapsed = animation, brightness, 0.0
+        self._paused = paused
         self._mix()
-        if not self._paused:
+        if not paused:
             self._start()
 
     def set_paused(self, paused: bool) -> None:
@@ -134,19 +136,29 @@ class Player:
         return self._elapsed + time.monotonic() - self._started
 
     def _start(self) -> None:
-        self._started = time.monotonic()
-        self._timer = GLib.timeout_add(1000 // self._animation.fps, self._tick)
+        self._started, self._running = time.monotonic(), True
+        self._wake()
         self._animation.start()
+
+    def _wake(self) -> None:
+        if self._running and self._timer is None:
+            self._timer = GLib.timeout_add(1000 // self._animation.fps, self._tick)
 
     def _stop(self) -> None:
         if self._timer is not None:
             GLib.source_remove(self._timer)
             self._timer = None
+        if self._running:
+            self._running = False
             self._animation.stop()
 
     def _tick(self) -> bool:
         now = self._now()
-        return self._draw(lambda: self._animation.render(now), self._mixed and (lambda: self._mixed(now)))
+        if self._draw(lambda: self._animation.render(now), self._mixed and (lambda: self._mixed(now))) \
+                and not self._animation.rest(self._wake):
+            return GLib.SOURCE_CONTINUE
+        self._timer = None
+        return GLib.SOURCE_REMOVE
 
     def _draw(self, colors: Callable[[], Colors], balanced: Callable[[], Colors] | None = None) -> bool:
         try:
