@@ -103,6 +103,7 @@ class Controller:
     def stop(self, done: Done) -> None:
         self._removing = True  # or the next look would show an alert again
         self._lights.set_dark_when_away(False)  # nothing could end these later
+        self._lights.set_pause_on_battery(False)
         self._lights.set_game(None)
         self._lights.set_alert(None)
         self._cooling.release(done)

@@ -496,6 +496,9 @@ if os.environ.get(INSIDE):
             self.wait_for(lambda: self.sees("Aurora is off because the laptop is on battery"))
             self.assertFalse(once.get_active())
             self.assertEqual(self.service.commands, [("SetPlaysOnBattery", True)])
+            older = self.service.controller.state()
+            del older["plays_on_battery"]
+            self.window.views.get_visible_child().update(older)
 
         def test_unknown_animation_can_be_chosen(self):
             new = replace(ANIMATIONS["aurora"], id="plasma", name="Plasma")

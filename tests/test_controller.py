@@ -112,6 +112,14 @@ class ControllerTest(ControllerCase):
         self.assertEqual(self.player.shown[-1], Builtin("static", ((255, 0, 0),) * 4))
         self.assertTrue(self.make().state()["dark_when_away"])
 
+    def test_stopping_on_battery_leaves_the_lighting_on(self):
+        c = self.make()
+        c.set_lighting(AURORA)
+        c.set_condition("battery", True)
+        c.stop(self.assertIsNone)
+        self.assertEqual(self.player.shown[-1], ("aurora", 2))
+        self.assertTrue(self.make().state()["pause_on_battery"])
+
     def test_balance_survives_restart(self):
         self.assertEqual(self.make().state()["balance"], {"on": True, "warmth": 0, "tint": 0})
         self.make().set_balance({"on": True, "warmth": 3, "tint": -2})

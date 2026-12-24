@@ -440,8 +440,9 @@ class KeyboardPage(Page):
         chosen = self._effect_tiles.get(effect) or self._animation_tiles.get(lighting.get("id"))
         (chosen or self._no_tile).set_active(True)
         self._pause.set_active(state["pause_on_battery"])
-        self._once.set_active(state["plays_on_battery"])
-        self._once.set_visible(state["plays_on_battery"] or "battery" in state["paused"])
+        once = state.get("plays_on_battery", False)  # missing from an older service
+        self._once.set_active(once)
+        self._once.set_visible(once or "battery" in state["paused"])
         self._away.set_active(state["dark_when_away"])
         self._loading = True
         self._match.set_enable_expansion(state["balance"]["on"])
