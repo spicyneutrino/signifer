@@ -571,7 +571,7 @@ if os.environ.get(INSIDE):
             (folder / ".updates/found.json").write_text(json.dumps([{"version": "99.0.0", "notes": "", "signed": False}]))
             self.window._looked = 0
             self.wait_for(lambda: self.sees("Signifer 99.0.0 is available"))
-            self.button("See What’s New").emit("clicked")
+            self.button("What’s New").emit("clicked")
             self.wait_for(lambda: self.sees("has no signed download yet, so Signifer cannot check who made it"))
             self.assertFalse([r for r in self.widgets(Adw.ButtonRow) if r.get_title().startswith("Update to")])
             self.set_version(folder, "99.0.0")
@@ -649,10 +649,10 @@ if os.environ.get(INSIDE):
             self.wait_for(lambda: self.sees("No systemd here"))
             self.assertFalse(daily.get_active())
 
-        def test_package_leaves_updates_to_the_system(self):
+        def test_package_does_not_update_itself(self):
             with mock.patch.object(update, "APP", Path("/usr/share/signifer")):
                 self.window.show_updates()
-                self.wait_for(lambda: self.sees("Your system’s package manager updates this copy"))
+                self.wait_for(lambda: self.sees("This copy came from a package. Update it the way you installed it"))
                 self.assertIsNone(self.button_row("Check for Updates"))
                 self.assertFalse(self.sees("Check Automatically"))
 
@@ -1404,6 +1404,14 @@ if os.environ.get(INSIDE):
             self.window.set_charge_limit(False)
             self.wait_for(lambda: self.sees("The background service is not answering"))
             self.assertFalse(self.sees("freedesktop"))
+
+        def test_service_without_a_new_switch_is_called_older(self):
+            self.service.connection.unregister_object(self.service.object)
+            older = Gio.DBusNodeInfo.new_for_xml(bus.XML.replace("SetDarkWhenAway", "Other")).interfaces[0]
+            self.service.object = self.service.connection.register_object(bus.PATH, older, self.service.handle, None, None)
+            self.open("keyboard")
+            self.row("Turn Off Light While Away").set_active(True)
+            self.wait_for(lambda: self.sees("The background service is an older version"))
 
         def test_lighting_that_follows_something_has_its_own_group(self):
             self.service.controller._animations["paint"] = replace(ANIMATIONS["aurora"], id="paint", name="Paint")

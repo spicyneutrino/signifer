@@ -2,8 +2,36 @@
 
 # Signifer
 
-Controls for Lenovo Legion laptops: a GNOME app for the Legion 5 16IRX9, with a small background service that does the work.
+Controls the keyboard lighting, power modes, battery and cooling of Lenovo Legion laptops on Linux. It is a GNOME app with a
+small background service that does the work.
 Animations, cooling and rules keep working after you close the window.
+
+## Does it work on your laptop?
+
+Made for and tested on one laptop: the Legion 5 16IRX9, machine type **83DG**, with Bluefin 45. Check yours with:
+
+```sh
+cat /sys/class/dmi/id/product_name
+```
+
+On other Legion, LOQ and IdeaPad Gaming laptops the app shows what it finds and says what is missing. Nobody has
+tried it on one yet, so [reports are welcome](https://github.com/spicyneutrino/signifer/issues/new?template=laptop.yml).
+
+## Install
+
+Download the source code from the [latest release](https://github.com/spicyneutrino/signifer/releases/latest) and
+unpack it. In that folder, as your normal user:
+
+```sh
+packaging/install.sh
+```
+
+Then open **Signifer** from the app grid. It needs a few [system packages](#what-it-needs).
+To upgrade, use [Updates](#updates) in the main menu, or run the same command in
+the folder of a newer version.
+Files go in `~/.local/share` and `~/.local/bin`, and the service starts each time you log in.
+
+## What it does
 
 ![The Keyboard page, with the four zones lit in blue, dark blue, teal and green by the Aurora animation](assets/screenshots/keyboard.png)
 
@@ -50,16 +78,7 @@ Temperature follows the CPU. Music follows the sound the laptop plays, not the m
 The Ripples, Paint, Typing Heat, Bounce and Wake Up follow where you type, and need [one more step](#lighting-that-follows-your-typing).
 Auto Ripple sends light out if the keyboard was dark when you chose it, and darkness over your colors if it was lit.
 
-## Supported laptop
-
-Made for and tested on one laptop: the Legion 5 16IRX9, machine type **83DG**, with Bluefin 45. Check yours with:
-
-```sh
-cat /sys/class/dmi/id/product_name
-```
-
-On other Legion, LOQ and IdeaPad Gaming laptops the app shows what it finds and says what is missing. Nobody has
-tried it on one yet, so [reports are welcome](https://github.com/spicyneutrino/signifer/issues/new?template=laptop.yml).
+## What it needs
 
 | Part | What it needs |
 |---|---|
@@ -86,20 +105,7 @@ On openSUSE only the installer and the window were tried, with simulated hardwar
 
 While an animation runs, it replaces anything you choose with Fn+Space.
 
-## Install or upgrade
-
-### On any system
-
-Download the source code from the [latest release](https://github.com/spicyneutrino/signifer/releases/latest) and
-unpack it. In that folder, as your normal user:
-
-```sh
-packaging/install.sh
-```
-
-Then open **Signifer** from the app grid. To upgrade, use [Updates](#updates) in the main menu, or run the same command in
-the folder of a newer version.
-Files go in `~/.local/share` and `~/.local/bin`, and the service starts each time you log in.
+## More ways to install, and extras
 
 ### As a package
 
@@ -138,7 +144,8 @@ With any package:
   your settings.
 - Opening the window starts the service. To start it at each login, run `systemctl --user enable --now signifer`.
   Undo that with `disable` before you remove the package.
-- Removing the package keeps your settings in `~/.config/signifer`.
+- Turn off your rules and **Charge to Full Once** before you remove the package, because removing it does not undo what they
+  changed. It keeps your settings in `~/.config/signifer`.
 
 ### Updates
 
@@ -146,7 +153,7 @@ With any package:
 installs it with one button. Two switches there make it check once a day, and install new versions by itself. Both
 start off, and until you use one of them or the button, Signifer never connects to the internet.
 
-- This works for a copy made with `packaging/install.sh`. Your package manager updates a copy from a package.
+- This works for a copy made with `packaging/install.sh`. A copy from a package has to be updated the way you installed it.
 - An update is installed only if it has a valid signature from Signifer's maker for exactly that version. Checking it
   needs `ssh-keygen`, from the package `openssh` on Fedora and Arch and `openssh-client` on Ubuntu and Debian. The text
   about what changed comes from GitHub and is not signed.
@@ -205,7 +212,7 @@ files to `/etc/tuned/profiles`. Any program running as you could change files in
 them again before you run it later: `git status packaging` lists changes. The window shows the
 command for the installed copy in `~/.local/share/signifer`, which `git status` does not check.
 
-Then turn it on in the Power page. It pauses for 10 minutes when you change the mode yourself.
+Then turn it on in the Power page. It pauses for 10 minutes when you change the mode outside Signifer, for example with Fn+Q.
 The laptop's own temperature protection always stays in charge.
 
 ### Advanced settings
@@ -286,7 +293,8 @@ sudo udevadm trigger --subsystem-match=hidraw
 
 ## Uninstall
 
-If you installed a [package](#as-a-package), remove it with your package manager. Otherwise:
+If you installed a [package](#as-a-package), remove it with your package manager. Otherwise, in the unpacked source code of
+the version you have:
 
 ```sh
 packaging/uninstall.sh

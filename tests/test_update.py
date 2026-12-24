@@ -493,7 +493,7 @@ if [ $(wc -l < '{count}') -lt 3 ]; then echo '("{{\\"busy\\": true}}",)'; else e
         self.assertEqual(self.server.requests, [])
         with mock.patch.object(update, "APP", Path("/usr/share/signifer")):
             for command in (update.check, lambda: update.install("999.0.0")):
-                with self.assertRaisesRegex(update.UpdateError, "package manager"):
+                with self.assertRaisesRegex(update.UpdateError, "came from a package"):
                     command()
 
     def test_uninstall_removes_what_updates_left(self):

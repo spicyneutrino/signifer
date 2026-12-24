@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from gi.repository import GLib
 
+from signifer.model import lighting_from_dict
 from signifer.service import cooling
 from tests.test_controller import AURORA, RED, ControllerCase
 
@@ -57,6 +58,38 @@ class OverlapTest(ControllerCase):
         self.game(False)
         slow.finish()
         self.assertEqual(self.power.profile, "balanced")
+
+    def test_light_comes_back_in_the_users_colors_after_a_rule_lit_it(self):
+        c = self.started()
+        c.set_lighting(RED)
+        c.set_lighting({"kind": "off"})
+        c.set_rules([GAMING])
+        self.game(True)
+        self.assertEqual(c.state()["last_lit"], AURORA)  # what the window changes the brightness of
+        self.game(False)
+        self.assertEqual(c.state()["lighting"], {"kind": "off"})
+        self.assertEqual(lighting_from_dict(c.state()["last_lit"]), lighting_from_dict(RED))
+
+    def test_light_turned_off_during_a_rule_comes_back_as_it_was(self):
+        c = self.started()
+        c.set_lighting(RED)
+        c.set_rules([GAMING])
+        self.game(True)
+        c.set_lighting({"kind": "off"})
+        self.assertEqual(c.state()["last_lit"], AURORA)
+
+    def test_stopping_during_an_alert_leaves_the_users_lighting(self):
+        c = self.started()
+        c.set_lighting(RED)
+        c.set_dark_when_away(True)
+        c.set_condition("locked", True)
+        c.set_alerts(["low_battery"])
+        self.read(on_ac=False, battery_pct=10)
+        c.set_condition("battery", True)
+        self.assertEqual(self.player.shown[-1].effect, "breath")
+        c.stop(self.assertIsNone)
+        c.tick()  # while the power mode is given back
+        self.assertEqual(self.player.shown[-1], lighting_from_dict(RED))
 
     def test_refresh_rate_on_its_way_when_a_game_starts_comes_back(self):
         c = self.started()
