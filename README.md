@@ -114,8 +114,7 @@ While an animation runs, it replaces anything you choose with Fn+Space.
 ### As a package
 
 A package installs Signifer for every account. All of them were tried in containers with simulated hardware, not on
-a laptop. On Fedora, new versions come with your system updates. The other packages are not signed and do not update
-themselves: to upgrade, install the newer one the same way.
+a laptop. On Fedora, Debian and Ubuntu, new versions come with your system updates.
 
 **Fedora 44 and 45:** from [Fedora COPR](https://copr.fedorainfracloud.org/coprs/spicyneutrino/signifer/), which builds
 and signs it. It has not been tried with `rpm-ostree`.
@@ -125,16 +124,21 @@ sudo dnf copr enable spicyneutrino/signifer
 sudo dnf install signifer
 ```
 
-**Debian 13 and Ubuntu 26.04:** in the unpacked source code, as your normal user:
+**Debian 13 and Ubuntu 26.04:** from the [openSUSE Build Service](https://build.opensuse.org/package/show/home:spicyneutrino/signifer),
+which builds and signs it. On Ubuntu, use `xUbuntu_26.04` in the first line instead of `Debian_13`.
 
 ```sh
-packaging/build-deb.sh
-sudo apt install ./signifer_*_all.deb
+repo=https://download.opensuse.org/repositories/home:/spicyneutrino/Debian_13
+sudo wget -O /etc/apt/keyrings/signifer.asc $repo/Release.key
+echo "deb [signed-by=/etc/apt/keyrings/signifer.asc] $repo/ /" | sudo tee /etc/apt/sources.list.d/signifer.list
+sudo apt update
+sudo apt install signifer
 ```
 
 The charge limit needs a newer UPower than the one in Debian 13.
 
-**Arch:** in the unpacked source code of 0.2.0 or newer, as your normal user. It is not in the AUR.
+**Arch:** in the unpacked source code of 0.2.0 or newer, as your normal user. It is not in the AUR, so to upgrade,
+do the same with the newer version.
 
 ```sh
 cd packaging
