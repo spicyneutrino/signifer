@@ -14,4 +14,4 @@ These parts matter most:
 - `signifer/update.py`, which downloads and installs new versions
 
 Other programs in your own account can control Signifer and read its settings. That is known, and
-[explained in the README](README.md#privacy-and-access).
+[explained in the guide](docs/guide.md#privacy-and-access).

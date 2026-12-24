@@ -40,7 +40,7 @@ You may be running on a real Legion laptop, with Signifer in use.
 | `signifer/cli.py` | The `signifer` command. It must not load GTK, so it has its own copy of a few words; a test compares them |
 | `packaging/` | Installer, packages, root helpers, TuneD profiles and the Quick Settings extension |
 
-A new setting usually touches the model, the contract, the controller, one page, the README and the tests. Check
+A new setting usually touches the model, the contract, the controller, one page, `docs/guide.md` and the tests. Check
 whether the command and scenes need it too.
 
 ## Check your work

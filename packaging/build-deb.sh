@@ -13,7 +13,7 @@ root=$work/root
 
 doc=$root/usr/share/doc/signifer
 mkdir -p "$doc" "$root/DEBIAN"
-cp "$packaging/../README.md" "$doc/"
+cp -R "$packaging/../README.md" "$packaging/../docs" "$doc/"
 {
     echo "Copyright 2026 spicyneutrino, https://github.com/spicyneutrino/signifer"
     echo "License: GPL-3.0-only, with no warranty. The text is in /usr/share/common-licenses/GPL-3."
