@@ -1,5 +1,6 @@
 import unittest
 from dataclasses import replace
+from unittest.mock import patch
 
 from signifer.model import Builtin, Off, Rule, Scene, scene_from_dict, scene_to_dict
 from signifer.service.automation import Automation
@@ -183,6 +184,14 @@ class AutomationTest(unittest.TestCase):
             with self.subTest(percent):
                 self.assertEqual(self.see(LOW, battery_pct=percent), "battery_below" if active else None)
 
+    def test_the_highest_battery_levels_end_when_full(self):
+        for percent in (98, 99):
+            with self.subTest(percent):
+                rule = Rule("battery_below", "quiet", percent=percent)
+                self.assertEqual(self.see(rule, battery_pct=percent - 1), "battery_below")
+                self.assertEqual(self.see(rule, battery_pct=99), "battery_below")
+                self.assertIsNone(self.see(rule, battery_pct=100))
+
     def test_missing_facts_neither_start_nor_end_a_rule(self):
         unknown = {"on_ac": None, "battery_pct": None, "game": None, "time": None}
         for rule, facts in ((GAME, {"game": True}), (LOW, {"battery_pct": 5}), (NIGHT, {"time": "23:00"}),
@@ -211,8 +220,13 @@ class AutomationTest(unittest.TestCase):
         self.laptop.error = "busy"
         self.see(GAME)
         self.assertIsNotNone(self.automation.held)
+        asked = len(self.laptop.applied)
+        for _ in range(5):
+            self.see(GAME)
+        self.assertEqual(len(self.laptop.applied), asked)  # TuneD does not survive many switches
         self.laptop.error = None
-        self.see(GAME)
+        with patch("time.monotonic", lambda: 1e9):
+            self.see(GAME)
         self.has()
         self.assertIsNone(self.automation.held)
 

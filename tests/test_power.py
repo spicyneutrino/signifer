@@ -97,13 +97,14 @@ class PowerTest(unittest.TestCase):
         return result[0]
 
     def add_ppd(self, profile):
-        serve(self.services, "/net/hadess/PowerProfiles", PPD_XML, {"ActiveProfile": GLib.Variant("s", profile)})
+        self.ppd = {"ActiveProfile": GLib.Variant("s", profile)}
+        serve(self.services, "/net/hadess/PowerProfiles", PPD_XML, self.ppd)
         own(self.services, "net.hadess.PowerProfiles")
 
-    def add_upower(self, *devices, refuse=False, history=()):
+    def add_upower(self, *devices, refuse=False, works=True, history=()):
         """devices are (type, power_supply, supported, enabled)."""
         self.asked = []
-        paths = [f"/device{n}" for n in range(len(devices))]
+        self.paths = paths = [f"/device{n}" for n in range(len(devices))]
         serve(self.services, "/org/freedesktop/UPower", UPOWER_XML, {},
               lambda _name, _args, call: call.return_value(GLib.Variant("(ao)", (paths,))))
         for path, (kind, supply, supported, enabled) in zip(paths, devices):
@@ -117,14 +118,15 @@ class PowerTest(unittest.TestCase):
                 if name == "GetHistory":
                     self.asked.append((path, *args))
                     return call.return_value(GLib.Variant("(a(udu))", (history,)))
-                properties["ChargeThresholdEnabled"] = GLib.Variant("b", args[0])
+                if works:
+                    properties["ChargeThresholdEnabled"] = GLib.Variant("b", args[0])
                 call.return_value(None)
             serve(self.services, path, DEVICE_XML, properties, handle)
         own(self.services, "org.freedesktop.UPower")
 
     def add_tuned(self, active, profiles=("balanced", WARM, HOT), works=True):
         """Like TuneD, answers at once and signals when the settings are in place: see tuned_signal."""
-        self.active, self.applied, self.running = active, [], True
+        self.active, self.applied, self.running, self.on_switch = active, [], True, lambda _name: None
 
         def handle(name, args, call):
             match name:
@@ -136,6 +138,7 @@ class PowerTest(unittest.TestCase):
                         self.active = args[0]
                         self.applied.append(args[0])
                     call.return_value(GLib.Variant("((bs))", ((works, ""),)))
+                    self.on_switch(args[0])
         serve(self.services, "/Tuned", TUNED_XML, {}, handle)
         own(self.services, "com.redhat.tuned")
 
@@ -172,6 +175,7 @@ class PowerTest(unittest.TestCase):
             self.power.start()
             wait_for(self, lambda: self.power.profile == "balanced")
             self.assertIsNone(self.power.lasting_profile)
+            self.assertFalse(self.power.holds)
             hold = {"Profile": GLib.Variant("s", "power-saver")}
             for holds, expected in (([hold], "performance"), ([], None)):
                 self.services.emit_signal(
@@ -179,6 +183,7 @@ class PowerTest(unittest.TestCase):
                     GLib.Variant("(sa{sv}as)", ("net.hadess.PowerProfiles",
                                                 {"ActiveProfileHolds": GLib.Variant("aa{sv}", holds)}, [])))
                 wait_for(self, lambda: self.power.lasting_profile == expected)
+                self.assertEqual(self.power.holds, bool(holds))
 
     def test_ready_once_every_service_answered_or_is_missing(self):
         self.add_tuned("balanced")
@@ -324,8 +329,42 @@ class PowerTest(unittest.TestCase):
         self.services.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ReleaseName",
                                 GLib.Variant("(s)", ("com.redhat.tuned",)), None, Gio.DBusCallFlags.NONE, 1000, None)
         wait_for(self, lambda: results)
+        self.assertIn("stopped", results[0])
         self.assertIsNone(self.power.tuned)
         self.assertFalse(self.power.cooling_available)
+
+    def test_replaced_or_failed_switch_ends_a_wait_and_a_slow_one_does_not(self):
+        self.add_ppd("balanced")
+        self.add_tuned("balanced")
+        with mock.patch("signifer.service.power.CHECK_S", 1):
+            self.power.start()
+            wait_for(self, lambda: self.power.tuned and self.power.profile)
+            results = []
+            self.power.set_tuned(WARM, results.append)
+            wait_for(self, lambda: self.applied)
+            self.tuned_signal("powersave")  # asked for earlier, by another program
+            self.settle(2.5)
+            self.assertEqual(results, [])
+            self.active = "balanced"  # another program was the last to ask
+            wait_for(self, lambda: results)
+            self.assertIn("meanwhile", results.pop())
+
+            self.active = "throughput-performance"
+            self.power.set_profile("performance", results.append)
+            self.settle()
+            self.tuned_signal("balanced")
+            self.settle()
+            self.ppd["ActiveProfile"] = GLib.Variant("s", "balanced")
+            self.active = "balanced"
+            wait_for(self, lambda: results)
+            self.assertIn("meanwhile", results.pop())
+
+            self.power.set_tuned(HOT, results.append)
+            wait_for(self, lambda: self.active == HOT)
+            self.settle()
+            self.tuned_signal(HOT, worked=False)
+            wait_for(self, lambda: results)
+            self.assertIn("could not be changed", results[0])
 
     def test_crashed_tuned_is_reported_and_not_waited_for(self):
         self.add_ppd("balanced")
@@ -377,6 +416,96 @@ class PowerTest(unittest.TestCase):
         wait_for(self, lambda: self.power.charge_limit is False)
         self.assertIsNone(self.do(self.power.set_charge_limit, True))
         wait_for(self, lambda: self.power.charge_limit is True)
+
+    def test_switch_that_fails_or_is_replaced_at_once_is_noticed(self):
+        self.add_tuned("balanced")
+        with mock.patch("signifer.service.power.CHECK_S", 1):
+            self.power.start()
+            wait_for(self, lambda: self.power.tuned)
+            self.on_switch = lambda name: self.tuned_signal(name, worked=False)
+            self.assertIn("could not be changed", self.do(self.power.set_tuned, WARM))
+
+            def replaced(_name):
+                self.active = "balanced"
+                self.tuned_signal("balanced")
+            self.on_switch = replaced
+            self.assertIn("meanwhile", self.do(self.power.set_tuned, WARM))
+
+    def test_mode_that_fails_or_is_replaced_at_once_is_noticed(self):
+        self.add_tuned("balanced")
+        mode, worked = ["balanced"], False
+
+        def handle(name, args, call):
+            if name == "GetAll":
+                return call.return_value(GLib.Variant("(a{sv})", ({"ActiveProfile": GLib.Variant("s", mode[0])},)))
+            self.active = "powersave" if worked else "throughput-performance"
+            mode[0] = "power-saver" if worked else "performance"
+            call.return_value(None)
+            self.tuned_signal(self.active, worked)
+        serve(self.services, "/net/hadess/PowerProfiles", PROPERTIES_XML, {}, handle)
+        own(self.services, "net.hadess.PowerProfiles")
+        self.power.start()
+        wait_for(self, lambda: self.power.tuned and self.power.profile)
+        self.assertIn("could not be changed", self.do(self.power.set_profile, "performance"))
+        mode[0], worked = "balanced", True
+        self.power.profile = "balanced"
+        self.assertIn("meanwhile", self.do(self.power.set_profile, "performance"))
+
+    def test_unplugging_during_a_switch_is_not_another_choice(self):
+        """tuned-ppd then uses balanced-battery for Balanced, by itself."""
+        self.add_ppd("performance")
+        self.add_tuned("throughput-performance")
+        with mock.patch("signifer.service.power.CHECK_S", 1):
+            self.power.start()
+            wait_for(self, lambda: self.power.tuned and self.power.profile)
+            for again in (False, True):
+                with self.subTest(again=again):
+                    results = []
+                    self.active = "balanced"
+                    self.power.set_profile("balanced", results.append)
+                    self.settle()
+                    self.active = "balanced-battery"
+                    self.settle(1.5)
+                    self.assertEqual(results, [])
+                    self.tuned_signal("balanced-battery")
+                    wait_for(self, lambda: results)
+                    self.assertEqual((results, self.power.profile), ([None], "balanced"))
+
+    def upower_signal(self, name, path):
+        self.services.emit_signal(None, "/org/freedesktop/UPower", "org.freedesktop.UPower", name,
+                                  GLib.Variant("(o)", (path,)))
+
+    def test_battery_that_comes_late_and_goes(self):
+        self.add_upower((2, True, True, True))
+        found, self.paths[:] = list(self.paths), []
+        self.power.start()
+        wait_for(self, lambda: self.power.ready)
+        self.assertIsNone(self.power.charge_limit)
+        self.paths[:] = found
+        self.upower_signal("DeviceAdded", found[0])
+        wait_for(self, lambda: self.power.charge_limit)
+        self.assertIsNone(self.do(self.power.set_charge_limit, False))
+        self.assertIs(self.power.charge_limit, False)  # already read back
+        self.paths.clear()
+        self.upower_signal("DeviceRemoved", found[0])
+        wait_for(self, lambda: self.power.charge_limit is None)
+        self.assertTrue(self.do(self.power.set_charge_limit, True))
+
+    def test_removed_battery_does_not_come_back_with_a_late_answer(self):
+        self.add_upower((2, True, True, True))
+        self.power.start()
+        wait_for(self, lambda: self.power.charge_limit)
+        path = self.paths.pop()
+        self.power._read_battery(path, lambda: None)  # answered after the signal
+        self.upower_signal("DeviceRemoved", path)
+        self.settle()
+        self.assertIsNone(self.power.charge_limit)
+
+    def test_charge_limit_that_did_not_change_is_an_error(self):
+        self.add_upower((2, True, True, False), works=False)
+        self.power.start()
+        wait_for(self, lambda: self.power.charge_limit is False)
+        self.assertIn("could not be changed", self.do(self.power.set_charge_limit, True))
 
     def test_unsupported_battery(self):
         self.add_upower((1, True, False, False), (2, True, False, True))
