@@ -37,6 +37,7 @@ rm -rf "$app/signifer" "$app/tuned" "$app/typing" "$app/.staging" \
 rm -f "$unit" "$app"/{setup-cooling.sh,setup-advanced.sh,setup-typing.sh,signifer-helper} \
     "$data/dbus-1/services/io.github.spicyneutrino.Signifer.Service.service" \
     "$data/applications/io.github.spicyneutrino.Signifer.desktop" \
+    "$data/metainfo/io.github.spicyneutrino.Signifer.metainfo.xml" \
     "$data/icons/hicolor/scalable/apps/io.github.spicyneutrino.Signifer.svg"
 if [[ -f $command && ! -L $command ]] &&
     grep -qsxF "# Made by the Signifer installer." "$command"; then
