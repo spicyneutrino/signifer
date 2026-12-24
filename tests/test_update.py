@@ -466,20 +466,49 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(names - {"PWD", "SHLVL", "_"},
                          {"HOME", "PATH", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "SIGNIFER_LOCK"})
 
+    def answers(self, script):
+        """What GetState says, as a shell script that prints it. Each question is in the systemctl log."""
+        gdbus, sleep = self.root / "bin/gdbus", self.root / "bin/sleep"
+        gdbus.write_text(f"#!/bin/sh\necho gdbus >> {shlex.quote(str(self.systemctl_log))}\n"
+                         f"asked=$(grep -c gdbus {shlex.quote(str(self.systemctl_log))})\n{script}\n")
+        sleep.write_text("#!/bin/sh\n")
+        for tool in (gdbus, sleep):
+            tool.chmod(0o755)
+
+    BUSY, IDLE = """echo '("{\\"busy\\": true}",)'""", """echo "('{\\"busy\\": false}',)\""""
+
     def test_service_is_not_restarted_in_the_middle_of_a_change(self):
-        gdbus, count = self.root / "bin/gdbus", self.root / "asked"
-        gdbus.write_text(f"""#!/bin/sh
-echo gdbus >> {shlex.quote(str(self.systemctl_log))}
-echo x >> '{count}'
-if [ $(wc -l < '{count}') -lt 3 ]; then echo '("{{\\"busy\\": true}}",)'; else echo "('{{\"busy\": false}}',)"; fi
-""")
-        gdbus.chmod(0o755)
+        self.answers(f"case $asked in 1|2|4) {self.BUSY};; *) {self.IDLE};; esac")  # another one begins meanwhile
         self.publish(self.archive())
         self.assertEqual(self.run_updater("install", NEW), "")
         log = self.systemctl_log.read_text()
-        self.assertEqual(log.count("gdbus"), 3)
+        self.assertEqual(log.count("gdbus"), 5)
         self.assertLess(log.rindex("gdbus"), log.index("restart signifer.service"))
-        self.assertLess(log.index("enable signifer.service"), log.index("gdbus"))  # asked right before the restart
+        self.assertLess(log.index("enable signifer.service"), log.rindex("gdbus"))  # asked right before the restart
+
+    def test_nothing_changes_while_a_password_prompt_stays_open(self):
+        self.answers(self.BUSY)
+        self.publish(self.archive())
+        before = self.files()
+        self.assertIn("nothing was changed, because Signifer is still busy", self.run_updater("install", NEW))
+        self.assertEqual(self.files(), before)
+        self.assertNotIn("restart", self.systemctl_log.read_text())
+
+    def test_name_of_a_scene_does_not_look_busy(self):
+        self.answers("""echo '("{\\"busy\\": false, \\"scenes\\": [\\"busy\\\\\\": true\\"]}",)'""")
+        self.publish(self.archive())
+        self.assertEqual(self.run_updater("install", NEW), "")
+        self.assertEqual(self.systemctl_log.read_text().count("gdbus"), 2)
+
+    def test_automatic_update_turned_off_while_it_waits_for_the_service_is_not_installed(self):
+        self.publish(self.archive())
+        self.turn_on_checks()
+        flag = self.app / ".updates/install"
+        flag.parent.mkdir()
+        flag.touch()
+        self.answers(f"if [ $asked = 1 ]; then {self.BUSY}; else rm -f {shlex.quote(str(flag))}; {self.IDLE}; fi")
+        self.assertIn("automatic updates were turned off", self.run_updater("auto"))
+        self.assertEqual(self.version(), OLD)
 
     def turn_on_checks(self):
         timer = self.home / ".config/systemd/user/timers.target.wants" / update.TIMER

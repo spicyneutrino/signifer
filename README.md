@@ -157,6 +157,8 @@ start off, and until you use one of them or the button, Signifer never connects 
 - An update is installed only if it has a valid signature from Signifer's maker for exactly that version. Checking it
   needs `ssh-keygen`, from the package `openssh` on Fedora and Arch and `openssh-client` on Ubuntu and Debian. The text
   about what changed comes from GitHub and is not signed.
+- To go back to a version before 0.2.0, uninstall first, with the `packaging/uninstall.sh` of the version you have. Older
+  versions do not know about the daily check, and would leave it behind.
 - The parts you set up with `sudo` are never updated for you. When one is out of date, Home shows the command.
 - [Privacy and access](#privacy-and-access) says what GitHub learns.
 
@@ -380,6 +382,7 @@ even the installed version. A copy from a package never connects.
 - **What it stores:** your settings, scenes, rules and animations, and when your last 14 longer sleeps on battery began
   and ended. They are in `~/.config/signifer`, in a file only your account can read. `packaging/uninstall.sh --purge`
   deletes them. The result of the last update check is in `~/.local/share/signifer`, until you uninstall.
+  If you change Fn lock or USB charging in the advanced settings, how they were before is in `/var/lib/signifer`, until you reset them.
 - **What it looks at:** hardware readings, and whether the screen is locked or you are away. With a game rule, it looks
   for running Steam games. While the NVIDIA GPU is awake, it can list your apps that have it open. It saves neither.
 - **Music** lighting listens to what the laptop plays, not the microphone, and saves nothing.

@@ -138,6 +138,25 @@ PYTHONPATH=$(printf %q "$app") PYTHONSAFEPATH=1 exec /usr/bin/python3 -m signife
 COMMAND
 chmod 755 "$staging/command"
 
+# A restart in the middle of a scene or a password prompt would lose it. An older service does not say, which counts as no.
+wait_until_idle() {
+    systemctl --user --quiet is-active signifer.service || return 0
+    for _ in {1..60}; do
+        gdbus call --session --timeout 5 --dest io.github.spicyneutrino.Signifer.Service \
+            --object-path /io/github/spicyneutrino/Signifer/Service \
+            --method io.github.spicyneutrino.Signifer.Service.GetState 2>/dev/null |
+            /usr/bin/python3 -I -c 'import ast, json, sys
+sys.exit(json.loads(ast.literal_eval(sys.stdin.read())[0]).get("busy") is not True)' 2>/dev/null || return 0
+        sleep 1
+    done
+    return 1
+}
+if $start; then
+    wait_until_idle || fail "nothing was changed, because Signifer is still busy or waits for a password. Try again later"
+fi
+# Automatic updates name the file that allows them, which may be gone by now.
+[[ ! ${SIGNIFER_ALLOWED-} || -e $SIGNIFER_ALLOWED ]] || fail "nothing was changed, because automatic updates were turned off"
+
 # From here an interruption leaves each folder complete, old or new. The old ones stay in $staging until the end.
 place() {
     if [[ -e $2 || -L $2 ]]; then mv --exchange -T "$1" "$2"; else mv -T "$1" "$2"; fi
@@ -191,15 +210,7 @@ if $start; then
     # Clears the restart limit in case the previous version kept crashing.
     systemctl --user reset-failed signifer.service 2>/dev/null || true
     systemctl --user enable signifer.service
-    if systemctl --user --quiet is-active signifer.service; then
-        # A restart in the middle of a scene would lose the rest of it. An older service does not say, which counts as no.
-        for _ in {1..60}; do
-            gdbus call --session --timeout 5 --dest io.github.spicyneutrino.Signifer.Service \
-                --object-path /io/github/spicyneutrino/Signifer/Service \
-                --method io.github.spicyneutrino.Signifer.Service.GetState 2>/dev/null | grep -q 'busy\\*": true' || break
-            sleep 1
-        done
-    fi
+    wait_until_idle || true  # one that began since
     systemctl --user restart signifer.service ||
         fail "installed, but the service did not start. See: journalctl --user -u signifer"
     echo "Service started. Open Signifer from the app grid."
