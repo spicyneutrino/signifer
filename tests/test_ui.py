@@ -44,7 +44,7 @@ class PrivateSession(unittest.TestCase):
                    if k not in ("DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS")}
             env |= {INSIDE: str(part), "HOME": folder, "XDG_RUNTIME_DIR": folder, "GDK_BACKEND": "broadway",
                     "BROADWAY_DISPLAY": display, "GSK_RENDERER": "cairo", "GSETTINGS_BACKEND": "memory",
-                    "GTK_A11Y": "none", "ADW_DISABLE_PORTAL": "1"}
+                    "ADW_DISABLE_PORTAL": "1"}
             server = subprocess.Popen(["gtk4-broadwayd", "--unixsocket", f"{folder}/http", display], env=env,
                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             try:
