@@ -1,0 +1,12 @@
+Source: signifer
+Section: utils
+Priority: optional
+Maintainer: spicyneutrino <spicyneutrino.dev@proton.me>
+Homepage: https://github.com/spicyneutrino/signifer
+Build-Depends: python3 (>= 3.13)
+Rules-Requires-Root: no
+
+Package: signifer
+Architecture: all
+Description: Controls for Lenovo Legion laptops
+ The package's real description and dependencies are in packaging/build-deb.sh.

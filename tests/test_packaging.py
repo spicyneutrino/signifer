@@ -49,6 +49,8 @@ class PackagingTest(unittest.TestCase):
     def test_app_and_packages_have_the_same_version(self):
         self.assertIn(f"\nVersion:        {__version__}\n", (REPO / "packaging/signifer.spec").read_text())
         self.assertIn(f"\npkgver={__version__}\n", (REPO / "packaging/PKGBUILD").read_text())
+        self.assertIn(f"\nVersion: {__version__}\n", (REPO / "packaging/debian/signifer.dsc").read_text())
+        self.assertIn(f"signifer ({__version__}-1) ", (REPO / "packaging/debian/debian.changelog").read_text())
         newest = ET.parse(REPO / "packaging" / METAINFO).find("releases/release")
         self.assertEqual(newest.get("version"), __version__)
 
