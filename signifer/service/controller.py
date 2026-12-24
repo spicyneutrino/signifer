@@ -131,6 +131,8 @@ class Controller:
             "rules": [asdict(rule) for rule in settings.rules],
             "active_rule": self._active_rule,
             "held": self._automation.holds(self._observed()),
+            "limited_scenes": [scene.id for scene in settings.scenes if scene.limits
+                               and reading.firmware_profile == "custom" and self._has_limits(scene.limits)],
             "alerts": list(settings.alerts),
             "gpu_users": self._gpu_users_now(reading.gpu_awake),
             "errors": errors,

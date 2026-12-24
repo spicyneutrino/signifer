@@ -126,10 +126,7 @@ class Lights:
         try:
             self._show(lighting)
         except HardwareError as error:
-            self.error = str(error)
-            self._unsent = True
-            if not self._retry:
-                self._retry = GLib.timeout_add_seconds(self._pause, self._try_again)
+            self.failed(str(error))
         else:
             if self._covered:
                 self._fallback = PLAIN
@@ -140,8 +137,11 @@ class Lights:
         self._changed()
 
     def failed(self, message: str) -> None:
-        """The player lost the keyboard in the middle of an animation."""
+        """The keyboard refused something, now or later, in an animation or a picture that had to wait."""
         self.error = message
+        self._unsent = True
+        if not self._retry:
+            self._retry = GLib.timeout_add_seconds(self._pause, self._try_again)
 
     def _check(self, lighting: Lighting) -> None:
         if isinstance(lighting, Animated) and lighting.id not in self._animations:

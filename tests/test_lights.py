@@ -238,6 +238,13 @@ class LightsTest(unittest.TestCase):
         wait_for(self, lambda: len(changes) == 2, seconds=4)
         self.assertEqual((self.shown(), self.lights.error), ([BLUE], None))
 
+    def test_a_picture_that_the_keyboard_refuses_later_is_tried_again(self):
+        self.lights.set(BLUE)
+        self.shown()
+        self.lights.failed("unplugged")  # the flash limit made it wait
+        wait_for(self, lambda: self.keyboard.shown)
+        self.assertEqual((self.shown(), self.lights.error), ([BLUE], None))
+
     def test_a_newer_choice_ends_the_tries(self):
         self.away(BLUE)
         self.keyboard.broken = True

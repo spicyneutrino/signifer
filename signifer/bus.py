@@ -23,6 +23,8 @@ PATH = "/io/github/spicyneutrino/Signifer/Service"
 #   "scenes": [{scene}], "rules": [{rule}], "active_rule": trigger|null,
 #   "held": ["profile"|"refresh_hz"|"lighting"|"charge_limit"; what the active rule set and is still set],
 #     missing from a service older than 0.1.2,
+#   "limited_scenes": [ids of the scenes whose own CPU and GPU limits are in use],
+#     missing from a service older than 0.1.3,
 #   "alerts": [enabled alert names],
 #   "charge_full_once": bool, "gpu_users": [process names; only filled while the GPU is awake]
 # Own animations, live lighting and history:
@@ -90,7 +92,7 @@ class Client:
             NAME, NAME, "Changed", PATH, None, Gio.DBusSignalFlags.NONE, lambda *_: on_changed())
 
     def get_state(self, done: Done) -> None:
-        older = {"held": [], "dark_when_away": False}  # what an older service does not say
+        older = {"held": [], "limited_scenes": [], "dark_when_away": False}  # what an older service does not say
         self._call("GetState", None, lambda r, e: done(older | json.loads(r[0]) if r else None, e))
 
     def set_profile(self, profile: str, done: Done) -> None:

@@ -5,16 +5,16 @@ from .pages import ADVANCED, ADVANCED_SETUP, Page, group, setup_row
 
 REFRESH_SECONDS = 2
 LIMITS = {  # name: title and unit
-    "ppt_pl1_spl": ("CPU power, lasting", "watts"),
-    "ppt_pl2_sppt": ("CPU power, short bursts", "watts"),
-    "gpu_nv_ctgp": ("NVIDIA GPU power", "watts"),
-    "cpu_temp": ("CPU temperature limit", "°C"),
-    "gpu_temp": ("NVIDIA GPU temperature limit", "°C"),
+    "ppt_pl1_spl": ("CPU power, _lasting", "watts"),
+    "ppt_pl2_sppt": ("CPU power, short _bursts", "watts"),
+    "gpu_nv_ctgp": ("_NVIDIA GPU power", "watts"),
+    "cpu_temp": ("CPU _temperature limit", "°C"),
+    "gpu_temp": ("NVIDIA _GPU temperature limit", "°C"),
 }
 SWITCHES = {
-    "fast_charging": ("Fast Charging", "Warms the battery more, which wears it sooner"),
-    "fn_lock": ("Fn Lock", "The same as pressing Fn+Esc"),
-    "usb_charging": ("Charge Other Devices While Off", "Keeps power on the USB port with the battery symbol"),
+    "fast_charging": ("_Fast Charging", "Warms the battery more, which wears it sooner"),
+    "fn_lock": ("Fn Loc_k", "The same as pressing Fn+Esc"),
+    "usb_charging": ("Charge _Other Devices While Off", "Keeps power on the USB port with the battery symbol"),
 }
 
 
@@ -22,13 +22,14 @@ class AdvancedDialog(Adw.Dialog):
     def __init__(self, window):
         super().__init__(title="Advanced Settings", content_width=520, content_height=720)
         self._window, self._updating, self._busy = window, False, True
+        self._focused = None  # what had the focus before a change
         self._message = Adw.Banner(use_markup=False)
         self._setup = group(setup_row(self, ADVANCED_SETUP))
 
         self._power = {}
         for mode, detail in (("max-power", "The highest speed the laptop allows, and the loudest fan"),
                              ("custom", "Uses the limits below")):
-            row = Adw.SwitchRow(title=ADVANCED[mode], subtitle=detail)
+            row = Adw.SwitchRow(title=f"_{ADVANCED[mode]}", use_underline=True, subtitle=detail)
             row.connect("notify::active", self._power_chosen, mode)
             self._power[mode] = row
         self._power_group = group(*self._power.values(), title="More Power", description=(
@@ -39,22 +40,23 @@ class AdvancedDialog(Adw.Dialog):
         for name, (title, unit) in LIMITS.items():
             row = Adw.SpinRow.new_with_range(0, 1, 1)
             row.set_title(f"{title} ({unit})")
+            row.set_use_underline(True)
             row.set_numeric(True)
             row.set_accessible_role(Gtk.AccessibleRole.GROUP)  # libadwaita hides this kind of row from screen readers
             row.connect("notify::value", self._limit_changed)
             self._limits[name] = row
-        self._apply = Adw.ButtonRow(title="Apply Limits")
+        self._apply = Adw.ButtonRow(title="_Apply Limits", use_underline=True)
         self._apply.connect("activated", lambda _: self._use_custom())
         self._limits_group = group(*self._limits.values(), self._apply, title="Limits", description=(
             "The laptop decides the lowest and highest values. More power means more heat and noise."))
 
         self._switches = {}
         for name, (title, detail) in SWITCHES.items():
-            row = Adw.SwitchRow(title=title, subtitle=detail)
+            row = Adw.SwitchRow(title=title, use_underline=True, subtitle=detail)
             row.connect("notify::active", lambda row, _, name=name: self._send({name: row.get_active()}))
             self._switches[name] = row
         self._switches_group = group(*self._switches.values(), title="Other")
-        self._reset = Adw.ButtonRow(title="Reset Everything Here")
+        self._reset = Adw.ButtonRow(title="_Reset Everything Here", use_underline=True)
         self._reset.add_css_class("destructive-action")
         self._reset.connect("activated", lambda _: self._send({"reset": True}))
         self._reset_group = group(self._reset)
@@ -76,15 +78,18 @@ class AdvancedDialog(Adw.Dialog):
     def copy(self, text):
         self.get_clipboard().set(text)
         self._toasts.add_toast(Adw.Toast(title="Copied"))
+        self._window.say("Copied")
 
     def _load(self, problem=None, limits=False):
         """After opening, and after every change. limits also puts the limits back to what is in use."""
         def show(advanced, error):
             self._busy = False
-            self._message.set_title(problem or error or "")
-            self._message.set_revealed(bool(problem or error))
+            self._tell(problem or error)
             if not error:
                 self._show(advanced, limits)
+            if self._focused:
+                self._focused.grab_focus()
+                self._focused = None
         self._window.get_advanced(show)
 
     def _follow(self):
@@ -105,8 +110,7 @@ class AdvancedDialog(Adw.Dialog):
         self._setup.set_visible(advanced["supported"] and not advanced["available"])
         self._allow(advanced["supported"] and advanced["available"])
         if not advanced["supported"]:
-            self._message.set_title("These settings only work on the Legion 5 16IRX9 (83DG)")
-            self._message.set_revealed(True)
+            self._tell("These settings only work on the Legion 5 16IRX9 (83DG)")
         for mode, row in self._power.items():
             row.set_active(advanced["mode"] == mode)
         self._power["custom"].set_visible(bool(advanced["limits"]))
@@ -165,6 +169,12 @@ class AdvancedDialog(Adw.Dialog):
 
     def _wait(self, message):
         self._busy = True
+        self._focused = self._window.get_focus()
         self._allow(False)
-        self._message.set_title(message)
-        self._message.set_revealed(True)
+        self._tell(message)
+
+    def _tell(self, message):
+        if message and (message != self._message.get_title() or not self._message.get_revealed()):
+            self._window.say(message)
+        self._message.set_title(message or "")
+        self._message.set_revealed(bool(message))

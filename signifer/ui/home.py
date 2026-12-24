@@ -43,21 +43,21 @@ def insights(state: dict, hot: bool) -> dict[str, tuple]:
     if selected and actual and selected != actual and not cooling["level"] and actual not in ADVANCED:
         found["mismatch"] = ("The selected mode is not active",
                              f"{mode_name(selected)} is selected, but the laptop is using {mode_name(actual)}",
-                             "Apply Again", selected)
+                             "_Apply Again", selected)
     if hot and cooling["available"] and not cooling["enabled"]:
         found["cooling"] = ("The CPU is running hot",
                             "Smart Cooling can ease off until it cools down, then return to your mode",
-                            "Turn On", True)
+                            "_Turn On", True)
     if selected == "performance" and on_battery:
         found["profile"] = ("Performance is on while on battery", "This drains the battery faster",
-                            "Use Balanced", "balanced")
+                            "Use _Balanced", "balanced")
     if on_battery and reading["gpu_awake"] and state["gpu_users"]:
         found["gpu"] = ("NVIDIA graphics are awake on battery", "This uses extra power. "
                         f"Apps that have the NVIDIA GPU open: {listed(state['gpu_users'])}.", None, None)
     lower = min((hz for hz in state["refresh_rates"] if hz >= SMOOTH_HZ), default=None)
     if on_battery and lower and (state["refresh_hz"] or 0) > lower:
         found["refresh"] = (f"The screen runs at {state['refresh_hz']} Hz on battery",
-                            f"{lower} Hz uses less power", f"Use {lower} Hz", lower)
+                            f"{lower} Hz uses less power", f"Use {lower} _Hz", lower)
     return found
 
 
@@ -66,7 +66,7 @@ class InsightRow(Adw.ActionRow):
         super().__init__(use_markup=False, visible=False)
         self._value = None
         self.add_prefix(Gtk.Image(icon_name="dialog-warning-symbolic", css_classes=["warning"]))
-        self._button = Gtk.Button(valign=Gtk.Align.CENTER)
+        self._button = Gtk.Button(use_underline=True, valign=Gtk.Align.CENTER)
         self._button.connect("clicked", lambda _: fix(self._value))
         self.add_suffix(self._button)
 
@@ -85,8 +85,9 @@ class SceneCard(Gtk.FlowBoxChild):
         self._name = Gtk.Label(xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END,
                                css_classes=["heading"])
         self._check = Gtk.Image(icon_name="object-select-symbolic", css_classes=["accent"])
-        self._summary = Gtk.Label(xalign=0, yalign=0, vexpand=True, wrap=True, lines=3, width_chars=12,
-                                  ellipsize=Pango.EllipsizeMode.END, css_classes=["caption", "dim-label"])
+        self._summary = Gtk.Label(xalign=0, yalign=0, vexpand=True, wrap=True, lines=3, width_chars=10,
+                                  wrap_mode=Pango.WrapMode.WORD_CHAR, ellipsize=Pango.EllipsizeMode.END,
+                                  css_classes=["caption", "dim-label"])
         top = Gtk.Box(spacing=6)
         top.append(self._name)
         top.append(self._check)
@@ -110,7 +111,7 @@ class HomePage(Page):
     width = 860
 
     def __init__(self, window):
-        self._heat = Heat()
+        self._window, self._heat = window, Heat()
         self._insights = {kind: InsightRow(fix) for kind, fix in {  # most useful first
             "mismatch": window.set_profile, "cooling": window.set_cooling, "profile": window.set_profile,
             "gpu": None, "refresh": window.set_refresh}.items()}
@@ -124,6 +125,7 @@ class HomePage(Page):
         self._rule = Adw.ActionRow(use_markup=False)
         self._rule.add_prefix(Gtk.Image(icon_name="media-playlist-repeat-symbolic", css_classes=["accent"]))
         self._rule_group = group(self._rule)
+        self._active = None  # the scene that a rule turned on, once known
 
         self._battery = ValueCard("Battery", "battery-symbolic")
         self._power = ValueCard("Power draw", "ac-adapter-symbolic")
@@ -148,6 +150,8 @@ class HomePage(Page):
 
         found = insights(state, self._heat.update(reading["cpu_c"], time.monotonic()))
         shown = [kind for kind in self._insights if kind in found][:MOST_INSIGHTS]
+        focus = self._window.get_focus()
+        used = focus and any(focus.is_ancestor(row) for kind, row in self._insights.items() if kind not in shown)
         for kind, row in self._insights.items():
             if kind in shown:
                 row.show_insight(*found[kind])
@@ -159,12 +163,19 @@ class HomePage(Page):
             self._rule.set_title(f"{scene['name']} is on because {WHEN[rule['trigger']].format(**rule)}")
             self._rule.set_subtitle("Your own settings come back afterwards")
         self._rule_group.set_visible(bool(scene))
+        active = scene["name"] if scene else ""
+        if self._active not in (None, active) and self._window.is_active():
+            self._window.say(self._rule.get_title() if scene else f"{self._active} is off again")
+        self._active = active
 
         scenes, names = {scene["id"]: possible(scene, state) for scene in state["scenes"]}, animation_names(state)
         match_rows(self._cards, list(scenes), self._add_card, self._scenes.remove)
         for id, card in self._cards.items():
             card.show_scene(scenes[id]["name"], summary(scenes[id], names), matches(scenes[id], state))
         self._scenes_group.set_visible(bool(scenes))
+        if used:  # its focus would go to the top of the window
+            rows = *self._insights.values(), *self._cards.values()
+            next((row for row in rows if row.get_visible()), self).grab_focus()
 
     def _add_card(self, id):
         card = SceneCard(id)
