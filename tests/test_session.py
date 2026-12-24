@@ -193,11 +193,12 @@ class SessionTest(unittest.TestCase):
             if args[1] == session_module.LOCK:
                 return GLib.idle_add(lambda: failed(late))
             return call(session, *args, failed=failed, **kinds)
-        self.add_lock(False, "org.kde.screensaver", "/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver")
-        self.add_lock(False)
+        _open = (self.add_lock(False, "org.kde.screensaver", "/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver"),
+                 self.add_lock(False))
         with mock.patch.object(Session, "_call", quick), self.assertLogs(level="WARNING"):
             self.start()
             self.pass_time(1.3)
+        self.assertEqual(self.session._answers(), ["unlocked"])  # KDE's
         self.assertTrue(self.conditions["unsure"])
 
     def test_what_was_known_before_sleep_does_not_count_after_it(self):
