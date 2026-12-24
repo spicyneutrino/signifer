@@ -153,13 +153,12 @@ class Automation:
         def done(error):
             if not self.held or self._scene_id != scene.id:
                 return
-            new, users = self.held
+            (new, users), now = self.held, self._current()
             if error:  # what the last rule set may still be there, and is not the user's
-                now = self._current()
                 again = {name: was for name in _VALUES if getattr(new, name) is not None
                          and None is not (was := getattr(applied, name)) == getattr(now, name)}
             else:
-                again = dict.fromkeys(undo)
+                again = {name: None for name, value in undo.items() if value == getattr(now, name)}
             self.held = replace(new, **again), users
         self._apply(replace(scene, **undo, **dict.fromkeys(due)), done)
         return True

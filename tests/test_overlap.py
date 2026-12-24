@@ -451,6 +451,23 @@ class OverlapTest(ControllerCase):
         c.set_rules([])
         self.assertTrue(self.power.charge_limit)
 
+    def test_charge_limit_comes_back_if_it_was_unknown_when_the_next_rule_began(self):
+        c, waiting = self.started(), []
+        c.set_scenes([{"id": "a", "name": "A", "charge_limit": False}, {"id": "b", "name": "B", "refresh_hz": 60}])
+        working = self.power.set_charge_limit
+
+        def set_charge_limit(_enabled, done):
+            self.power.charge_limit = None  # until UPower is read again
+            waiting.append(done)
+        self.power.set_charge_limit = set_charge_limit
+        c.set_rules([{"trigger": "ac", "scene": "a"}, {"trigger": "game", "scene": "b"}])
+        self.game(True)
+        self.power.charge_limit, self.power.set_charge_limit = False, working
+        waiting[0](None)
+        c.set_rules([])
+        c.tick()
+        self.assertTrue(self.power.charge_limit)
+
     def test_light_of_a_rule_appears_once_the_keyboard_accepts_it(self):
         c = self.started()
         c.set_lighting(RED)
