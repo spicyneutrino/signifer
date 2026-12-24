@@ -149,9 +149,12 @@ With any package:
 
 ### Updates
 
-**Updates** in the main menu checks for a new version when you press **Check for Updates**, shows what changed, and
-installs it with one button. Two switches there make it check once a day, and install new versions by itself. Both
-start off, and until you use one of them or the button, Signifer never connects to the internet.
+Signifer updates itself, so you download it only once. When there is a new version, Home shows **Update**. That button
+installs it and reopens Signifer. **What's New** shows what changed.
+
+Home asks once whether to check for updates every day. You can also press **Check for Updates** under **Updates** in the
+main menu, and change the daily check there or let new versions install by themselves. Until you turn on the check or
+press the button, Signifer never connects to the internet.
 
 - This works for a copy made with `packaging/install.sh`. A copy from a package has to be updated the way you installed it.
 - An update is installed only if it has a valid signature from Signifer's maker for exactly that version. Checking it

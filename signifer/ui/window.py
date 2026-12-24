@@ -64,7 +64,7 @@ class Window(Adw.ApplicationWindow):
         self._fetching = self._fetch_again = False
         self._timer = 0
         self._history_timer = 0
-        self.updates = Updates()
+        self.updates = Updates(self._updated)
         self._looked = GLib.get_monotonic_time()
 
         self._pages = {
@@ -180,6 +180,10 @@ class Window(Adw.ApplicationWindow):
     def show_updates(self, *_):
         if not self.get_visible_dialog():
             UpdateDialog(self).present(self)
+
+    def _updated(self):
+        if isinstance(self.get_visible_dialog(), UpdateDialog | None):  # another may hold unsaved work
+            self.restart()
 
     def restart(self):
         self.get_application().restarting = True
