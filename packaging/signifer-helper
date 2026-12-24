@@ -10,6 +10,7 @@ It takes names from the lists below, never paths, and checks every value before 
 import json
 import os
 import sys
+from contextlib import suppress
 from pathlib import Path
 
 LIMITS = ("ppt_pl1_spl", "ppt_pl2_sppt", "gpu_nv_ctgp", "cpu_temp", "gpu_temp")
@@ -89,9 +90,11 @@ class Laptop:
         try:
             self._write(chosen)
         except OSError:
-            if before == "custom":
-                self._write(old)
-            else:
+            # The laptop keeps the limits for the next time Custom is used, so put them back before leaving it.
+            for name, value in old.items():
+                with suppress(OSError):
+                    self._write({name: value})
+            if before != "custom":
                 self._profile.write_text(before)
             raise
 

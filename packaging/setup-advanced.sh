@@ -10,12 +10,14 @@ case "${1-}" in
         install -D -o root -g root -m 755 "$(dirname "$(realpath "$0")")/signifer-helper" "$target"
         echo "Advanced settings are ready. Each change asks for your password." ;;
     --remove)
-        if [[ ! -x $target ]] || "$target" reset; then
-            rm -rf /var/lib/signifer
-        else
-            echo "Some settings could not be reset. What they were is in /var/lib/signifer." >&2
+        if [[ -x $target ]]; then
+            if ! "$target" reset; then
+                echo "Some settings could not be reset, so nothing was removed. Try again after a restart." >&2
+                echo "To remove it without resetting them: sudo rm -r $target /var/lib/signifer" >&2
+                exit 1
+            fi
+            rm -rf /var/lib/signifer "$target"
         fi
-        rm -f "$target"
         echo "Advanced settings removed" ;;
     *) echo "Unknown option: $1" >&2; exit 1 ;;
 esac

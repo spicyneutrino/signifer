@@ -152,6 +152,14 @@ class ReaderTest(unittest.TestCase):
         self.thread.join(2)
         self.assertEqual((self.thread.is_alive(), self.app.recv(1)), (False, b""))
 
+    def test_hangs_up_when_there_is_no_keyboard_it_knows(self):
+        (self.root / "sys/class/input/event5/device/id/product").write_text("ffff\n")
+        self.run_reader()
+        self.thread.join(2)
+        self.assertEqual((self.thread.is_alive(), self.app.recv(1)), (False, b""))
+        with self.assertRaises(BlockingIOError):  # nobody is left waiting
+            self.listener.accept()
+
     def test_every_key_has_one_zone(self):
         keys = [key for zone in reader.ZONE_KEYS for key in zone]
         self.assertEqual(len(keys), len(set(keys)))

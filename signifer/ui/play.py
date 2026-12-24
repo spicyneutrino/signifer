@@ -49,7 +49,10 @@ class GameDialog(Adw.Dialog):
         self._sent, self._sent_at, self._sending = None, 0.0, False
         self._status = Gtk.Label(label=f"Press {self.KEYS} to start", css_classes=["title-2"], wrap=True,
                                  justify=Gtk.Justification.CENTER, accessible_role=Gtk.AccessibleRole.STATUS)
-        help = Gtk.Label(label=self.HELP, wrap=True, justify=Gtk.Justification.CENTER, css_classes=["dim-label"])
+        text = self.HELP
+        if window.state["keyboard"] and not window.state["lighting"]:
+            text += ".\n\nAfter the game the keyboard turns plain white, because you have not chosen a lighting yet"
+        help = Gtk.Label(label=text, wrap=True, justify=Gtk.Justification.CENTER, css_classes=["dim-label"])
         self._problem = Gtk.Label(wrap=True, justify=Gtk.Justification.CENTER, visible=False)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18,
                       margin_top=12, margin_bottom=24, margin_start=24, margin_end=24)

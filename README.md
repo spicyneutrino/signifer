@@ -23,14 +23,16 @@ The pictures show simulated hardware.
 
 The main menu has two games. In **Snake** the snake moves from key to key on the picture of the keyboard. The real
 one has only four lights, so each shows a mix of what is on its keys. **Light Chase** is on the real keyboard alone:
-press any key in the part that lights up before the light fades. Your lighting comes back when you close the game.
+press any key in the part that lights up before the light fades. Your lighting comes back when you close the game. If you never
+chose one in Signifer, the keyboard turns plain white, because the app cannot read what it showed before.
 
 The keyboard's blue light is weak, so plain white looks yellow and orange leans to yellow. **Match Screen Colors**
 corrects that, and is on from the start. White is then less bright. No two keyboards are quite alike, so you can
 adjust it. It cannot change the colors of Color Cycle and the two waves, because the keyboard makes those itself.
 The first values come from [Keyboard Konf](https://github.com/addVICEdev/Keyboard-Konf), found by eye on another 83DG.
 
-Animations pause while the laptop is on battery, idle or locked. You can turn off the battery pause.
+Animations pause while the laptop is on battery, idle or locked. You can turn off the battery pause, and Music keeps
+going while the laptop is idle.
 Noticing idle needs GNOME, and noticing the lock needs GNOME or KDE.
 Temperature follows the CPU. Music follows the sound the laptop plays, not the microphone, and needs
 `pw-record` from PipeWire.
@@ -257,7 +259,7 @@ If something goes wrong, read the log with `journalctl --user -u signifer`.
 sudo dnf install rpm-build rpmdevtools
 sudo dnf builddep packaging/signifer.spec
 rpmdev-setuptree
-git archive --prefix=signifer-0.1.0/ -o ~/rpmbuild/SOURCES/signifer-0.1.0.tar.gz HEAD
+git archive --prefix=signifer-0.1.1/ -o ~/rpmbuild/SOURCES/signifer-0.1.1.tar.gz HEAD
 rpmbuild -ba packaging/signifer.spec
 ```
 
