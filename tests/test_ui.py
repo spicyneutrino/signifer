@@ -348,6 +348,23 @@ if os.environ.get(INSIDE):
             self.window.present()
             self.wait_for(lambda: self.service.reads > before, seconds=1)
 
+        def test_a_look_that_finds_nothing_new_draws_nothing(self):
+            reading, frames = FakeSensors().read(), []
+            temperatures = iter(range(40, 1000))
+            self.service.sensors.read = lambda: replace(reading, cpu_c=next(temperatures))  # not on the keyboard page
+            self.window.get_surface().get_frame_clock().connect("after-paint", frames.append)
+            for page in ("keyboard", "performance"):
+                self.open(page)
+                if page == "performance":
+                    self.service.sensors.read = lambda: reading
+                for _ in range(6):  # opening the page takes some frames
+                    frames.clear()
+                    self.window.refresh()
+                    spin(1200)
+                    if not frames:
+                        break
+                self.assertEqual(len(frames), 0, page)
+
         def test_missing_values_say_unavailable(self):
             self.service.sensors.read = Reading
             self.service.power.profile = self.service.power.charge_limit = None
