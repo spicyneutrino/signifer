@@ -304,6 +304,17 @@ class PowerTest(unittest.TestCase):
         self.assertTrue(self.do(self.power.set_tuned, WARM))
         self.assertEqual(self.power.tuned, "balanced")
 
+    def test_choosing_the_mode_that_is_held_ends_the_hold(self):
+        self.add_ppd("power-saver")
+        self.ppd["ActiveProfileHolds"] = GLib.Variant("aa{sv}", [{"Profile": GLib.Variant("s", "power-saver")}])
+        self.add_tuned("powersave")
+        self.power.start()
+        wait_for(self, lambda: self.power.holds and self.power.tuned)
+        before, self.on_switch = self.ppd["ActiveProfile"], self.tuned_signal
+        self.assertIsNone(self.do(self.power.set_profile, "power-saver"))
+        self.assertIsNot(self.ppd["ActiveProfile"], before)  # asked for again, which ends the hold
+        self.assertEqual(self.applied, ["powersave"])  # and applied again, which ends Max Power
+
     def test_mode_is_restored_even_if_ppd_still_names_it(self):
         self.add_ppd("performance")
         self.add_tuned(WARM)

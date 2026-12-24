@@ -49,7 +49,7 @@ class Flashes:
         send(message)
         for n, (direction, low, high, turned) in enumerate(channels):
             changes = self._channels[n][3]
-            if turned:
+            if turned or self._channels[n][1] is None:  # the first one replaces a picture that is not known
                 changes.append(now)
             self._channels[n] = direction, low, high, changes
         return True

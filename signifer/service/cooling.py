@@ -40,6 +40,7 @@ class Cooling:
         self._shown = None  # the state last announced
 
         self._want: str | None = None
+        self._after_hold: str | None = None  # what comes back once another program no longer holds a mode
         self._level: str | None = None  # WARM or HOT
         self._remembered: str | None = None
         self._choice: tuple[str, Done] | None = None  # made in the app, not yet requested
@@ -123,10 +124,13 @@ class Cooling:
             self._matched = False
             self._since.pop("drift", None)
         self._seen = profile, tuned
+        if self._power.holds:
+            self._after_hold = self._power.lasting_profile
         if self._ready:
             busy = self._switching or self._level or tuned in COOLING
-            if new and self._want is None:
-                self._want = profile
+            if new and (self._want is None or self._power.holds or profile == self._after_hold):
+                self._want = self.coming or profile  # nobody chose a mode that is only held, or one that comes back
+                self._after_hold = self._after_hold if self._power.holds else None
             elif new and profile != self._switching and (busy or profile != self._want):
                 self._picked_elsewhere(profile)
             elif self._level and not self._switching and tuned is not None and tuned not in COOLING:
@@ -204,7 +208,7 @@ class Cooling:
         return now - self._since.setdefault(name, now) >= seconds
 
     def _raise(self, level, now):
-        self._want = self.base
+        self._want = self._power.lasting_profile or self.base
         if not self._note(self._want):  # a crash would leave the laptop cooled
             self._note(None)
             self._failure, self._retry_at = NOT_SAVED, now + RETRY_S

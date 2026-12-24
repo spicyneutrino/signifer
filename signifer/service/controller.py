@@ -74,7 +74,7 @@ class Controller:
         self._chosen: object = None  # the mode and limits the user picked last; an older pick must not replace them
         self._mode_due = False  # an advanced mode may have to end, because the charger is gone
         self._mode_retry_at, self._mode_pause = 0.0, RETRY_S
-        self._mode_after: str | None = None  # the user's own, if a rule had replaced it when an advanced mode began
+        self._was_advanced = False  # Max Power or Custom was on at the last look
         self._started = self._removing = False
         self._gpu_users, self._gpu_looked = [], float("-inf")
 
@@ -317,16 +317,14 @@ class Controller:
             self._cooling.held_off = False
             self._look_at_mode()  # the charger may have gone while the password was asked
             self._run_timer()
-            if not error and "mode" in data and self._chosen != chosen and (newer := self._current().profile):
+            if not error and "mode" in data and self._chosen != chosen and (newer := self._own_mode()):
                 return self._change("profile", newer, lambda error: done(error or NEWER))
             if not error and "mode" in data:
-                if (held := self._automation.held) and held[0].profile:
-                    self._mode_after = held[1].profile
-                self._claim(profile=self._cooling.base)  # or a rule that ends would end it
+                self.errors.pop("rules", None)  # a mode that could not be given back now waits for the end of this one
             self._end_unplugged_mode()
             if not error and data == {"reset": True} and self._cooling.base:
                 # The helper leaves Balanced behind. The user's own mode needs no password.
-                return self._change("profile", self._mode_after or self._cooling.base, done)
+                return self._change("profile", self._own_mode(), done)
             self._changed()
             done(error)
 
@@ -414,7 +412,7 @@ class Controller:
         self._keep_held()  # saved first, so that a restart can undo it
 
         def finish(error):
-            if error:
+            if error and self._automation.held:  # not when all is given back already
                 self.errors["rules"] = f"{scene.name}: {error}"
             else:
                 self.errors.pop("rules", None)
@@ -429,6 +427,7 @@ class Controller:
             return self._claiming(name, value, done) if by_user else done
         scene = self._possible(replace(self._with_rate(scene), lighting=self._with_colors(scene.lighting)))
         now, problems, waiting = self._current(), [], 1
+        settled = self._settled()  # for the user, because what is on its way for a rule can still fail
 
         def finish(error):
             nonlocal waiting
@@ -445,7 +444,7 @@ class Controller:
                 continue
             waiting += 1
             in_place = (self._has_mode(value) or by_user and scene.limits and self._has_limits(scene.limits)
-                        ) if name == "profile" else value == getattr(now, name)
+                        ) if name == "profile" else value == getattr(settled if by_user else now, name)
             if in_place:
                 wrap(name, value, finish)(None)
             else:
@@ -468,7 +467,7 @@ class Controller:
             return coming == profile
         # A missed Fn+Q leaves the firmware in another mode. Cooling does so on purpose.
         firmware = self._sensors.read().firmware_profile
-        return self._cooling.base == profile and (
+        return self._cooling.base == profile and not self._power.holds and (
             firmware is None or FIRMWARE.get(firmware) == profile or bool(self._cooling.state()["level"]))
 
     def _claiming(self, name: str, value: object, done: Done) -> Done:
@@ -511,10 +510,11 @@ class Controller:
 
     def _current(self) -> Scene:
         """What the user has now, counting changes that are still on their way."""
-        profile = self._cooling.coming or self._power.lasting_profile
-        # power-profiles-daemon does not say which mode returns after a hold, so the user's is unknown until then.
-        if not profile and not self._power.holds:
-            profile = self._cooling.base
+        profile = self._cooling.coming
+        # Max Power and Custom stay when a rule ends. What it changed below them is given back once they are over.
+        if not profile and self._sensors.read().firmware_profile not in MODES:
+            # power-profiles-daemon does not say which mode returns after a hold, so the user's is unknown until then.
+            profile = self._power.lasting_profile or (None if self._power.holds else self._cooling.base)
         return replace(self._observed(), **({"profile": profile} | self._pending))
 
     def _settled(self) -> Scene:
@@ -533,8 +533,7 @@ class Controller:
 
     def power_changed(self) -> None:
         self._cooling.power_changed()
-        if self._mode_after and self._sensors.read().firmware_profile not in MODES:
-            self._mode_after = None  # Fn+Q ended the advanced mode
+        self._look_for_fn_q()
         self._end_unplugged_mode()
         self._run_timer()
         self._changed()
@@ -581,6 +580,7 @@ class Controller:
         # Automation itself waits for the refresh rate, because the screen can be off.
         if not self._started or self._removing or not self._power.ready:
             return
+        self._look_for_fn_q()
         reading = self._sensors.read()
         before = self._active_rule, self._lights.error
         # Automation compares these with what is set, so they need the same colors and rate.
@@ -621,6 +621,20 @@ class Controller:
         """UPower is gone, so nothing tells us when the charger comes or goes."""
         return "battery" in self._power.errors
 
+    def _look_for_fn_q(self):
+        """Fn+Q can end Max Power or Custom in the very mode a rule had set, so nothing else shows that it was chosen."""
+        firmware = self._sensors.read().firmware_profile
+        ended, self._was_advanced = self._was_advanced and firmware not in MODES, firmware in MODES
+        if ended and firmware in FIRMWARE and not (self._on_battery or self._power.holds or self._cooling.held_off
+                                                   or self._pending.get("profile") or self._cooling.coming):
+            self._claim(profile=FIRMWARE[firmware])
+
+    def _own_mode(self) -> str | None:
+        """What follows Max Power or Custom: the mode on its way, or the user's below a rule or a hold."""
+        base, held = self._cooling.base, self._automation.held
+        rule = held and held[0].profile == base and held[1].profile  # a rule had replaced it before
+        return self._pending.get("profile") or self._cooling.coming or rule or self._power.lasting_profile or base
+
     def _look_at_mode(self):
         self._mode_due, self._mode_retry_at, self._mode_pause = True, 0.0, RETRY_S
 
@@ -634,7 +648,7 @@ class Controller:
             elif not self._cooling.coming and time.monotonic() >= self._mode_retry_at:
                 self._mode_retry_at = time.monotonic() + self._mode_pause
                 self._mode_pause *= 2  # TuneD crashes after about 85 switches
-                self._change("profile", self._mode_after or self._cooling.base, lambda _error: None)
+                self._change("profile", self._own_mode(), lambda _error: None)
 
     def _end_full_charge(self):
         """Put the limit back."""
@@ -656,8 +670,6 @@ class Controller:
         def finish(error):
             if self._pending.get(name) == value:
                 del self._pending[name]
-            if name == "profile" and not error:
-                self._mode_after = None
             if name == "charge_limit" and not error and self._settings.charge_full_once:
                 self._settings.charge_full_once = False
                 self.errors.pop("full_charge", None)
@@ -696,9 +708,12 @@ class Controller:
         return None if isinstance(lighting, Off) else lighting
 
     def _set_lighting(self, lighting, by_user):
-        self._lights.set(lighting)
         if by_user:  # a rule must not replace what turning the light on brings back
+            self._lights.set(lighting)
             self._remember_lit(lighting)
+        else:  # a keyboard that refuses it, as after sleep, gets it later
+            self._lights.lighting = lighting
+            self._lights.resend()
         self._settings.lighting = lighting
 
     def _remember_lit(self, lighting):

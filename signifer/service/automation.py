@@ -7,7 +7,8 @@ from ..model import TRIGGERS, Rule, Scene
 from .cooling import RETRY_S
 
 _VALUES = ("profile", "refresh_hz", "lighting", "charge_limit")
-_CAN_WAIT = ("profile", "refresh_hz")  # while another program holds a mode, or the lid is closed
+# While another program holds a mode, the lid is closed, or UPower restarts.
+_CAN_WAIT = ("profile", "refresh_hz", "charge_limit")
 _NO_RULE = Scene("your-settings", "Your settings")
 
 Done = Callable[[str | None], None]
@@ -152,13 +153,12 @@ class Automation:
         def done(error):
             if not self.held or self._scene_id != scene.id:
                 return
-            new, users = self.held
+            (new, users), now = self.held, self._current()
             if error:  # what the last rule set may still be there, and is not the user's
-                now = self._current()
                 again = {name: was for name in _VALUES if getattr(new, name) is not None
                          and None is not (was := getattr(applied, name)) == getattr(now, name)}
             else:
-                again = dict.fromkeys(undo)
+                again = {name: None for name, value in undo.items() if value == getattr(now, name)}
             self.held = replace(new, **again), users
         self._apply(replace(scene, **undo, **dict.fromkeys(due)), done)
         return True

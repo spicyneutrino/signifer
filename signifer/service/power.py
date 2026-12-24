@@ -93,6 +93,8 @@ class Power:
         """done is called when the mode is in place, which can take minutes."""
         # PPD can still name the old mode just after a cooling profile replaced it.
         if profile == self.profile and self.tuned not in COOLING:
+            if self.holds:  # asking ends the hold, so that this mode stays afterwards
+                return self._ask(profile, lambda _reply, error: done(REFUSED) if error else self._apply_again(done))
             return self._apply_again(done)
 
         def finish(_reply, error):
