@@ -188,6 +188,45 @@ class OverlapTest(ControllerCase):
         self.game(False)
         self.assertEqual(self.advanced.values["mode"], "max-power")
 
+    def test_users_own_mode_returns_when_max_power_from_a_rule_ends(self):
+        for ends in ("before", "after", "with the charger"):
+            with self.subTest(ends):
+                self.setUp()
+                c, waiting = self.started(), []
+                c.set_rules([GAMING])
+                self.game(True)
+                self.advanced.change = lambda _data, done: waiting.append(done)
+                c.set_advanced({"mode": "max-power"}, self.assertIsNone)
+                if ends != "after":
+                    self.game(False)
+                if ends == "with the charger":
+                    self.read(on_ac=False, firmware_profile=None)
+                    c.set_condition("battery", True)
+                self.read(on_ac=ends != "with the charger", firmware_profile="max-power")
+                waiting[0](None)
+                self.game(False)
+                c.tick()
+                if ends != "with the charger":
+                    self.assertEqual(self.power.profile, "performance")  # Max Power goes on
+                self.read(on_ac=False, firmware_profile="max-power")
+                c.set_condition("battery", True)
+                self.assertEqual(self.power.profile, "balanced")
+
+    def test_fn_q_after_max_power_from_a_rule_is_the_users_choice(self):
+        c = self.started()
+        c.set_rules([GAMING])
+        self.game(True)
+        self.read(firmware_profile="max-power")
+        c.set_advanced({"mode": "max-power"}, self.assertIsNone)
+        self.game(False)
+        self.read(firmware_profile="low-power")
+        self.power.set_profile("power-saver", self.assertIsNone)
+        self.read(firmware_profile="max-power")
+        c.set_advanced({"mode": "max-power"}, self.assertIsNone)
+        self.read(on_ac=False, firmware_profile="max-power")
+        c.set_condition("battery", True)
+        self.assertEqual(self.power.profile, "power-saver")
+
     def test_max_power_that_failed_leaves_the_rule_to_give_back_the_mode(self):
         c = self.started()
         c.set_rules([GAMING])

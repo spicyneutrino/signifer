@@ -74,6 +74,7 @@ class Controller:
         self._chosen: object = None  # the mode and limits the user picked last; an older pick must not replace them
         self._mode_due = False  # an advanced mode may have to end, because the charger is gone
         self._mode_retry_at, self._mode_pause = 0.0, RETRY_S
+        self._mode_after: str | None = None  # the user's own, if a rule had replaced it when an advanced mode began
         self._started = self._removing = False
         self._gpu_users, self._gpu_looked = [], float("-inf")
 
@@ -318,11 +319,13 @@ class Controller:
             if not error and "mode" in data and self._chosen != chosen and (newer := self._current().profile):
                 return self._change("profile", newer, lambda error: done(error or NEWER))
             if not error and "mode" in data:
+                if (held := self._automation.held) and held[0].profile:
+                    self._mode_after = held[1].profile
                 self._claim(profile=self._cooling.base)  # or a rule that ends would end it
             self._end_unplugged_mode()
             if not error and data == {"reset": True} and self._cooling.base:
                 # The helper leaves Balanced behind. The user's own mode needs no password.
-                return self._change("profile", self._cooling.base, done)
+                return self._change("profile", self._mode_after or self._cooling.base, done)
             self._changed()
             done(error)
 
@@ -531,6 +534,8 @@ class Controller:
 
     def power_changed(self) -> None:
         self._cooling.power_changed()
+        if self._mode_after and self._sensors.read().firmware_profile not in MODES:
+            self._mode_after = None  # Fn+Q ended the advanced mode
         self._end_unplugged_mode()
         self._run_timer()
         self._changed()
@@ -585,7 +590,7 @@ class Controller:
         own = self._automation.held and self._automation.held[1].lighting
         scenes = [replace(self._with_rate(scene), lighting=self._with_colors(scene.lighting, own), limits=None)
                   for scene in self._settings.scenes]
-        if not self._cooling.held_off:  # a mode that waits for a password must not be replaced afterwards
+        if not self._cooling.held_off:  # a rule that ends must not replace the mode that waits for a password
             self._active_rule = self._automation.update(self._settings.rules, scenes, {
                 "on_ac": self._on_ac(reading), "battery_pct": reading.battery_pct, "game": self._games.running,
                 "time": datetime.now().strftime("%H:%M")})
@@ -625,7 +630,7 @@ class Controller:
             elif not self._cooling.coming and time.monotonic() >= self._mode_retry_at:
                 self._mode_retry_at = time.monotonic() + self._mode_pause
                 self._mode_pause *= 2  # TuneD crashes after about 85 switches
-                self._change("profile", self._cooling.base, lambda _error: None)
+                self._change("profile", self._mode_after or self._cooling.base, lambda _error: None)
 
     def _end_full_charge(self):
         """Put the limit back."""
@@ -647,6 +652,8 @@ class Controller:
         def finish(error):
             if self._pending.get(name) == value:
                 del self._pending[name]
+            if name == "profile" and not error:
+                self._mode_after = None
             if name == "charge_limit" and not error and self._settings.charge_full_once:
                 self._settings.charge_full_once = False
                 self.errors.pop("full_charge", None)
