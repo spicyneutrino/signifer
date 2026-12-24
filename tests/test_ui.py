@@ -840,16 +840,22 @@ if os.environ.get(INSIDE):
             spin(1000)
             tile, scroll = page._animation_tiles["ripple-own"], page.get_child()
             scroll.get_vadjustment().set_value(600)
-            spin(1000)
             self.assertGreater(scroll.get_vadjustment().get_value(), 0)
 
             def place():
                 return tile.compute_bounds(scroll)[1].get_y()
+
+            def drawn():
+                """Scrolling moves the tile only at the next frame, which a busy machine can take long to reach."""
+                in_page = tile.compute_bounds(scroll.get_child().get_child())[1].get_y()
+                return abs(in_page - scroll.get_vadjustment().get_value() - place()) < 1
+            self.wait_for(drawn)
             before, value = place(), scroll.get_vadjustment().get_value()
             tile.set_active(True)
             self.wait_for(lambda: scroll.get_vadjustment().get_value() != value)
             self.assertTrue(self.sees("Wave color"))
             spin(1500)  # the frame clock is slow without a viewer
+            self.wait_for(drawn)
             self.assertAlmostEqual(place(), before, delta=1)
 
         def test_refreshing_keeps_focus_and_scroll(self):
