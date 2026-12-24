@@ -6,7 +6,7 @@ The details behind the [README](../README.md).
   [updates](#updates), [before you uninstall](#before-you-uninstall)
 - **Everyday use:** [keyboard lighting](#keyboard-lighting), [games](#games), [command line](#command-line),
   [Quick Settings](#scenes-in-quick-settings)
-- **Optional extras:** [Smart Cooling](#smart-cooling), [advanced settings](#advanced-settings),
+- **Optional extras:** [running the setup scripts](#running-the-setup-scripts), [Smart Cooling](#smart-cooling), [advanced settings](#advanced-settings),
   [typing lights](#lighting-that-follows-your-typing)
 - **Reference:** [troubleshooting](#troubleshooting), [privacy and access](#privacy-and-access), [no warranty](#no-warranty)
 
@@ -37,7 +37,7 @@ Packages from `dnf`, `apt` and `makepkg` bring what they need. For `packaging/in
 | openSUSE Tumbleweed | `python3-gobject python3-gobject-Gdk typelib-1_0-Gtk-4_0 typelib-1_0-Adw-1 librsvg` |
 
 The tests pass on Fedora 45, Ubuntu 26.04, Debian 13 and Arch. On openSUSE, only the installer and the window were tried.
-Ubuntu 24.04 is not supported, because its libadwaita is too old.
+Ubuntu 24.04 is not supported, because its libadwaita is too old. Bluefin already has these packages.
 
 ## Installing
 
@@ -53,12 +53,14 @@ A package installs for every account:
 - Opening the window starts the service. To start it at each login, run `systemctl --user enable --now signifer`.
 - A copy from `packaging/install.sh` wins over the package. Remove that copy first with `packaging/uninstall.sh`, which
   keeps your settings.
-- The keyboard's udev rule, the Smart Cooling profiles and the Quick Settings extension are included. Each user still turns
-  on the last two. The other setup scripts are in `/usr/share/signifer`.
+- The Smart Cooling profiles and the Quick Settings extension are included, and each user still turns them on.
+- The [keyboard's udev rule](#the-keyboard-is-not-writable) is included too. It lets every program, also those of other
+  accounts, set the lighting.
 
 ### Arch
 
-Signifer is not in the AUR. Build the package in the unpacked source code, as your normal user, and do the same to upgrade:
+Signifer is not in the AUR. Unpack the [latest release](https://github.com/spicyneutrino/signifer/releases/latest) and build
+the package in that folder, as your normal user. Do the same to upgrade:
 
 ```sh
 cd packaging
@@ -67,7 +69,8 @@ makepkg -si
 
 ## Updates
 
-This is for copies made with `packaging/install.sh`. Packages update with your system and never go online by themselves.
+This is for copies made with `packaging/install.sh`. Packages never go online by themselves: `dnf` and `apt`
+update them with your system, and on Arch you build the new version.
 
 When there is a new version, Home shows **Update**. Press the row to see what changed, or the button to install it. Signifer
 then reopens, unless you closed the window or have a dialog open.
@@ -83,12 +86,13 @@ let new versions install by themselves.
 
 ## Before you uninstall
 
-Undo the parts you set up. The scripts are in `packaging` in the unpacked folder, or in `/usr/share/signifer` for a package.
+Undo the parts you set up. With a package, use `/usr/share/signifer/` instead of `packaging/`.
 
 | If you set up | Run |
 |---|---|
 | Advanced settings | `sudo packaging/setup-advanced.sh --remove`, which also resets them |
 | Typing lights | `sudo packaging/setup-typing.sh --remove` |
+| The private keyboard (`--private`) | `sudo packaging/setup-typing.sh --shared` |
 | Smart Cooling, without a package | `sudo packaging/setup-cooling.sh --remove` |
 | The udev rule, by hand | `sudo rm /etc/udev/rules.d/70-signifer.rules` |
 | Start at login, with a package | `systemctl --user disable signifer` |
@@ -168,6 +172,17 @@ gnome-extensions enable signifer@spicyneutrino.github.io
 
 It has been tested on GNOME 51. For GNOME 49 and 50, only the code it relies on was checked.
 
+## Running the setup scripts
+
+Smart Cooling, advanced settings and typing lights each have a setup script that runs as administrator. The commands below are
+for the unpacked folder. Use another path instead of `packaging/` in two cases:
+
+- **With a package:** `/usr/share/signifer/`
+- **After an update in the app:** `~/.local/share/signifer/`, because the unpacked folder is older
+
+Read a script before you run it. Any program running as you could change files in your home folder, so check again if you run
+it later. In a git checkout, `git status packaging` lists changes. It does not check `~/.local/share/signifer`.
+
 ## Smart Cooling
 
 Smart Cooling eases the CPU off when it stays hot, then returns to your power mode. On a Legion 5 16IRX9 in light use, the CPU
@@ -180,8 +195,7 @@ It needs two [TuneD profiles](../packaging/tuned). Packages include them. Otherw
 sudo packaging/setup-cooling.sh
 ```
 
-It only copies those two files to `/etc/tuned/profiles`. Any program running as you could change the files in this folder, so
-[check them again](#before-you-run-a-script-with-sudo) before you run it later.
+It only copies those two files to `/etc/tuned/profiles`.
 
 Then turn on Smart Cooling on the Power page. It pauses for 10 minutes when you change the mode outside Signifer, for example
 with Fn+Q. The laptop's own temperature protection always stays in charge.
@@ -196,12 +210,13 @@ sudo packaging/setup-advanced.sh
 ```
 
 - Each change asks for your password. The helper accepts only these settings, and only values the laptop allows.
-- Max Power and your own limits need the charger. They end when you unplug or choose a normal power mode.
+- Max Power and your own limits need the charger. They end when you unplug or choose a normal power mode. A rule leaves
+  them on, and sets only the rest of its scene.
 - **Reset Everything Here** puts all of them back.
 
 **In scenes:** set your limits in Advanced Settings, then edit the scene and turn on **Use My CPU and GPU Limits**. Picking the
 scene asks for your password, unless those limits are already in use. If they cannot be set, the rest of the scene still
-applies. A rule never asks, so it applies the scene without them. Limits already in use stay on.
+applies. A rule never asks, so it applies the scene without them.
 
 ## Lighting that follows your typing
 
@@ -228,8 +243,9 @@ roughly where each letter is.
 
 ### Stop programs from reading raw key presses
 
-This is separate from Signifer's reader. Bluefin lets every program you run read raw key presses, through
-`/usr/lib/udev/rules.d/92-viia.rules`. This command closes that for the built-in keyboard only:
+Signifer's reader cannot protect you from other programs. Bluefin lets every program you run read raw key presses, through
+`/usr/lib/udev/rules.d/92-viia.rules`. This command closes that for the built-in keyboard only, and also installs the
+reader:
 
 ```sh
 sudo packaging/setup-typing.sh --private
@@ -242,13 +258,7 @@ sudo packaging/setup-typing.sh --private
 - Programs that also read from this keyboard, such as OpenRGB, may no longer be able to control its lighting.
 - It has been checked only on the Legion 5 16IRX9 (`c994`). On other models, the keys may be on a device it does not cover.
 
-`--shared` undoes it, and `--remove` removes the reader.
-
-### Before you run a script with sudo
-
-Any program running as you could change files in your home folder, so check the scripts again if you run them later. In a git
-checkout, `git status packaging` lists changes. It does not check the installed copy in `~/.local/share/signifer`, which is
-the one the window shows commands for.
+`--shared` undoes the protection. `--remove` removes the reader and keeps the protection.
 
 ## Troubleshooting
 
@@ -290,7 +300,7 @@ for each change, after your password.
 
 | Where | What | Until |
 |---|---|---|
-| `~/.config/signifer`, readable only by your account | Settings, scenes, rules, animations, and when your last 14 longer sleeps on battery began and ended | `packaging/uninstall.sh --purge` |
+| `~/.config/signifer`, readable only by your account | Settings, scenes, rules, animations, and when your last 14 longer sleeps on battery began and ended | `packaging/uninstall.sh --purge`. With a package, delete the folder after removing it |
 | `~/.local/share/signifer` | The last update check and your choices about updates | You uninstall |
 | `/var/lib/signifer` | How Fn lock and USB charging were before you changed them | You reset them |
 | The system log | When the typing reader ran, and which advanced settings you changed | The system clears it. Uninstalling does not |

@@ -45,13 +45,13 @@ sudo dnf copr enable spicyneutrino/signifer
 sudo dnf install signifer
 ```
 
-On Bluefin, Silverblue and other image-based systems, use [the installer](#other-systems) instead.
+Then [turn on the service](#after-installing-a-package). On Bluefin, Silverblue and other image-based systems, use
+[the installer](#other-systems) instead.
 
 ### Debian 13 and Ubuntu 26.04
 
-On Ubuntu, change `Debian_13` in the first line to `xUbuntu_26.04`.
-
 ```sh
+# On Ubuntu 26.04, change Debian_13 in the next line to xUbuntu_26.04
 repo=https://download.opensuse.org/repositories/home:/spicyneutrino/Debian_13
 sudo wget -O /etc/apt/keyrings/signifer.asc $repo/Release.key
 echo "deb [signed-by=/etc/apt/keyrings/signifer.asc] $repo/ /" | sudo tee /etc/apt/sources.list.d/signifer.list
@@ -59,13 +59,24 @@ sudo apt update
 sudo apt install signifer
 ```
 
+Then [turn on the service](#after-installing-a-package). On Debian 13, the charge limit does not work, because its UPower is
+too old.
+
+### After installing a package
+
+Run this as your normal user, so Signifer also starts at each login:
+
+```sh
+systemctl --user enable --now signifer
+```
+
 ### Other systems
 
 You need Python 3.13, PyGObject 3.50, GTK 4.18 and libadwaita 1.7, or newer. The guide has the
-[package names](docs/guide.md#system-packages).
+[package names](docs/guide.md#system-packages). Ubuntu 24.04 is too old.
 
 1. Download `signifer-X.Y.Z.tar.gz` from the [latest release](https://github.com/spicyneutrino/signifer/releases/latest) and
-   unpack it.
+   unpack it. Keep the folder, because uninstalling needs it.
 2. In that folder, run this as your normal user, without `sudo`:
 
    ```sh
@@ -82,16 +93,20 @@ Paste this into a coding agent that can run commands on your laptop:
 Install Signifer on this laptop. It controls the keyboard lighting, power modes, battery and cooling of Lenovo
 Legion laptops.
 
-1. Read https://raw.githubusercontent.com/spicyneutrino/signifer/main/README.md and follow its Install section.
-2. Check /sys/class/dmi/id/product_name and /etc/os-release. If the laptop is not an 83DG, tell me that it is
-   untested and ask before you go on.
+1. Read these two pages, and follow the Install section of the first:
+   https://raw.githubusercontent.com/spicyneutrino/signifer/main/README.md
+   https://raw.githubusercontent.com/spicyneutrino/signifer/main/docs/guide.md
+2. Check /etc/os-release, /sys/class/dmi/id/product_name and whether Signifer is already installed. If it is
+   installed, or the laptop is not an 83DG and so untested, tell me and ask before you go on. If my system is
+   older than the README allows, stop and tell me. Do not upgrade Python or system libraries for this.
 3. Pick the method for my system. On an image-based system such as Bluefin or Silverblue, use packaging/install.sh
-   from the latest release. Do not layer the package.
-4. Show me every command that needs sudo, say what it does, and wait for my yes. Never ask me to paste my password
-   into the chat. Run packaging/install.sh without sudo.
+   from the latest release, and do not layer the package. Unpack it in a folder I can keep, and run it without sudo.
+4. Show me every command that needs sudo, say what it does, and wait for my yes. If you cannot enter a password, ask
+   me to run the command in my own terminal. Never ask me to paste my password into the chat.
 5. Do not run the optional setup scripts (setup-cooling.sh, setup-advanced.sh, setup-typing.sh). Only tell me what
    they add.
-6. Run "signifer status" and "signifer report" to check the result. Tell me what works, what is missing and how to
+6. After installing a package, turn on the service as the README says. Then run "signifer status" and "signifer
+   report". If the command is not found, use ~/.local/bin/signifer. Tell me what works, what is missing and how to
    uninstall it.
 ```
 
@@ -116,9 +131,11 @@ There is also a [`signifer` command](docs/guide.md#command-line) for scripts and
 
 ## Uninstall
 
-First undo any [optional setup](docs/guide.md#before-you-uninstall). Then use your package manager, or run
-`packaging/uninstall.sh` in the unpacked folder. Your settings stay in `~/.config/signifer`. Add `--purge` to that script to
-delete them too.
+1. Undo what you turned on. The guide has [the steps](docs/guide.md#before-you-uninstall), and a package always needs some.
+2. Use your package manager, or run `packaging/uninstall.sh` in the unpacked folder of the version you have. If that folder
+   is gone, download that [release](https://github.com/spicyneutrino/signifer/releases) again.
+
+Your settings stay in `~/.config/signifer`. `packaging/uninstall.sh --purge` deletes them too.
 
 ## Privacy
 

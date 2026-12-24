@@ -70,7 +70,7 @@ udevadm control --reload && udevadm trigger --subsystem-match=hidraw || :
 
 %files
 %license LICENSE THIRD-PARTY-NOTICES
-%doc README.md
+%doc README.md docs
 %{_bindir}/%{name}
 %{_datadir}/%{name}/
 %{_datadir}/applications/io.github.spicyneutrino.Signifer.desktop
