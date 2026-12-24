@@ -603,6 +603,7 @@ if os.environ.get(INSIDE):
             self.button_row("Check for Updates").emit("activated")
             self.wait_for(lambda: self.sees("• Faster <b>&"))
             self.assertTrue(self.sees("New in 99.0.0") and self.sees("Older news"))
+            self.wait_for(self.button_row("Update to 99.1.0").get_sensitive)
             self.button_row("Update to 99.1.0").emit("activated")
             self.assertTrue(self.sees("Signifer reopens by itself"))
             self.wait_for(lambda: not self.window.get_mapped())
@@ -646,6 +647,40 @@ if os.environ.get(INSIDE):
             self.wait_for(lambda: self.sees("No <network>"))
             self.assertTrue(self.button("Update").get_sensitive() and not app.restarting)
 
+        def test_update_whose_service_did_not_restart_is_explained_on_home(self):
+            self.offer_on_home(self.INSTALL + "; echo 'Log out and in again' >&2; exit 1")
+            self.button("Update").emit("clicked")
+            self.wait_for(lambda: self.sees("Log out and in again") and self.sees("Signifer 99.0.0 is installed"))
+            self.assertTrue(self.sees("GitHub sees your IP address, but") and not app.restarting)
+
+        def test_updater_that_prints_garbage_does_not_block_the_next_try(self):
+            self.offer_on_home(r"printf 'No \377 luck' >&2; exit 1")
+            self.button("Update").emit("clicked")
+            self.wait_for(lambda: self.sees("No \ufffd luck"))
+            self.assertTrue(self.button("Update").get_sensitive())
+
+        def test_copy_that_cannot_update_itself_offers_nothing_on_home(self):
+            folder = self.offer_on_home("")
+            (folder.parent / "systemd/user/signifer.service").unlink()
+            self.window.updates.look()
+            self.assertFalse(self.sees("is available"))
+
+        def test_first_check_that_fails_is_explained_on_home(self):
+            self.fake_systemctl(self.updatable(check="echo 'No network' >&2; exit 1"))
+            self.window.updates.look()
+            self.button("Turn On").emit("clicked")
+            self.assertFalse(self.button("No Thanks").get_sensitive())  # it is too late to say no here
+            self.wait_for(lambda: self.sees("No network"))
+            self.assertTrue(self.window.updates.daily)
+
+        def test_only_one_updater_runs_at_a_time(self):
+            folder = self.updatable(check="sleep .3")
+            self.window.updates.start("check")
+            self.window.updates.start("check")
+            self.wait_for(lambda: not self.window.updates.busy)
+            spin(400)
+            self.assertEqual((folder / ".updates/log").read_text(), "check\n")
+
         def test_home_asks_once_about_checking(self):
             question = "Check for updates once a day?"
             self.window.updates.look()
@@ -672,7 +707,7 @@ if os.environ.get(INSIDE):
             (folder / ".updates/found.json").write_text(json.dumps([{"version": "99.0.0", "notes": "", "signed": False}]))
             self.window._looked = 0
             self.wait_for(lambda: self.sees("Signifer 99.0.0 is available"))
-            self.button("What’s New").emit("clicked")
+            self.row("Signifer 99.0.0 is available").emit("activated")
             self.wait_for(lambda: self.sees("has no signed download yet, so Signifer cannot check who made it"))
             self.assertFalse([r for r in self.widgets(Adw.ButtonRow) if r.get_title().startswith("Update to")])
             self.set_version(folder, "99.0.0")
@@ -1693,6 +1728,16 @@ if os.environ.get(INSIDE):
                 return widget.measure(Gtk.Orientation.HORIZONTAL, -1)[0]
             for page, *_ in self.window._pages.values():
                 self.assertLessEqual(least(page), 360, page)
+            home, updates = self.window._pages["home"][0], self.window.updates
+            self.updatable()
+            updates.look()
+            self.wait_for(lambda: self.sees("Check for updates once a day?"))
+            self.assertLessEqual(least(home), 360)
+            self.offer_on_home("sleep .3; echo 'Could not reach GitHub. Check your internet connection' >&2; exit 1")
+            self.button("Update").emit("clicked")
+            self.assertLessEqual(least(home), 360)
+            self.wait_for(lambda: self.sees("Could not reach GitHub"))
+            self.assertLessEqual(least(home), 360)
             self.window.edit_animation()
             self.wait_for(self.dialog)
             self.frames()[0].set_expanded(True)

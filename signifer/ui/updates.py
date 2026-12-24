@@ -12,7 +12,7 @@ UPDATER = [sys.executable, "-m", "signifer.update"]
 PRIVACY = ("Checking asks GitHub which versions there are. GitHub sees your IP address, but nothing about you or "
            "your laptop is sent. An update is installed only if it is signed by Signifer’s maker. The text about what changed is not signed.")
 
-REOPENS = "Updating. Signifer reopens by itself when it is done"
+REOPENS = "Updating. Keep this window open, and Signifer reopens by itself"
 
 MOST_TEXT, LONGEST_RUN = 10_000, 40  # characters; laying out more, or one long word, freezes the window
 
@@ -50,10 +50,12 @@ class Updates:
 
     def look(self):
         """At files only."""
-        self.installed, self.releases, self.outdated = update.installed(), update.known(), update.outdated()
+        refusal = update.refusal()
+        self.installed, self.outdated = update.installed(), update.outdated()
+        self.releases = [] if refusal else update.known()
         self.offer = update.offered(self.releases)
         self.daily, self.unattended = update.checks_daily(), update.state_file("install").exists()
-        self.ask = not (self.daily or update.state_file("asked").exists() or update.refusal())
+        self.ask = not (self.daily or update.state_file("asked").exists() or refusal)
         try:
             self.checked = update.state_file("found.json").stat().st_mtime
         except OSError:
@@ -94,8 +96,12 @@ class Updates:
             return f"{what}: {error.strerror}"
 
     def _run(self, name, command, then=lambda: None):
+        if self.busy:
+            self.look()  # puts back the switch that was just changed
+            return
+
         def done(process, result):
-            _, _, error = process.communicate_utf8_finish(result)
+            error = process.communicate_finish(result)[2].get_data().decode(errors="replace")
             self.busy = None
             if not process.get_successful():
                 self.problem = (error.strip().splitlines() or ["The updater stopped"])[-1]
@@ -104,7 +110,7 @@ class Updates:
                 (self._reopen if name == "install" else then)()
         self.busy, self.problem = name, None
         try:
-            Gio.Subprocess.new(command, Gio.SubprocessFlags.STDERR_PIPE).communicate_utf8_async(None, None, done)
+            Gio.Subprocess.new(command, Gio.SubprocessFlags.STDERR_PIPE).communicate_async(None, None, done)
         except GLib.Error as error:
             self.busy, self.problem = None, error.message
         self.look()
@@ -117,16 +123,20 @@ class UpdateCard(Adw.PreferencesGroup):
         super().__init__()
         self._window, self._updates, self._setup = window, window.updates, {}
         updates = self._updates
+        self._failed, _ = self._row("dialog-warning-symbolic", ("Updates", window.show_updates))
         self._ask, self._turn_on = self._row(
             "software-update-available-symbolic", ("Turn On", lambda: updates.answer(True)))
         self._ask.set_title("Check for updates once a day?")
-        no = Gtk.Button(icon_name="window-close-symbolic", tooltip_text="No Thanks", valign=Gtk.Align.CENTER,
-                        css_classes=["flat"])
-        no.connect("clicked", lambda _: updates.answer(False))
-        self._ask.add_suffix(no)
-        self._new, _, self._install = self._row(
-            "software-update-available-symbolic", ("What’s New", window.show_updates),
-            ("Update", lambda: updates.start("install", updates.offer)))
+        self._ask.set_subtitle("GitHub sees your IP address, but nothing about you is sent")
+        self._no = Gtk.Button(icon_name="window-close-symbolic", tooltip_text="No Thanks", valign=Gtk.Align.CENTER,
+                              css_classes=["flat"])
+        self._no.update_property([Gtk.AccessibleProperty.LABEL], ["No Thanks"])
+        self._no.connect("clicked", lambda _: updates.answer(False))
+        self._ask.add_suffix(self._no)
+        self._new, self._install = self._row(
+            "software-update-available-symbolic", ("Update", lambda: updates.start("install", updates.offer)))
+        self._new.set_activatable(True)  # a second button would not fit a narrow window with large text
+        self._new.connect("activated", lambda _: window.show_updates())
         self._install.add_css_class("suggested-action")
         self._restart, _ = self._row("view-refresh-symbolic", ("Restart", window.restart))
         self._restart.set_subtitle("This window still runs the version from before")
@@ -144,20 +154,26 @@ class UpdateCard(Adw.PreferencesGroup):
         return row, *made
 
     def _show(self):
-        updates = self._updates
+        updates, problem = self._updates, self._updates.problem or ""
+        if problem and problem != self._failed.get_title():
+            self._window.say(problem)
+        self._failed.set_title(problem)
+        self._failed.set_visible(bool(problem))
         self._new.set_visible(bool(updates.releases))
         if updates.releases:
             self._new.set_title(f"Signifer {updates.offer or updates.releases[0]['version']} is available")
-        self._new.set_subtitle(REOPENS if updates.busy == "install" else updates.problem or "")
+        about = REOPENS if updates.busy == "install" else "Press to see what’s new"
+        if about == REOPENS != self._new.get_subtitle():
+            self._window.say(REOPENS)
+        self._new.set_subtitle(about)
         self._install.set_visible(bool(updates.offer))
         self._ask.set_visible(updates.ask and not updates.releases)
-        self._ask.set_subtitle(updates.problem or "GitHub sees your IP address, but nothing about you is sent")
-        for button in (self._install, self._turn_on):
+        for button in (self._install, self._turn_on, self._no):
             button.set_sensitive(not updates.busy)
         self._restart.set_visible(updates.installed != __version__)
         self._restart.set_title(f"Signifer {updates.installed} is installed")
         match_rows(self._setup, updates.outdated, self._add_setup, self.remove)
-        self.set_visible(bool(updates.releases or updates.outdated or self._ask.get_visible() or self._restart.get_visible()))
+        self.set_visible(bool(problem or updates.releases or updates.outdated or self._ask.get_visible() or self._restart.get_visible()))
 
     def _add_setup(self, item):
         name, command = item
