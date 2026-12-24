@@ -156,19 +156,38 @@ class OverlapTest(ControllerCase):
         waiting[0](None)
         self.assertEqual(asked, ["balanced"])
 
-    def test_ending_max_power_is_tried_again(self):
-        c, asked, answers = self.started(), [], ["busy", None]
-        self.read(on_ac=False, firmware_profile="max-power")
-        self.power.set_profile = lambda profile, done: (asked.append(profile), done(answers.pop(0)))
+    def test_ending_max_power_is_tried_once_a_minute_until_the_firmware_did_it(self):
+        for answer in ("busy", None):
+            with self.subTest(answer):
+                self.setUp()
+                c, asked, now = self.started(), [], [1e9]
+                self.read(on_ac=False, firmware_profile="custom")
+                self.power.set_profile = lambda profile, done: (asked.append(profile), done(answer))
+                with patch("time.monotonic", lambda: now[0]):
+                    c.set_condition("battery", True)
+                    for _ in range(10):
+                        c.power_changed()
+                    self.assertEqual(asked, ["balanced"])
+                    now[0] += 61
+                    c.power_changed()
+                    self.assertEqual(asked, ["balanced"] * 2)
+                    self.read(on_ac=False, firmware_profile="balanced")
+                    c.tick()
+                    self.assertFalse(c._timer)
+
+    def test_no_timer_on_battery_without_a_known_mode(self):
+        self.power.profile = self.power.tuned = None
+        self.advanced.values["supported"] = False
+        c = self.started()
+        self.read(on_ac=False, firmware_profile=None)
         c.set_condition("battery", True)
         c.power_changed()
-        c.power_changed()
-        self.assertEqual(asked, ["balanced", "balanced"])
+        self.assertFalse(c._timer)
 
     def test_ending_max_power_waits_for_the_firmware_and_is_tried_again_by_itself(self):
-        c, asked, answers = self.started(), [], ["busy", None]
+        c, asked = self.started(), []
         self.read(on_ac=False, firmware_profile=None)
-        self.power.set_profile = lambda profile, done: (asked.append(profile), done(answers.pop(0)))
+        self.power.set_profile = lambda profile, done: (asked.append(profile), done("busy"))
         c.set_condition("battery", True)
         self.assertTrue(c._timer)
         self.read(on_ac=False, firmware_profile="custom")
@@ -177,6 +196,7 @@ class OverlapTest(ControllerCase):
         self.assertEqual(asked, ["balanced"])
         with patch("signifer.service.controller.time.monotonic", lambda: time.time() + 1e9):
             c.tick()
+            self.read(on_ac=False, firmware_profile="balanced")
             c.tick()
         self.assertEqual((asked, c._timer), (["balanced"] * 2, 0))
 
@@ -337,6 +357,76 @@ class OverlapTest(ControllerCase):
         self.elsewhere(profile="balanced")
         self.assertEqual((self.power.profile, json.loads(self.path.read_text())["held"]), ("performance", None))
 
+    def test_full_charge_is_remembered_until_the_limit_is_seen_again(self):
+        c = self.started()
+
+        def vanish(_enabled, done):
+            self.power.charge_limit = None
+            done("The battery is no longer available")
+        with patch.object(self.power, "set_charge_limit", vanish):
+            c.set_charge_full_once(True, lambda error: self.assertIn("no longer", error))
+        self.assertTrue(json.loads(self.path.read_text())["charge_full_once"])
+        self.power.charge_limit = False
+        c.tick()
+        self.assertTrue(self.power.charge_limit)
+        self.assertFalse(json.loads(self.path.read_text())["charge_full_once"])
+
+    def test_value_changed_back_before_the_first_look_stays(self):
+        self.power.profile = self.power.tuned = "performance"
+        c = self.controller = self.started()
+        c.set_scenes([{"id": "a", "name": "A", "profile": "balanced", "refresh_hz": 60, "charge_limit": False}])
+        c.set_rules([{"trigger": "game", "scene": "a"}])
+        self.game(True)
+        self.elsewhere(profile="performance", refresh_hz=165, charge_limit=True)
+        self.elsewhere(profile="balanced", refresh_hz=60, charge_limit=False)
+        self.game(False)
+        self.assertEqual((self.power.profile, self.display.refresh_hz, self.power.charge_limit), ("balanced", 60, False))
+
+    def test_rule_that_starts_while_a_mode_is_held_waits_for_the_users(self):
+        c = self.controller = self.started()
+        c.set_rules([GAMING])
+        self.power.holds, self.power.profile = True, "power-saver"
+        self.power.tuned = None
+        self.game(True)
+        self.assertEqual(self.power.profile, "power-saver")
+        self.power.holds = False
+        self.elsewhere(profile="balanced")
+        self.assertEqual(self.power.profile, "performance")
+        self.game(False)
+        self.assertEqual(self.power.profile, "balanced")
+
+    def test_refused_rate_does_not_cancel_the_one_that_waits(self):
+        c = self.started()
+        c.set_rules([{"trigger": "game", "scene": "travel"}])
+        self.display.refresh_hz = None
+        self.game(True)
+        works = self.refuse(self.display, "set_refresh")
+        c.set_refresh(165, lambda error: self.assertEqual(error, "busy"))
+        works()
+        self.display.refresh_hz = 165
+        c.tick()
+        self.assertEqual(self.display.refresh_hz, 60)
+
+    def test_limits_that_are_not_offered_leave_cooling_alone(self):
+        self.power.profile = self.power.tuned = "performance"
+        c, answers = self.started(), []
+        c._cooling._level, c._cooling._want = "signifer-warm", "performance"
+        c._cooling._next()
+        c.set_advanced({"mode": "custom", "limits": {"ppt_pl1_spl": 999}}, answers.append)
+        self.assertIn("does not offer", answers[0])
+        self.assertEqual(self.power.tuned, "signifer-warm")
+
+    def test_rule_that_ended_is_undone_even_if_the_next_cannot_be_saved(self):
+        c = self.started()
+        c.set_scenes([{"id": "a", "name": "A", "profile": "power-saver"}, {"id": "b", "name": "B", "refresh_hz": 60}])
+        c.set_rules([{"trigger": "ac", "scene": "a"}, {"trigger": "game", "scene": "b"}])
+        self.assertEqual(self.power.profile, "power-saver")
+        with self.full_disk():
+            self.game(True)
+            self.assertEqual((self.power.profile, self.display.refresh_hz), ("balanced", 165))
+        c.tick()
+        self.assertEqual((self.display.refresh_hz, c.state()["errors"]), (60, {}))
+
     def test_rule_waits_for_a_record_and_ends_without_one(self):
         c = self.started()
         c.set_rules([GAMING])
@@ -476,12 +566,13 @@ class OverlapTest(ControllerCase):
         self.path.parent.mkdir()
         self.path.write_text('{"future": 1}')
         self.path.chmod(0)
-        c = self.make()
-        self.assertIn("config", c.state()["errors"])
+        c, answers = self.started(), []
         c.set_lighting(RED)
-        kept = self.path.with_name("config.json.bad")
-        kept.chmod(0o600)
-        self.assertEqual(kept.read_text(), '{"future": 1}')
+        self.assertIn("could not be read", c.state()["errors"]["config"])
+        c.restore(answers.append)
+        self.assertIn("could not be read", answers[0])
+        self.path.chmod(0o600)
+        self.assertEqual((self.path.read_text(), len(list(self.path.parent.iterdir()))), ('{"future": 1}', 1))
 
     def test_impossible_refresh_rate_is_rejected(self):
         c = self.started()

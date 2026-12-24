@@ -1,5 +1,6 @@
 import unittest
 from dataclasses import replace
+from unittest.mock import patch
 
 from signifer.model import Builtin, Off, Rule, Scene, scene_from_dict, scene_to_dict
 from signifer.service.automation import Automation
@@ -219,8 +220,13 @@ class AutomationTest(unittest.TestCase):
         self.laptop.error = "busy"
         self.see(GAME)
         self.assertIsNotNone(self.automation.held)
+        asked = len(self.laptop.applied)
+        for _ in range(5):
+            self.see(GAME)
+        self.assertEqual(len(self.laptop.applied), asked)  # TuneD does not survive many switches
         self.laptop.error = None
-        self.see(GAME)
+        with patch("time.monotonic", lambda: 1e9):
+            self.see(GAME)
         self.has()
         self.assertIsNone(self.automation.held)
 

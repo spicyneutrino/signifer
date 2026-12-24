@@ -439,7 +439,8 @@ class ControllerTest(ControllerCase):
         self.play(c, False)
         self.assertIn("rules", c.state()["errors"])
         self.power.set_profile = working
-        c.tick()
+        with patch("time.monotonic", lambda: 1e9):
+            c.tick()
         self.assertEqual((self.power.profile, c.state()["errors"]), ("balanced", {}))
         self.assertIsNone(json.loads(self.path.read_text())["held"])
 

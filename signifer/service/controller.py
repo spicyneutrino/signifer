@@ -14,7 +14,7 @@ from . import config
 from .advanced import MODES, arguments
 from .alerts import Alerts
 from .automation import Automation
-from .cooling import FIRMWARE, Cooling
+from .cooling import FIRMWARE, RETRY_S, Cooling
 from .lights import Lights
 from .power import NEWER
 
@@ -24,7 +24,6 @@ TICK_S = 5
 GPU_USERS_S = 10  # finding them takes about 40 ms, so not at every look
 GAME_S = 2  # without a new picture, a game is over
 READY_S = 10  # how long giving everything back waits for the hardware to be known
-MODE_RETRY_S = 60
 NOT_SAVED = "Nothing was changed, because your own settings could not be saved to give them back later"
 NOT_GIVEN_BACK = "Some settings cannot be changed now, so they were not given back"
 
@@ -46,12 +45,14 @@ class Controller:
         self._settings = settings
         self._saved: str | None = None  # what the file holds
         self._unsaved = False  # the last try to save failed
+        self._unreadable = isinstance(problem, OSError)  # the file stays as it is, and nothing is saved
         self._damaged = problem is not None  # the file must be kept under another name before a save replaces it
         self._kept: Path | None = None
-        if problem:
-            what = "were damaged" if isinstance(problem, ValueError) else "could not be read"
+        if self._unreadable:
+            self.errors["config"] = f"Settings could not be read, so changes are not saved: {problem}"
+        elif problem:
             # Saved now, because they may hold what still has to be given back.
-            self.errors["config"] = f"Settings {what}: {problem}. " + (
+            self.errors["config"] = f"Settings were damaged: {problem}. " + (
                 f"The old ones are now in {self._kept}" if self._write() else self.errors["config"])
         self._animations = animations | {a.id: gallery.own(a) for a in settings.animations}  # shared with Lights
         self._player = player
@@ -112,7 +113,9 @@ class Controller:
                 problems.append(error)
             if not waiting:
                 self._keep_held()
-                if self._automation.held and not problems:
+                if self._unreadable:
+                    problems.append(self.errors["config"])
+                elif self._automation.held and not problems:
                     problems.append(NOT_GIVEN_BACK)
                 self._cooling.release(lambda error: done("; ".join(problems + [error] * bool(error)) or None))
         if self._settings.charge_full_once:
@@ -247,11 +250,10 @@ class Controller:
             raise ValueError("The charge limit is already off")
 
         def finish(error):
-            if error:
-                self._limit_due = not enabled  # it has to come back, so the tick tries again
-            else:
+            self._limit_due = bool(error)  # it has to come back, so the tick tries again
+            if not error:
                 self.errors.pop("full_charge", None)
-            if bool(error) == enabled:
+            if self._power.charge_limit:  # only once it is really back
                 self._settings.charge_full_once = False
             self._save()
             self._run_timer()
@@ -282,10 +284,14 @@ class Controller:
         """chosen is what the user had picked when asking for this."""
         if self._cooling.held_off:
             return done("Another change is still waiting for a password")
+        limits = self._advanced.state()["limits"]
+        if any(name not in limits or not limits[name]["min"] <= value <= limits[name]["max"]
+               for name, value in data.get("limits", {}).items()):
+            return done("This laptop does not offer those CPU and GPU limits")
 
         def finish(error):
             self._cooling.held_off = False
-            self._mode_due = True  # the charger may have gone while the password was asked
+            self._mode_due, self._mode_retry_at = True, 0.0  # the charger may have gone while the password was asked
             self._run_timer()
             if not error and "mode" in data and self._chosen != chosen and (newer := self._current().profile):
                 return self._change("profile", newer, lambda error: done(error or NEWER))
@@ -401,6 +407,7 @@ class Controller:
             waiting -= 1
             if error:
                 problems.append(error)
+            self._automation.see(self._settled())
             if not waiting:
                 done("; ".join(problems) or None)
 
@@ -438,7 +445,7 @@ class Controller:
 
     def _claiming(self, name: str, value: object, done: Done) -> Done:
         """done, for a value the user chose: it stays when a rule ends, unless it could not be set."""
-        before = self._automation.held
+        before, due = self._automation.held, self._automation.due
         self._claim(**{name: value})  # now, because a rule can start or end before it is in place
 
         def finish(error):
@@ -446,6 +453,7 @@ class Controller:
             if error and before and held and getattr(held[1], name) == value:  # not after a newer choice
                 self._automation.held = tuple(replace(scene, **{name: getattr(old, name)})
                                               for scene, old in zip(held, before))
+                self._automation.due |= due & {name}
                 self._keep_held()
             done(error)
         return finish
@@ -476,8 +484,8 @@ class Controller:
     def _current(self) -> Scene:
         """What the user has now, counting changes that are still on their way."""
         profile = self._cooling.coming or self._power.lasting_profile
-        # power-profiles-daemon does not say which mode returns after a hold, so a rule cannot be judged until then.
-        if not profile and not (self._power.holds and self._automation.held):
+        # power-profiles-daemon does not say which mode returns after a hold, so the user's is unknown until then.
+        if not profile and not self._power.holds:
             profile = self._cooling.base
         return replace(self._observed(), **({"profile": profile} | self._pending))
 
@@ -512,7 +520,7 @@ class Controller:
                 self._cooling.power_source_changed()
             if active and not self._on_battery:
                 self._limit_due = self._settings.charge_full_once
-                self._mode_due = True
+                self._mode_due, self._mode_retry_at = True, 0.0
             self._on_battery = active
             self._end_unplugged_mode()
             self._evaluate()
@@ -530,11 +538,10 @@ class Controller:
 
     def tick(self) -> bool:
         """Every 5 s, only while something in _run_timer needs it."""
-        on_ac = self._sensors.read().on_ac
-        if self._charger_unwatched and on_ac is not None and self._on_battery in (None, on_ac):
+        if self._charger_unwatched and (on_ac := self._sensors.read().on_ac) is not None \
+                and self._on_battery in (None, on_ac):
             self.set_condition("battery", not on_ac)
-        if time.monotonic() >= self._mode_retry_at:
-            self._end_unplugged_mode()
+        self._end_unplugged_mode()
         self._automation.notice(self._settled())
         self._evaluate()
         return GLib.SOURCE_CONTINUE
@@ -580,14 +587,12 @@ class Controller:
         """Max Power and Custom are only for the charger. Waits until the user's own mode is known."""
         if self._mode_due and self._on_battery and self._cooling.base:
             firmware = self._sensors.read().firmware_profile
-            # Other laptops may never name a mode, and have none of these.
-            self._mode_due = firmware is None and self._advanced.state()["supported"]
-            if firmware in MODES:
-                def finish(error):
-                    self._mode_due = bool(error)
-                    self._mode_retry_at = time.monotonic() + MODE_RETRY_S
-                    self._run_timer()
-                self._change("profile", self._cooling.base, finish)
+            if firmware not in MODES:
+                # Other laptops may never name a mode, and have none of these.
+                self._mode_due = firmware is None and self._advanced.state()["supported"]
+            elif not self._cooling.coming and time.monotonic() >= self._mode_retry_at:
+                self._mode_retry_at = time.monotonic() + RETRY_S
+                self._change("profile", self._cooling.base, lambda _error: None)
 
     def _end_full_charge(self):
         """Put the limit back."""
@@ -662,7 +667,7 @@ class Controller:
         settings = self._settings
         # A held scene without rules still has to be undone once.
         needed = bool(settings.rules or settings.alerts or settings.charge_full_once or settings.held
-                      or self._on_battery and self._mode_due or self._charger_unwatched)
+                      or self._on_battery and self._mode_due and self._cooling.base or self._charger_unwatched)
         if needed and not self._timer:
             self._timer = GLib.timeout_add_seconds(TICK_S, self.tick)
         elif not needed and self._timer:
@@ -680,6 +685,9 @@ class Controller:
         return not self._unsaved
 
     def _write(self) -> bool:
+        if self._unreadable:
+            self._unsaved = True
+            return False
         text = config.dump(self._settings)
         before, self._unsaved = self._unsaved, False
         if text == self._saved:
