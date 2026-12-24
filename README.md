@@ -2,8 +2,6 @@
 
 # Signifer
 
-Created in [T3 Code](https://t3.codes).
-
 Controls for Lenovo Legion laptops: a GNOME app for the Legion 5 16IRX9, with a small background service that does the work.
 Animations, cooling and rules keep working after you close the window.
 
@@ -231,6 +229,8 @@ To remove the cooling profiles, run `sudo packaging/setup-cooling.sh --remove`.
 If you added the udev rule, remove it with `sudo rm /etc/udev/rules.d/70-signifer.rules`.
 
 ## Development
+
+To help, read [CONTRIBUTING.md](CONTRIBUTING.md) first.
 
 Run the tests:
 
