@@ -1,0 +1,14 @@
+#!/usr/bin/make -f
+# The openSUSE Build Service uses this folder to build for Debian and Ubuntu. build-deb.sh makes the package.
+version := $(shell sed -n 's/^__version__ = "\(.*\)"$$/\1/p' signifer/__init__.py)
+
+build build-arch build-indep binary-arch:
+
+clean:
+	rm -f debian/files
+
+binary binary-indep:
+	cd .. && "$(CURDIR)/packaging/build-deb.sh"
+	echo "signifer_$(version)_all.deb utils optional" > debian/files
+
+.PHONY: build build-arch build-indep binary binary-arch binary-indep clean
