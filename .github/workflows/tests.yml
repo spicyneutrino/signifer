@@ -33,4 +33,4 @@ jobs:
           cd /home/tester/signifer
           runuser -u tester -- env HOME=/home/tester XDG_RUNTIME_DIR=/run/user/tester tests/run.sh 2>&1 | tee /tmp/tests.log
           # A skipped test means something is missing here, so only plain OKs pass.
-          ! grep -v ': OK$' /tmp/tests.log
+          ! grep -vE '^Running|: OK$' /tmp/tests.log
