@@ -13,6 +13,7 @@ from unittest import mock
 from gi.repository import GLib
 
 from signifer.model import Animated, Builtin, HardwareError, Off, Reading
+from signifer.service.animations import ANIMATIONS
 from signifer.service.keyboard import encode
 from signifer.service.lights import Lights
 from signifer.service.live import RATE, ZONES, Levels, Recorder, battery, music, temperature
@@ -311,6 +312,20 @@ class MusicTest(unittest.TestCase):
     def test_reports_a_recorder_that_dies_while_it_rests(self):
         with self.assertLogs(level="WARNING"):
             self.rests("time.sleep(.03)", "", lambda lights, _dark: lights.error)
+
+    def test_does_not_listen_while_the_lock_is_unsure_but_others_run(self):
+        lights = self.lights(self.music("play(999)"))
+        lights._animations["aurora"] = ANIMATIONS["aurora"]
+        lights.set_condition("unsure", True)
+        lights.set(Animated("aurora"))
+        self.assertEqual(lights.paused, [])
+        lights.set(Animated("music"))
+        self.assertEqual(lights.paused, ["unsure"])
+        later = time.monotonic() + .3
+        self.wait_for(lambda: time.monotonic() > later)
+        self.assertEqual(self.pids(), [])
+        lights.set_condition("unsure", False)
+        self.wait_for(self.pids)
 
     def test_does_not_start_when_chosen_while_locked(self):
         lights = self.lights(self.music("play(999)"))

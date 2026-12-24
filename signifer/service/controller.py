@@ -461,7 +461,7 @@ class Controller:
         self._evaluate()
 
     def set_condition(self, name: str, active: bool) -> None:
-        """name is "battery", "idle" or "locked"."""
+        """name is "battery", "idle", "locked" or "unsure"."""
         self._lights.set_condition(name, active)
         if name == "battery":
             if self._on_battery not in (None, active):

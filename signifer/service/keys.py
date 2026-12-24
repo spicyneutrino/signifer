@@ -224,7 +224,7 @@ def typing(keys: Keys, clock=time.monotonic) -> tuple[Animation, ...]:
             if keys.failure:
                 raise HardwareError(keys.failure)
             return draw()
-        return Animation(id, name, 30, render, lambda: keys.start(press), keys.stop, still=still)
+        return Animation(id, name, 30, render, lambda: keys.start(press), keys.stop, listens=True, still=still)
 
     def waves(id, name, make, recolor=None, **rise):
         found = Waves(clock, **rise)

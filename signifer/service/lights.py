@@ -36,6 +36,8 @@ class Lights:
         ignored = {"battery"} if not self._pause_on_battery else set()
         if animation.live:
             ignored.add("idle")  # listening to music is not being away
+        if not animation.listens:
+            ignored.add("unsure")
         return sorted(self._conditions - ignored)
 
     def set(self, lighting: Lighting) -> None:
@@ -78,7 +80,7 @@ class Lights:
                 self.resend()
 
     def set_condition(self, name: str, active: bool) -> None:
-        """name is "battery", "idle" or "locked"."""
+        """name is "battery", "idle", "locked", or "unsure" while nobody can say whether the screen is locked."""
         (self._conditions.add if active else self._conditions.discard)(name)
         self._player.set_paused(bool(self.paused))
 

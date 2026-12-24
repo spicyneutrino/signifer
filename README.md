@@ -219,7 +219,8 @@ What keeps it from being a keylogger:
   Connecting again, or several times at once, gets no more.
   It never sends, stores or logs a key.
 - For the number row it sends a random quarter, so it cannot help anyone guess a PIN.
-- The app connects only while such a lighting shows, and disconnects when the screen locks on GNOME or KDE.
+- The app connects only while such a lighting shows, and disconnects when the screen locks on GNOME or KDE, or when
+  they do not say whether it is locked. Other desktops do not tell the app about the lock.
   `journalctl -u signifer-typing` lists every time the reader ran.
 - Only your user can connect. It runs without root, network or access to your files, and only root can change it.
 
