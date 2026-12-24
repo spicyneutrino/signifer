@@ -31,6 +31,8 @@ To upgrade, use [Updates](#updates) in the main menu, or run the same command in
 the folder of a newer version.
 Files go in `~/.local/share` and `~/.local/bin`, and the service starts each time you log in.
 
+There are also [packages](#as-a-package) for Fedora, Debian, Ubuntu and Arch.
+
 ## What it does
 
 ![The Keyboard page, with the four zones lit in blue, dark blue, teal and green by the Aurora animation](assets/screenshots/keyboard.png)
@@ -112,13 +114,15 @@ While an animation runs, it replaces anything you choose with Fn+Space.
 ### As a package
 
 A package installs Signifer for every account. All of them were tried in containers with simulated hardware, not on
-a laptop. They are not signed and do not update themselves: to upgrade, install the newer one the same way.
+a laptop. On Fedora, new versions come with your system updates. The other packages are not signed and do not update
+themselves: to upgrade, install the newer one the same way.
 
-**Fedora 45:** download the RPM from the [latest release](https://github.com/spicyneutrino/signifer/releases/latest). Plain
-`rpm` refuses it because it is not signed, so use `dnf`. It has not been tried with `rpm-ostree`.
+**Fedora 44 and 45:** from [Fedora COPR](https://copr.fedorainfracloud.org/coprs/spicyneutrino/signifer/), which builds
+and signs it. It has not been tried with `rpm-ostree`.
 
 ```sh
-sudo dnf install ./signifer-*.noarch.rpm
+sudo dnf copr enable spicyneutrino/signifer
+sudo dnf install signifer
 ```
 
 **Debian 13 and Ubuntu 26.04:** in the unpacked source code, as your normal user:
