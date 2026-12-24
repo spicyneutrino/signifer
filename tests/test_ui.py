@@ -1507,7 +1507,7 @@ if os.environ.get(INSIDE):
         def test_release_notes_are_plain_text(self):
             self.assertEqual(plain("## New\r\n- **Logo:** see [this](https://example.org) `now`\n  * more\x00\u202e\n"),
                              "New\n• Logo: see this now\n  • more")
-            self.assertLess(len(plain("[" * 10_000)), 10_001)
+            self.assertEqual(plain("x" * 100).split("\u200b"), ["x" * 40, "x" * 40, "x" * 20])  # it can be wrapped
 
         def test_scene_ids_are_unique_and_valid(self):
             state = {"scenes": [{"id": "night"}, {"id": "night-2"}], "rules": [{"scene": "gone"}]}

@@ -56,6 +56,13 @@ class SceneLimitsTest(ControllerCase):
         self.assertFalse(c.state()["busy"])
         self.assertEqual((self.answers, self.modes), ([None], ["performance"]))
 
+    def test_a_slow_screen_counts_as_busy(self):
+        c, slow = self.started(), Slow(self.display, "set_refresh")
+        c.set_refresh(60, self.answers.append)
+        self.assertTrue(c.state()["busy"])
+        slow.finish()
+        self.assertFalse(c.state()["busy"])
+
     def test_limits_wait_until_the_power_mode_is_in_place(self):
         c, slow = self.started(), Slow(self.power, "set_profile")
         c.apply_scene("play", self.answers.append)
