@@ -125,8 +125,8 @@ class Cooling:
         self._seen = profile, tuned
         if self._ready:
             busy = self._switching or self._level or tuned in COOLING
-            if new and self._want is None:
-                self._want = profile
+            if new and (self._want is None or self._power.holds):
+                self._want = self.coming or profile  # nobody chose a mode that is only held
             elif new and profile != self._switching and (busy or profile != self._want):
                 self._picked_elsewhere(profile)
             elif self._level and not self._switching and tuned is not None and tuned not in COOLING:
@@ -204,7 +204,7 @@ class Cooling:
         return now - self._since.setdefault(name, now) >= seconds
 
     def _raise(self, level, now):
-        self._want = self.base
+        self._want = self._power.lasting_profile or self.base
         if not self._note(self._want):  # a crash would leave the laptop cooled
             self._note(None)
             self._failure, self._retry_at = NOT_SAVED, now + RETRY_S
@@ -248,7 +248,7 @@ class Cooling:
                 (target, done), self._choice = self._choice, None
             elif self._level:
                 target = self._level if tuned not in (None, self._level) else None
-            elif tuned in COOLING:
+            elif tuned in COOLING and not self._power.holds:  # a mode that is held is on its way already
                 target = self._want or "balanced"
             elif self._ready and self._want and profile not in (None, self._want):
                 target = self._want

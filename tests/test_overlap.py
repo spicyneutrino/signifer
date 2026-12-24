@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from gi.repository import GLib
 
-from signifer.model import lighting_from_dict
+from signifer.model import HardwareError, lighting_from_dict
 from signifer.service import cooling
 from tests.test_controller import AURORA, RED, ControllerCase
 
@@ -184,6 +184,7 @@ class OverlapTest(ControllerCase):
         c.set_rules([GAMING])
         self.game(True)
         c.set_advanced({"mode": "max-power"}, self.assertIsNone)
+        self.read(firmware_profile="max-power")
         self.power.set_profile = lambda profile, done: self.fail(f"{profile} would end Max Power")
         self.game(False)
         self.assertEqual(self.advanced.values["mode"], "max-power")
@@ -302,6 +303,109 @@ class OverlapTest(ControllerCase):
                 c.set_condition("battery", True)
                 self.assertEqual(self.power.profile, "balanced")
 
+    def test_users_own_mode_returns_after_max_power_from_a_rule_and_a_restart(self):
+        c = self.started()
+        c.set_rules([GAMING])
+        self.game(True)
+        c.set_advanced({"mode": "max-power"}, self.assertIsNone)
+        self.read(firmware_profile="max-power")
+        c = self.started()
+        self.game(False)
+        c.tick()
+        self.assertEqual(self.power.profile, "performance")  # Max Power goes on
+        self.read(on_ac=False, firmware_profile="max-power")
+        c.set_condition("battery", True)
+        self.assertEqual(self.power.profile, "balanced")
+
+    def test_mode_picked_during_the_password_prompt_of_a_reset_stays(self):
+        c, waiting = self.started(), []
+        self.advanced.change = lambda _data, done: waiting.append(done)
+        c.set_advanced({"reset": True}, self.assertIsNone)
+        slow = Slow(self.power, "set_profile")
+        c.set_profile("power-saver", self.assertIsNone)
+        waiting[0](None)
+        slow.finish()
+        self.assertEqual(self.power.profile, "power-saver")
+
+    def test_scene_picked_while_its_mode_is_held_makes_that_mode_the_users(self):
+        c, asked = self.started(), []
+        self.power.holds, self.power.lasting_profile = True, "balanced"  # GNOME's low battery saver
+        self.power.profile = self.power.tuned = "power-saver"
+        c.power_changed()
+        self.power.set_profile = lambda profile, done: (asked.append(profile), done(None))
+        c.apply_scene("travel", self.assertIsNone)
+        self.assertEqual(asked, ["power-saver"])
+
+    def test_cooling_leaves_a_mode_that_a_program_holds(self):
+        self.power.profile = self.power.tuned = "performance"
+        c, asked = self.started(), []
+        c._cooling._level, c._cooling._want = "signifer-warm", "performance"
+        c._cooling._next()
+        real = self.power.set_profile
+        self.power.set_profile = lambda profile, done: (asked.append(profile), real(profile, done))
+        self.power.holds, self.power.lasting_profile = True, "performance"
+        self.power.profile = "power-saver"
+        c.power_changed()
+        self.power.tuned = "power-saver"
+        c.power_changed()
+        self.power.holds, self.power.lasting_profile = False, None
+        c.power_changed()
+        self.power.profile = self.power.tuned = "performance"
+        c.power_changed()
+        self.assertEqual((asked, c.state()["profile"]), ([], "performance"))
+
+    def test_cooling_that_ends_a_held_mode_gives_back_the_users(self):
+        c, now = self.started(), [0.0]
+        c.set_cooling(True)
+        self.addCleanup(c.set_cooling, False)
+        c._cooling._clock = lambda: now[0]
+        self.power.holds, self.power.lasting_profile = True, "balanced"
+        self.power.profile = self.power.tuned = "performance"
+        c.power_changed()
+        self.read(cpu_c=90, firmware_profile="performance")
+        for now[0] in range(0, 700, 5):
+            c._cooling.tick()
+        self.assertEqual(self.power.tuned, "signifer-warm")
+        self.power.holds, self.power.lasting_profile = False, None  # tuned-ppd ends it when TuneD's profile changes
+        c.set_cooling(False)
+        self.assertEqual(self.power.profile, "balanced")
+
+    def test_answer_that_comes_after_a_rule_was_undone_leaves_no_error(self):
+        c = self.started()
+        c.set_scenes([{"id": "a", "name": "A", "charge_limit": False}])
+        c.set_rules([{"trigger": "game", "scene": "a"}])
+        slow = Slow(self.power, "set_charge_limit")
+        self.game(True)
+        self.game(False)
+        (_, first), (_, second) = slow.calls
+        second(None)
+        first("The charge limit could not be changed")
+        self.assertEqual(c.state()["errors"], {})
+
+    def test_charge_limit_comes_back_if_upower_was_away_when_the_rule_began(self):
+        c = self.started()
+        c.set_scenes([{"id": "a", "name": "A", "charge_limit": True}, {"id": "b", "name": "B", "charge_limit": False}])
+        self.power.charge_limit = None
+        self.game(True)
+        c.set_rules([{"trigger": "game", "scene": "a"}, {"trigger": "ac", "scene": "b"}])
+        self.power.charge_limit = True
+        self.game(False)
+        self.assertFalse(self.power.charge_limit)
+        c.set_rules([])
+        self.assertTrue(self.power.charge_limit)
+
+    def test_light_of_a_rule_appears_once_the_keyboard_accepts_it(self):
+        c = self.started()
+        c.set_lighting(RED)
+        c.set_scenes([{"id": "a", "name": "A", "lighting": {"kind": "off"}}])
+        c.set_rules([{"trigger": "game", "scene": "a"}])
+        with patch.object(self.player, "show", side_effect=HardwareError("not back from sleep yet")):
+            self.game(True)
+        c.reapply()
+        self.assertEqual((c.state()["lighting"], self.player.shown[-1].colors), ({"kind": "off"}, ((0, 0, 0),) * 4))
+        self.game(False)
+        self.assertEqual((self.player.shown[-1], c.state()["errors"]), (lighting_from_dict(RED), {}))
+
     def test_fn_q_after_max_power_from_a_rule_is_the_users_choice(self):
         c = self.started()
         c.set_rules([GAMING])
@@ -376,6 +480,7 @@ class OverlapTest(ControllerCase):
                 c.set_advanced({"mode": "max-power"}, lambda _error: None)
                 slow = Slow(self.power, "set_profile")
                 self.game(False)
+                self.read(firmware_profile=None if refused else "max-power")
                 waiting[0](refused)
                 c.tick()
                 slow.finish()

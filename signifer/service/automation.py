@@ -7,7 +7,8 @@ from ..model import TRIGGERS, Rule, Scene
 from .cooling import RETRY_S
 
 _VALUES = ("profile", "refresh_hz", "lighting", "charge_limit")
-_CAN_WAIT = ("profile", "refresh_hz")  # while another program holds a mode, or the lid is closed
+# While another program holds a mode, the lid is closed, or UPower restarts.
+_CAN_WAIT = ("profile", "refresh_hz", "charge_limit")
 _NO_RULE = Scene("your-settings", "Your settings")
 
 Done = Callable[[str | None], None]

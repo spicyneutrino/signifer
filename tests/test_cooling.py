@@ -23,6 +23,7 @@ class Laptop:
         self.queue = []  # [profile, seconds left, done]
         self.tuned, self.profile, self.cooling_available = tuned, MODES.get(tuned), True
         self.firmware = FIRMWARE[tuned]
+        self.holds, self.lasting_profile = False, None
         self.heat = lambda laptop: temperature
         self.history, self.requests = [], []  # (time, tuned)
         self.saved, self.announced = remembered, 0
