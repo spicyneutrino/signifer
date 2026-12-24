@@ -42,7 +42,6 @@ class Controller:
             settings = config.load(settings_path)
         except (OSError, ValueError) as error:
             settings, problem = getattr(error, "settings", config.Settings()), error
-        reason = NOT_TEXT.sub("\N{REPLACEMENT CHARACTER}", str(problem))  # it can quote the file
         self._settings = settings
         self._saved: str | None = None  # what the file holds
         self._unsaved = False  # the last try to save failed
@@ -52,11 +51,13 @@ class Controller:
         self._damaged = problem is not None  # the file must be kept under another name before a save replaces it
         self._kept: Path | None = None
         if self._unreadable:
-            self.errors["config"] = f"Settings could not be read, so changes are not saved: {reason}"
+            self.errors["config"] = f"Settings could not be read, so changes are not saved: {problem}"
         elif problem:
             # Saved now, because they may hold what still has to be given back.
-            self.errors["config"] = f"Settings were damaged: {reason}. " + (
+            self.errors["config"] = f"Settings were damaged: {problem}. " + (
                 f"The old ones are now in {self._kept}" if self._write() else self.errors["config"])
+        if problem:  # it can quote the file
+            self.errors["config"] = NOT_TEXT.sub("\N{REPLACEMENT CHARACTER}", self.errors["config"])
         self._animations = animations | {a.id: gallery.own(a) for a in settings.animations}  # shared with Lights
         self._player = player
         player.set_balance(settings.balance)

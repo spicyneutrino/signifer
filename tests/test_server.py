@@ -154,6 +154,8 @@ class ServerTest(unittest.TestCase):
         self.assertTrue(self.call("SetLighting", "(s)", "{")[1])
 
     def test_text_that_dbus_cannot_carry_does_not_keep_an_error_from_arriving(self):
+        self.settings = self.settings.parent / os.fsdecode(b"caf\xe9") / "config.json"
+        self.settings.parent.mkdir()
         self.settings.write_text(r'{"balance": {"\ud800": 1}}')
         self.start()
         self.assertIn("Settings were damaged", self.state()["errors"]["config"])
