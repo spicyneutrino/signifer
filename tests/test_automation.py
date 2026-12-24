@@ -117,6 +117,34 @@ class AutomationTest(unittest.TestCase):
         self.assertIsNone(self.see(GAME, scenes=[], game=True))
         self.has()
 
+    def test_holds_what_the_rule_set_until_the_user_changes_it(self):
+        self.assertEqual(self.automation.holds(self.laptop.current()), [])
+        self.see(LOW, battery_pct=10)
+        self.assertEqual(self.automation.holds(self.laptop.current()), ["profile"])  # Quiet names nothing else
+        self.see(GAME, LOW, battery_pct=10, game=True)
+        self.assertEqual(self.automation.holds(self.laptop.current()), ["profile", "refresh_hz", "lighting"])
+        self.automation.claim(profile="performance")  # the same value, but now the user's own
+        self.laptop.values["refresh_hz"] = 60  # changed in GNOME's settings
+        self.assertEqual(self.automation.holds(self.laptop.current()), ["lighting"])
+        self.see(GAME, LOW)
+        self.assertEqual(self.automation.holds(self.laptop.current()), [])
+
+    def test_holds_only_what_the_active_scene_names(self):
+        def holds():
+            return self.automation.holds(self.laptop.current())
+        self.see(GAME, LOW, battery_pct=10, game=True)
+        self.laptop.error = "The screen is off"
+        self.see(GAME, LOW, battery_pct=10)  # Quiet names a mode only, and giving back the rest fails
+        self.assertNotIn("refresh_hz", holds())
+        self.assertNotIn("lighting", holds())
+
+        self.laptop.error = None
+        self.see(GAME, game=True)
+        self.assertIn("lighting", holds())
+        edited = [Scene("gaming", "Gaming", charge_limit=False)]
+        self.see(GAME, scenes=edited, game=True)
+        self.assertEqual(holds(), [])
+
     def test_deleting_the_active_scene_returns_the_users_values(self):
         self.see(GAME, game=True)
         self.assertIsNone(self.see(GAME, scenes=[TRAVEL], game=True))

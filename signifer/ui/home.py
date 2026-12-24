@@ -3,8 +3,9 @@ import time
 
 from gi.repository import Adw, Gtk, Pango
 
-from .automation import WHEN, active_scene, animation_names, matches, possible, summary
-from .pages import ADVANCED, Page, ValueCard, battery_status, firmware_mode, group, match_rows, mode_name, readings, show
+from .automation import animation_names, matches, possible, summary
+from .pages import (ADVANCED, WHEN, Page, ValueCard, active_scene, battery_status, firmware_mode, group, match_rows,
+                    mode_name, readings, show)
 
 MOST_INSIGHTS = 2
 SMOOTH_HZ = 60  # lower rates save little and look rough

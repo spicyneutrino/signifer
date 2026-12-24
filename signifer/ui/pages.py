@@ -1,7 +1,7 @@
 """Battery, Power, and the pieces every page is built from."""
 import time
 
-from gi.repository import Adw, Gtk, Pango
+from gi.repository import Adw, GLib, Gtk, Pango
 
 from ..model import SCRIPTS
 from .chart import History
@@ -19,6 +19,10 @@ MUCH_SLEEP_W = 1
 LIMIT_PCT = 80  # where this laptop stops with the charge limit on; UPower does not say
 MIN_PCT = 5  # below this, a whole percentage is too coarse to tell how much a full battery holds
 FIRMWARE = {"low-power": "power-saver", "quiet": "power-saver"}  # firmware's words for our modes
+
+WHEN = {"game": "a game is running", "battery_below": "the battery went below {percent}%",
+        "time": "it is between {start} and {end}", "battery": "the laptop is on battery",
+        "ac": "the charger is connected"}
 
 
 def show(value, template: str) -> str:
@@ -40,6 +44,31 @@ def sleep_texts(sleep: dict) -> tuple[str, str, str]:
         detail += "\nMore than usual for sleep"
     return (time.strftime("%a %-d %b, %H:%M", start) + time.strftime(" to %H:%M", end), detail,
             show(sleep["lost_pct"], "{:.1f}% lost"))
+
+
+def active_scene(state: dict) -> tuple[dict | None, dict | None]:
+    """The active rule and its scene."""
+    rule = next((r for r in state["rules"] if r["trigger"] == state["active_rule"]), None)
+    return rule, rule and next((s for s in state["scenes"] if s["id"] == rule["scene"]), None)
+
+
+def set_by(state: dict, name: str) -> str | None:
+    """Which rule holds this setting now, for the row that shows it."""
+    rule, scene = active_scene(state)
+    if scene and name in state["held"]:
+        return f"Set by {scene['name']}, because {WHEN[rule['trigger']].format(**rule)}"
+    return None
+
+
+def mode_reason(state: dict) -> str:
+    """Why the mode in use is not simply the chosen one."""
+    if not state["reading"]["firmware_profile"] or state["cooling"]["problem"]:
+        return ""  # unknown, or the Smart Cooling row explains it
+    if state["cooling"]["level"]:
+        return "Smart Cooling is easing it until the CPU cools down"
+    if state["reading"]["firmware_profile"] in ADVANCED:
+        return "From Advanced Settings or a scene’s limits"
+    return ""
 
 
 def mode_name(mode: str) -> str:
@@ -190,7 +219,7 @@ class Choice(Adw.ComboRow):
     """A list of labels, each standing for a value."""
 
     def __init__(self, title, chosen):
-        super().__init__(title=title)
+        super().__init__(title=title, use_markup=False)
         self._options = []
         self.connect("notify::selected", lambda *_: chosen(self.value))
 
@@ -241,7 +270,7 @@ class TwoColumnPage(Page):
 
 class BatteryPage(TwoColumnPage):
     def __init__(self, window):
-        self._limit = Adw.SwitchRow(title="Limit Charging")
+        self._limit = Adw.SwitchRow(title="Limit Charging", use_markup=False)
         self._limit.connect("notify::active", lambda row, _: window.set_charge_limit(row.get_active()))
         self._full_once = Adw.SwitchRow(title="Charge to Full Once",
                                         subtitle="Turns itself off when the battery is full or you unplug")
@@ -268,7 +297,7 @@ class BatteryPage(TwoColumnPage):
         self._limit.set_active(bool(limit))
         self._limit.set_sensitive(limit is not None)
         self._limit.set_subtitle("Unavailable" if limit is None else "Comes back after this full charge" if once else
-                                 "Stops before full, so the battery lasts more years")
+                                 set_by(state, "charge_limit") or "Stops before full, so the battery lasts more years")
         self._full_once.set_active(once)
         self._full_once.set_visible(bool(limit))
         self._level.show_value(show(reading["battery_pct"], "{}%"), battery_status(reading))
@@ -343,7 +372,8 @@ class PerformancePage(TwoColumnPage):
         unavailable = "power" in state["errors"]
         self._modes_group.set_sensitive(not unavailable)
         self._modes_group.set_description(
-            "Unavailable" if unavailable else None if state["profile"] else "Another TuneD profile is active")
+            "Unavailable" if unavailable else "Another TuneD profile is active" if not state["profile"] else
+            GLib.markup_escape_text(set_by(state, "profile") or ""))
         for profile, check in self._modes.items():
             check.set_active(profile == state["profile"])
             check.get_ancestor(Adw.ActionRow).set_sensitive(profile in state["profiles"])
@@ -356,9 +386,11 @@ class PerformancePage(TwoColumnPage):
         rates = sorted({*state["refresh_rates"], hz} - {None})
         self._refresh.offer([(f"{rate} Hz", rate) for rate in rates] if hz else [("Unavailable", None)], hz)
         self._refresh.set_sensitive(hz is not None)
-        self._refresh.set_subtitle("" if hz else "Needs GNOME, and the laptop’s own screen turned on")
+        self._refresh.set_subtitle(
+            set_by(state, "refresh_hz") or "" if hz else "Needs GNOME, and the laptop’s own screen turned on")
         firmware = firmware_mode(state)
         self._firmware.set_value("Unavailable" if firmware is None else mode_name(firmware))
+        self._firmware.set_subtitle(mode_reason(state))
         self._cpu.show_value(show(reading["cpu_c"], "{:.0f} °C"))
         self._fan.show_value(show(reading["fan_rpm"], "{} RPM"))
 

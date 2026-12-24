@@ -14,6 +14,7 @@ from unittest import mock
 from gi.repository import GLib
 
 from signifer import bus, cli, model
+from signifer.service import automation
 
 from .test_power import connect, own, private_bus, serve, wait_for
 
@@ -76,6 +77,13 @@ class WithService(CliTest):
         self.call("SetRules", [{"trigger": "battery", "scene": "travel"}])
         self.assertIn("Active rule: On battery", self.ok("status"))
         self.assertIn("Lighting: Off", self.ok("status"))  # Travel turns it off
+        self.assertIn("Set by the rule: mode, refresh rate, lighting\n", self.ok("status"))
+        self.ok("mode", "balanced")
+        self.assertIn("Set by the rule: refresh rate, lighting\n", self.ok("status"))
+
+    def test_report(self):
+        out = self.ok("report")
+        self.assertIn("Keyboard Signifer can light: found\nPower modes: power-saver, balanced, performance\n", out)
 
     def test_scene(self):
         self.assertIn("gaming  Gaming\n", self.ok("scene"))
@@ -139,6 +147,9 @@ class WithService(CliTest):
 
 
 class WithoutService(CliTest):
+    def test_report_says_the_service_is_not_reachable(self):
+        self.assertTrue(self.ok("report").endswith("Background service: not reachable\n"))
+
     def test_service_not_running(self):
         for args in (["status"], ["scene", "work"], ["mode", "balanced"], ["light", "off"], ["cooling", "off"]):
             code, out, err = self.run_cli(*args)
@@ -152,6 +163,17 @@ class WithoutService(CliTest):
         self.assertEqual(code, 1)
         self.assertIn("did not answer", err)
         self.assertNotIn("Traceback", err)
+
+    def test_status_from_an_older_service(self):
+        state = {"held": ["profile"], "reading": {"firmware_profile": None, "cpu_c": None}, "lighting": None,
+                 "charge_limit": None, "active_rule": "battery", "errors": {}, "profile": "balanced",
+                 "cooling": {"level": None}}
+        for old in (False, True):
+            if old:
+                del state["held"]
+            with mock.patch.object(cli, "call", return_value=[json.dumps(state)]), mock.patch("builtins.print") as out:
+                cli.status(None)
+            self.assertEqual(mock.call("Set by the rule: mode") in out.mock_calls, not old)
 
     def test_refusals(self):
         def handle(method, _args, invocation):
@@ -172,7 +194,7 @@ class WithoutService(CliTest):
 
     def test_help_explains_each_command(self):
         help = self.ok("--help")
-        for command in ("status", "scene", "mode", "light", "cooling"):
+        for command in ("status", "scene", "mode", "light", "cooling", "report"):
             self.assertRegex(help, rf"(?m)^ +{command} +\w+")
             self.assertIn("usage: signifer " + command, self.ok(command, "--help"))
         self.assertEqual(self.run_cli("light", "dim")[0], 2)
@@ -190,6 +212,7 @@ class WordsTest(unittest.TestCase):
         self.assertEqual(cli.EFFECTS, table("keyboard", "EFFECTS"))
         self.assertEqual(cli.RULES, {id: title for id, (title, _) in table("automation", "RULES").items()})
         self.assertEqual((set(cli.EFFECTS), set(cli.RULES)), (set(model.EFFECTS), set(model.TRIGGERS)))
+        self.assertEqual(tuple(cli.SETTINGS), automation._VALUES)
 
 
 if __name__ == "__main__":

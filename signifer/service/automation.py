@@ -21,6 +21,7 @@ class Automation:
         self._scene_id = held and held[0].id
         self._restarted = held is not None
         self._undoing = False
+        self._scene: Scene | None = None  # the active one, as it is defined now
 
     def update(self, rules: Iterable[Rule], scenes: Iterable[Scene], facts: dict) -> str | None:
         """The active trigger. facts: on_ac, battery_pct, game, time ("HH:MM"); None is unknown."""
@@ -28,7 +29,7 @@ class Automation:
         self._holding = {rule.trigger for rule in rules if self._holds(rule, facts)}
         winner = min((r for r in rules if r.trigger in self._holding and r.scene in by_id),
                      key=lambda r: TRIGGERS.index(r.trigger), default=None)
-        scene = by_id[winner.scene] if winner else None
+        scene = self._scene = by_id[winner.scene] if winner else None
         restarted, self._restarted = self._restarted, False
         if scene is None:
             self.undo()
@@ -39,6 +40,14 @@ class Automation:
         elif restarted:
             self._refresh_again(scene)
         return winner and winner.trigger
+
+    def holds(self, now: Scene) -> list[str]:
+        """The names of the values in the active scene that it set and that are really there now."""
+        if not self.held or not self._scene:
+            return []
+        # held also has values that an older scene left and that wait to be given back.
+        return [name for name in _VALUES if None is not getattr(self._scene, name)
+                == getattr(self.held[0], name) == getattr(now, name)]
 
     def claim(self, **values) -> None:
         """The user chose these values, so they stay when the rule ends."""

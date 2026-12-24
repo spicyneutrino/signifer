@@ -9,6 +9,8 @@ from pathlib import Path
 
 from gi.repository import GLib
 
+from signifer import __version__
+
 REPO = Path(__file__).resolve().parent.parent
 SETTINGS = ".config/signifer/config.json"
 COMMAND = ".local/bin/signifer"
@@ -36,6 +38,9 @@ class PackagingTest(unittest.TestCase):
         fake.write_text(f'#!/bin/sh\necho "$@" >> {shlex.quote(str(self.systemctl_log))}\n')
         fake.chmod(0o755)
         self.env = {"HOME": str(self.home), "PATH": f"{fake.parent}:/usr/bin"}
+
+    def test_app_and_package_have_the_same_version(self):
+        self.assertIn(f"\nVersion:        {__version__}\n", (REPO / "packaging/signifer.spec").read_text())
 
     def run_script(self, name, *options, check=True):
         return subprocess.run([self.source / "packaging" / name, *options], env=self.env,

@@ -127,6 +127,7 @@ class Controller:
             "scenes": [scene_to_dict(self._with_rate(scene)) for scene in settings.scenes],
             "rules": [asdict(rule) for rule in settings.rules],
             "active_rule": self._active_rule,
+            "held": self._automation.holds(self._observed()),
             "alerts": list(settings.alerts),
             "gpu_users": self._gpu_users_now(reading.gpu_awake),
             "errors": errors,
@@ -441,10 +442,13 @@ class Controller:
 
     def _current(self) -> Scene:
         """What the user has now, counting changes that are still on their way."""
-        values = {"profile": self._cooling.coming or self._power.lasting_profile or self._cooling.base,
-                  "refresh_hz": self._display.refresh_hz, "charge_limit": self._charge_limit(),
-                  "lighting": self._settings.lighting}
-        return Scene("now", "Now", **(values | self._pending))
+        profile = self._cooling.coming or self._power.lasting_profile or self._cooling.base
+        return replace(self._observed(), **({"profile": profile} | self._pending))
+
+    def _observed(self) -> Scene:
+        """What is really set at this moment."""
+        return Scene("now", "Now", self._cooling.base, self._display.refresh_hz, self._settings.lighting,
+                     self._charge_limit())
 
     # Events
 

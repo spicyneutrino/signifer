@@ -10,6 +10,7 @@ from gi.repository import Gio, GLib
 
 from .bus import NAME, PASSWORD_MS, PATH, TIMEOUT_MS
 from .model import PROFILES
+from .report import report as compatibility
 
 # The window's words. Importing them from the window would load GTK for every shortcut.
 MODES = {"power-saver": "Power Saver", "balanced": "Balanced", "performance": "Performance",
@@ -19,6 +20,7 @@ EFFECTS = {"static": "Static", "breath": "Breathing", "smooth": "Color Cycle",
 RULES = {"game": "A game is running", "battery_below": "Battery is low", "time": "Time of day",
          "battery": "On battery", "ac": "Plugged in"}
 FIRST_LIGHT = {"kind": "builtin", "effect": "static", "colors": [[60, 120, 255]] * 4, "speed": 2, "brightness": 2}
+SETTINGS = {"profile": "mode", "refresh_hz": "refresh rate", "lighting": "lighting", "charge_limit": "charge limit"}
 REPEAT_S = 0.8  # longer than the wait before a held key starts to repeat
 
 
@@ -42,7 +44,7 @@ def call(method: str, signature: str | None = None, *args, timeout=TIMEOUT_MS) -
 
 
 def get_state() -> dict:
-    return json.loads(call("GetState")[0])
+    return {"held": []} | json.loads(call("GetState")[0])  # a service older than 0.1.2 has no "held"
 
 
 def status(_args) -> None:
@@ -74,6 +76,18 @@ def status(_args) -> None:
     print(f"Lighting: {light}")
     print(f"CPU temperature: {'Unavailable' if cpu is None else f'{cpu:.0f} °C'}")
     print(f"Active rule: {RULES[rule] if rule else 'None'}")
+    if state["held"]:
+        print(f"Set by the rule: {', '.join(SETTINGS[name] for name in state['held'])}")
+    if state["cooling"]["level"]:
+        print("Smart Cooling: easing the mode until the CPU cools down")
+
+
+def report(_args) -> None:
+    try:
+        state = get_state()
+    except Failure:  # that is worth reporting too
+        state = None
+    print(compatibility(state))
 
 
 def scene(args) -> None:
@@ -148,6 +162,7 @@ def main() -> int:
     add(light, "turn the keyboard light off, or back on as it was").add_argument(
         "to", choices=("off", "on", "toggle"), help="toggle switches between the two")
     add(cooling, "turn Smart Cooling on or off").add_argument("to", choices=("on", "off"))
+    add(report, "print what this laptop has and what Signifer found, for you to share")
     args = parser.parse_args()
     try:
         args.run(args)
