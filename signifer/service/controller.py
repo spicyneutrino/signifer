@@ -17,6 +17,7 @@ from .alerts import Alerts
 from .automation import Automation
 from .cooling import FIRMWARE, Cooling
 from .lights import Lights
+from .power import NEWER
 
 Done = Callable[[str | None], None]  # receives an error message, or None on success
 
@@ -24,7 +25,6 @@ TICK_S = 5
 GPU_USERS_S = 10  # finding them takes about 40 ms, so not at every look
 GAME_S = 2  # without a new picture, a game is over
 DISPLAY_S = 60  # how long rules wait for the screen's refresh rate at startup
-NEWER = "Another power mode was chosen meanwhile"
 
 
 class Controller:

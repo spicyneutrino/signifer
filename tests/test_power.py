@@ -324,8 +324,41 @@ class PowerTest(unittest.TestCase):
         self.services.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ReleaseName",
                                 GLib.Variant("(s)", ("com.redhat.tuned",)), None, Gio.DBusCallFlags.NONE, 1000, None)
         wait_for(self, lambda: results)
+        self.assertIn("stopped", results[0])
         self.assertIsNone(self.power.tuned)
         self.assertFalse(self.power.cooling_available)
+
+    def test_replaced_or_failed_switch_ends_a_wait_and_a_slow_one_does_not(self):
+        self.add_ppd("balanced")
+        self.add_tuned("balanced")
+        with mock.patch("signifer.service.power.CHECK_S", 1):
+            self.power.start()
+            wait_for(self, lambda: self.power.tuned and self.power.profile)
+            results = []
+            self.power.set_tuned(WARM, results.append)
+            wait_for(self, lambda: self.applied)
+            self.tuned_signal("powersave")  # asked for earlier, by another program
+            self.settle(2.5)
+            self.assertEqual(results, [])
+            self.active = "balanced"  # another program was the last to ask
+            wait_for(self, lambda: results)
+            self.assertIn("meanwhile", results.pop())
+
+            self.active = "throughput-performance"
+            self.power.set_profile("performance", results.append)
+            self.settle()
+            self.tuned_signal("balanced")
+            self.settle()
+            self.active = "balanced"
+            wait_for(self, lambda: results)
+            self.assertIn("meanwhile", results.pop())
+
+            self.power.set_tuned(HOT, results.append)
+            wait_for(self, lambda: self.active == HOT)
+            self.settle()
+            self.tuned_signal(HOT, worked=False)
+            wait_for(self, lambda: results)
+            self.assertIn("could not be changed", results[0])
 
     def test_crashed_tuned_is_reported_and_not_waited_for(self):
         self.add_ppd("balanced")
