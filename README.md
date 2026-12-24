@@ -336,8 +336,8 @@ repository. Its public half is `KEY` in [update.py](signifer/update.py).
    packaging/release.sh /path/to/private-key "$out"
    ```
 
-3. In the same terminal, write what changed in a file. The window shows it as plain text, without the signs for headings, bold and links.
-   Then publish both files together with the release:
+3. In the same terminal, write what changed in a file. The window shows it as plain text, without the signs for
+   headings, bold and links, and only the first 10,000 characters. Then publish both files together with the release:
 
    ```sh
    gh release create vX.Y.Z --target "$(git rev-parse HEAD)" --title "Signifer X.Y.Z" --notes-file notes.md \
@@ -349,9 +349,9 @@ Drafts, pre-releases and tags that are not exactly `vX.Y.Z` are not offered. Wit
 ## Privacy and access
 
 Signifer has no accounts or tracking. It connects to the internet only for [updates](#updates): when you press **Check for
-Updates** or **Update**, and once a day if you turn on automatic checks. A failed automatic check
-is tried again up to three times, 10 minutes apart. It then asks GitHub (`api.github.com`,
-`github.com` and the servers GitHub sends downloads from) for the list of releases, and for the new version when it
+Updates** or **Update**, and once a day if you turn on automatic checks, with up to three
+more tries 10 minutes apart when a check fails. Each time it asks GitHub (`api.github.com`, `github.com` and the servers
+GitHub sends downloads from) for the list of releases, and for the new version when it
 installs one. GitHub sees your IP address and that the program is Signifer. Nothing about you or your laptop is sent, not
 even the installed version. A copy from a package never connects.
 
