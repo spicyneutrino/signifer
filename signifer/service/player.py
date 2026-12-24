@@ -27,7 +27,9 @@ class Flashes:
 
     def allow(self, message: bytes, now: float) -> bool:
         channels = []
-        for (direction, low, high, changes), value in zip(self._channels, message[5:17]):
+        # The waves and Color Cycle have no colors in the message. They count as white.
+        colors = message[5:17] if message[2] in (1, 3) else b"\xff" * 12
+        for (direction, low, high, changes), value in zip(self._channels, colors):
             value *= message[4] / 2  # the brightness of the keyboard itself
             low, high = (value, value) if low is None else (min(low, value), max(high, value))
             turned = 0

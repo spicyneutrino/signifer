@@ -33,6 +33,11 @@ itself. The first values come from [Keyboard Konf](https://github.com/addVICEdev
 
 Animations pause while the laptop is on battery, idle or locked. You can turn off the battery pause, and Music keeps
 going while the laptop is idle.
+
+**Turn Off Light While Away**, on the Keyboard page, turns the light off when the screen locks, or after 2 minutes
+without input, and brings your lighting back when you return. Alerts still show, and Music stays on until the screen
+locks. If you changed the light with Fn+Space, that choice is lost, because the app cannot read it from the keyboard.
+
 Noticing idle needs GNOME, and noticing the lock needs GNOME or KDE.
 Temperature follows the CPU. Music follows the sound the laptop plays, not the microphone, and needs
 `pw-record` from PipeWire.

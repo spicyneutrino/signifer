@@ -9,6 +9,7 @@ BLUE = Builtin("static", ((0, 0, 255),) * 4)
 GREEN = Builtin("static", ((0, 255, 0),) * 4)
 ALERT = Builtin("breath", ((255, 0, 0),) * 4)
 HOT = Builtin("static", ((255, 90, 0),) * 4)
+DARK = Builtin("static", ((0, 0, 0),) * 4)
 AURORA = Animated("aurora")
 
 
@@ -139,6 +140,83 @@ class LightsTest(unittest.TestCase):
         self.lights.set_alert(None)
         self.assertEqual(self.shown(), [("aurora", 2), ALERT, ("aurora", 2)])
         self.assertEqual((self.lights.paused, self.keyboard.paused), (["idle"], True))
+
+    def away(self, lighting=AURORA):
+        """The option is on, and this was sent before the screen locked."""
+        self.lights.set_dark_when_away(True)
+        if lighting:
+            self.lights.set(lighting)
+        self.shown()
+        self.lights.set_condition("locked", True)
+
+    def test_goes_dark_while_away_and_comes_back(self):
+        self.away()
+        self.lights.set_condition("idle", True)
+        self.assertEqual((self.shown(), self.lights.lighting, self.lights.paused), ([DARK], AURORA, []))
+        self.lights.set_condition("idle", False)
+        self.lights.resend()  # after sleep
+        self.assertEqual(self.shown(), [DARK])
+        self.lights.set_condition("locked", False)
+        self.assertEqual((self.shown(), self.keyboard.paused), ([("aurora", 2)], False))
+
+    def test_stays_lit_while_away_without_the_option(self):
+        self.lights.set(BLUE)
+        self.lights.set_condition("idle", True)
+        self.lights.set_condition("locked", True)
+        self.assertEqual(self.shown(), [BLUE])
+        self.lights.set_dark_when_away(True)
+        self.lights.set_dark_when_away(False)
+        self.assertEqual(self.shown(), [DARK, BLUE])
+
+    def test_battery_does_not_count_as_away(self):
+        self.away(BLUE)
+        self.lights.set_condition("locked", False)
+        self.shown()
+        self.lights.set_condition("battery", True)
+        self.assertEqual(self.shown(), [])
+
+    def test_choice_made_while_away_shows_afterwards(self):
+        self.away()
+        self.lights.set(GREEN)  # a rule
+        with self.assertRaises(HardwareError):
+            self.lights.set(Animated("gone"))
+        self.assertEqual((self.shown(), self.lights.lighting), ([DARK], GREEN))
+        self.lights.set(Off())
+        self.lights.set_condition("locked", False)
+        self.assertEqual(self.shown(), [DARK])  # turned off, so it stays off
+
+    def test_alerts_show_while_away_but_games_do_not(self):
+        self.away()
+        self.lights.set_game(GREEN)
+        self.lights.set_game(HOT)
+        self.lights.set_alert(ALERT)
+        self.lights.set_alert(None)
+        self.assertEqual(self.shown(), [DARK, ALERT, DARK])
+
+    def test_a_keyboard_nobody_chose_for_is_left_alone_while_away(self):
+        self.away(None)
+        self.assertEqual(self.shown(), [])
+        self.lights.set_game(GREEN)
+        self.lights.set_game(None)
+        self.assertEqual(self.shown(), [GREEN, DARK])  # it is ours now, but nothing may stay lit
+        self.lights.set_condition("locked", False)
+        self.assertEqual(self.shown(), [Builtin("static", ((255, 255, 255),) * 4, brightness=1)])
+
+    def test_first_choice_while_away_waits(self):
+        self.away(None)
+        self.lights.set(BLUE)
+        self.assertEqual(self.shown(), [DARK])
+
+    def test_an_animation_pauses_while_locked_even_if_the_keyboard_refuses_to_go_dark(self):
+        self.lights.set_dark_when_away(True)
+        self.lights.set(AURORA)
+        self.keyboard.broken = True
+        self.lights.set_condition("locked", True)
+        self.assertEqual((self.keyboard.paused, self.lights.error), (True, "unplugged"))
+        self.keyboard.broken = False
+        self.shown()
+        self.lights.set(BLUE)
+        self.assertEqual((self.shown(), self.lights.error), ([DARK], None))
 
     def test_unchanged_alert_is_sent_once(self):
         for _ in range(3):

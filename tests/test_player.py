@@ -8,6 +8,7 @@ from signifer.model import Balance, Builtin, HardwareError
 from signifer.service import player as player_module
 from signifer.service.animations import Animation
 from signifer.service.keyboard import encode
+from signifer.service.lights import Lights
 from signifer.service.player import Player
 
 
@@ -101,6 +102,22 @@ class PlayerTest(unittest.TestCase):
         self.now += 1
         self.run_loop(80)
         self.assertEqual((self.reds()[-1], len(self.sent) - waiting <= 1), (255, True))  # the newest still arrives
+
+    def test_going_dark_and_back_never_flashes_too_often(self):
+        smooth = Builtin("smooth", color(0))
+        for lighting in (RED, smooth):
+            with self.subTest(lighting.effect):
+                self.now += 9
+                self.sent.clear()
+                lights = Lights(self.player, {}, lighting)
+                lights.set_dark_when_away(True)
+                for away in (True, False) * 5:  # ten times within a second
+                    lights.set_condition("locked", away)
+                    self.now += .1
+                self.assertLessEqual(sum(a != b for a, b in zip(self.sent, self.sent[1:])), 6)  # up and down
+                self.now += 1
+                self.run_loop(80)
+                self.assertEqual(self.sent[-1], encode(lighting))
 
     def test_a_late_picture_the_keyboard_refuses_is_reported(self):
         for value in (0, 255) * 4:

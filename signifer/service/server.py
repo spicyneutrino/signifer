@@ -84,6 +84,9 @@ class Server:
                 case "SetPauseOnBattery":
                     self._controller.set_pause_on_battery(*args)
                     done()
+                case "SetDarkWhenAway":
+                    self._controller.set_dark_when_away(*args)
+                    done()
                 case "SetBalance":
                     self._controller.set_balance(json.loads(args[0]))
                     done()

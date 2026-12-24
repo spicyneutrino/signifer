@@ -13,6 +13,8 @@ PATH = "/io/github/spicyneutrino/Signifer/Service"
 #   "animations": [{"id": str, "name": str}], "errors": {"keyboard"|"power"|"battery"|"config"|"rules"|"full_charge": str}}
 #   "profiles": [the modes the laptop offers], "keyboard": bool (there is a keyboard we can light)
 # "profile" is null with no "power" error when a TuneD profile outside our three is active.
+# "dark_when_away" turns the light off while the user is away or the screen is locked. "lighting" stays the user's choice.
+#   An alert still shows. Missing from 0.1.2 and older.
 # "balance" makes the keyboard's colors look like the screen's: {"on": bool, "warmth": -10 to 10, "tint": -10 to 10}.
 # Automation and cooling:
 #   "refresh_hz": int|null, "refresh_rates": [int],
@@ -54,6 +56,7 @@ XML = f"""
   <method name="GetColors"><arg name="colors" type="s" direction="out"/></method>
   <method name="ShowGame"><arg name="colors" type="s" direction="in"/></method>
   <method name="SetPauseOnBattery"><arg name="enabled" type="b" direction="in"/></method>
+  <method name="SetDarkWhenAway"><arg name="enabled" type="b" direction="in"/></method>
   <method name="SetBalance"><arg name="balance" type="s" direction="in"/></method>
   <method name="SetRefresh"><arg name="hz" type="i" direction="in"/></method>
   <method name="SetCooling"><arg name="enabled" type="b" direction="in"/></method>
@@ -86,7 +89,8 @@ class Client:
             NAME, NAME, "Changed", PATH, None, Gio.DBusSignalFlags.NONE, lambda *_: on_changed())
 
     def get_state(self, done: Done) -> None:
-        self._call("GetState", None, lambda r, e: done({"held": []} | json.loads(r[0]) if r else None, e))
+        older = {"held": [], "dark_when_away": False}  # what an older service does not say
+        self._call("GetState", None, lambda r, e: done(older | json.loads(r[0]) if r else None, e))
 
     def set_profile(self, profile: str, done: Done) -> None:
         self._call("SetProfile", GLib.Variant("(s)", (profile,)), done)
@@ -105,6 +109,9 @@ class Client:
 
     def set_pause_on_battery(self, enabled: bool, done: Done) -> None:
         self._call("SetPauseOnBattery", GLib.Variant("(b)", (enabled,)), done)
+
+    def set_dark_when_away(self, enabled: bool, done: Done) -> None:
+        self._call("SetDarkWhenAway", GLib.Variant("(b)", (enabled,)), done)
 
     def set_balance(self, balance: dict, done: Done) -> None:
         self._call("SetBalance", GLib.Variant("(s)", (json.dumps(balance),)), done)

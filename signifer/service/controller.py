@@ -52,7 +52,8 @@ class Controller:
         self._animations = animations | {a.id: gallery.own(a) for a in settings.animations}  # shared with Lights
         self._player = player
         player.set_balance(settings.balance)
-        self._lights = Lights(player, self._animations, settings.lighting, settings.pause_on_battery)
+        self._lights = Lights(player, self._animations, settings.lighting, settings.pause_on_battery,
+                              settings.dark_when_away)
         self._cooling = Cooling(power, sensors, changed, self._remember_base)
         self._alerts = Alerts()
         self._game_timer = 0
@@ -80,6 +81,7 @@ class Controller:
         self._run_timer()
 
     def stop(self, done: Done) -> None:
+        self._lights.set_dark_when_away(False)  # nothing could turn it on again
         self._cooling.release(done)
 
     def restore(self, done: Done) -> None:
@@ -120,6 +122,7 @@ class Controller:
             "last_lit": settings.last_lit and lighting_to_dict(settings.last_lit),
             "paused": self._lights.paused,
             "pause_on_battery": settings.pause_on_battery,
+            "dark_when_away": settings.dark_when_away,
             "balance": asdict(settings.balance),
             "animations": [{"id": a.id, "name": a.name} for a in self._animations.values()],
             "own_animations": [asdict(a) for a in settings.animations],
@@ -206,6 +209,11 @@ class Controller:
     def set_pause_on_battery(self, enabled: bool) -> None:
         self._settings.pause_on_battery = enabled
         self._lights.set_pause_on_battery(enabled)
+        self._save()
+
+    def set_dark_when_away(self, enabled: bool) -> None:
+        self._settings.dark_when_away = enabled
+        self._lights.set_dark_when_away(enabled)
         self._save()
 
     def set_balance(self, data: object) -> None:

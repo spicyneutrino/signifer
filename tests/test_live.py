@@ -342,6 +342,21 @@ class MusicTest(unittest.TestCase):
         lights.set_condition("locked", True)
         self.assertEqual(lights.paused, ["locked"])
 
+    def test_stays_on_while_nobody_types_and_goes_dark_when_locked(self):
+        lights = self.lights(self.music("play(999)"))
+        lights.set_dark_when_away(True)
+        lights.set(Animated("music"))
+        dark = self.sent[0]
+        lights.set_condition("idle", True)
+        self.wait_for(lambda: self.sent[-1] != dark)
+        lights.set(Builtin("static", ((255, 0, 0),) * 4))  # this one does go dark
+        self.assertEqual(self.sent[-1], dark)
+        lights.set(Animated("music"))
+        self.wait_for(lambda: self.sent[-1] != dark)
+        lights.set_condition("locked", True)
+        self.assertEqual(self.sent[-1], dark)
+        self.assert_gone(self.pids()[-1])
+
     def test_the_others_pause_while_you_are_away(self):
         sensors = mock.Mock(read=lambda: Reading(cpu_c=60, battery_pct=50))
         for animation in (temperature(sensors), battery(sensors)):

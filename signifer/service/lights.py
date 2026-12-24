@@ -1,4 +1,4 @@
-"""Decides what the keyboard shows: an alert if there is one, then a game, otherwise the user's choice."""
+"""Decides what the keyboard shows. An alert comes first, then darkness while away, a game, and the user's choice."""
 from ..model import Animated, Builtin, Colors, HardwareError, Lighting, Off
 from .animations import Animation, imitate
 
@@ -9,22 +9,31 @@ PLAIN = Builtin("static", ((255, 255, 255),) * 4, brightness=1)
 
 class Lights:
     def __init__(self, player, animations: dict, lighting: Lighting | None = None,
-                 pause_on_battery: bool = True):
+                 pause_on_battery: bool = True, dark_when_away: bool = False):
         self._player, self._animations = player, animations
         self.lighting = lighting  # the user's choice; None means never chosen
         self.error: str | None = None
-        self._pause_on_battery = pause_on_battery
+        self._pause_on_battery, self._dark_when_away = pause_on_battery, dark_when_away
         self._conditions: set[str] = set()
         self._alert: Builtin | None = None
         self._game: Builtin | None = None
+        self._covered: Builtin | Off | None = None  # by what, when the keyboard was last told
         self._playing: Animation | None = None  # None while the keyboard shows something by itself
         self._unsent = False  # the keyboard refused what it should be showing
         self._fallback: Builtin | None = None
 
     @property
-    def _covering(self) -> Builtin | None:
+    def _covering(self) -> Builtin | Off | None:
         """What hides the user's choice for now."""
-        return self._alert or self._game
+        return self._cover(self.lighting)
+
+    def _cover(self, lighting: Lighting | None) -> Builtin | Off | None:
+        away = self._conditions & {"idle", "locked"}
+        if isinstance(lighting, Animated) and lighting.id in self._animations and self._animations[lighting.id].live:
+            away.discard("idle")
+        # A keyboard that never showed anything of ours is left alone.
+        dark = self._dark_when_away and away and (lighting or self._fallback)
+        return self._alert or (Off() if dark else self._game)
 
     @property
     def paused(self) -> list[str]:
@@ -39,13 +48,17 @@ class Lights:
         return sorted(self._conditions - ignored)
 
     def set(self, lighting: Lighting) -> None:
-        """The new choice. During an alert or a game it waits. Raises HardwareError and keeps the old one."""
-        if self._covering is None or self._unsent:
+        """The new choice. It waits while something covers it. Raises HardwareError and keeps the old one."""
+        cover = self._cover(lighting)
+        if cover is None or self._unsent and not isinstance(cover, Off):
             self._show(lighting)
-            self._unsent = self._covering is not None
+            self._unsent = cover is not None
         else:
             self._check(lighting)
-        self.lighting = lighting
+            if cover != self._covered or self._unsent:
+                self._show(cover)
+                self._unsent = False
+        self.lighting, self._covered = lighting, cover
 
     def colors(self, lighting: Lighting | None) -> Colors:
         """Roughly what a lighting shows. Black when nothing is known."""
@@ -66,29 +79,36 @@ class Lights:
 
     def set_alert(self, alert: Builtin | None) -> None:
         """Safe to call often: sends only a change, or one the keyboard refused before."""
-        if alert != self._alert or self._unsent:
-            self._alert = alert
-            self.resend()
+        self._alert = alert
+        self._update()
 
     def set_game(self, game: Builtin | None) -> None:
         """The next picture of a game, or None when it ends."""
-        if game != self._game or self._unsent:
-            self._game = game
-            if self._alert is None or self._unsent:
-                self.resend()
+        self._game = game
+        self._update()
+
+    def _update(self) -> None:
+        if self._covering != self._covered or self._unsent:
+            self.resend()
 
     def set_condition(self, name: str, active: bool) -> None:
         """name is "battery", "idle" or "locked"."""
         (self._conditions.add if active else self._conditions.discard)(name)
-        self._player.set_paused(bool(self.paused))
+        self._update()
+        self._player.set_paused(bool(self.paused))  # also when the keyboard refused to go dark
 
     def set_pause_on_battery(self, enabled: bool) -> None:
         self._pause_on_battery = enabled
         self._player.set_paused(bool(self.paused))
 
+    def set_dark_when_away(self, enabled: bool) -> None:
+        self._dark_when_away = enabled
+        self._update()
+
     def resend(self) -> None:
         """Show what belongs on the keyboard, at startup and after sleep. Failures go to error."""
-        lighting = self._covering or self.lighting or self._fallback
+        self._covered = self._covering
+        lighting = self._covered or self.lighting or self._fallback
         self._unsent = False
         if lighting is None:
             self.error = None
@@ -99,7 +119,7 @@ class Lights:
             self.error = str(error)
             self._unsent = True
         else:
-            if self._covering:
+            if self._covered:
                 self._fallback = PLAIN
 
     def failed(self, message: str) -> None:

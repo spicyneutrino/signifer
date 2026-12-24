@@ -77,6 +77,28 @@ class ControllerTest(ControllerCase):
         c.set_pause_on_battery(False)
         self.assertFalse(self.player.paused)
 
+    def test_dark_when_away_covers_the_choice_and_survives_restart(self):
+        dark, red = Builtin("static", ((0, 0, 0),) * 4), Builtin("static", ((255, 0, 0),) * 4)
+        c = self.make()
+        self.assertFalse(c.state()["dark_when_away"])
+        c.set_lighting(RED)
+        c.set_dark_when_away(True)
+        c.set_condition("locked", True)
+        self.assertEqual((self.player.shown[-1], lighting_from_dict(c.state()["lighting"])), (dark, red))
+        c = self.make()  # after a crash
+        self.assertTrue(c.state()["dark_when_away"])
+        c.start()
+        self.assertEqual(self.player.shown[-1], red)
+
+    def test_stopping_while_dark_leaves_the_lighting_on(self):
+        c = self.make()
+        c.set_lighting(RED)
+        c.set_dark_when_away(True)
+        c.set_condition("idle", True)
+        c.stop(self.assertIsNone)
+        self.assertEqual(self.player.shown[-1], Builtin("static", ((255, 0, 0),) * 4))
+        self.assertTrue(self.make().state()["dark_when_away"])
+
     def test_balance_survives_restart(self):
         self.assertEqual(self.make().state()["balance"], {"on": True, "warmth": 0, "tint": 0})
         self.make().set_balance({"on": True, "warmth": 3, "tint": -2})

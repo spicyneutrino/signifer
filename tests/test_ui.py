@@ -148,6 +148,7 @@ if os.environ.get(INSIDE):
                     case "ShowGame": done(self.controller.show_game(value))
                     case "SetLighting": done(self.controller.set_lighting(value))
                     case "SetPauseOnBattery": done(self.controller.set_pause_on_battery(value))
+                    case "SetDarkWhenAway": done(self.controller.set_dark_when_away(value))
                     case "SetBalance": done(self.controller.set_balance(value))
                     case "SetRefresh": self.controller.set_refresh(value, done)
                     case "SetCooling": done(self.controller.set_cooling(value))
@@ -209,6 +210,16 @@ if os.environ.get(INSIDE):
 
         def mode(self, title):
             return next(self.widgets(Gtk.CheckButton, self.row(title)))
+
+        def test_light_turns_off_while_away_only_if_asked(self):
+            self.open("keyboard")
+            row = self.row("Turn Off Light While Away")
+            self.assertFalse(row.get_active())
+            row.set_active(True)
+            self.wait_for(lambda: self.service.controller.state()["dark_when_away"])
+            self.service.controller.set_dark_when_away(False)
+            self.wait_for(lambda: not row.get_active())
+            self.assertEqual(self.service.commands, [("SetDarkWhenAway", True)])
 
         def test_following_the_service_sends_nothing_back(self):
             self.service.power.set_profile("performance", print_error)
