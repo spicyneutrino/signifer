@@ -248,7 +248,7 @@ class Cooling:
                 (target, done), self._choice = self._choice, None
             elif self._level:
                 target = self._level if tuned not in (None, self._level) else None
-            elif tuned in COOLING and not self._power.holds:  # a mode that is held is on its way already
+            elif tuned in COOLING:
                 target = self._want or "balanced"
             elif self._ready and self._want and profile not in (None, self._want):
                 target = self._want

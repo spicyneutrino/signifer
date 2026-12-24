@@ -74,6 +74,7 @@ class Controller:
         self._chosen: object = None  # the mode and limits the user picked last; an older pick must not replace them
         self._mode_due = False  # an advanced mode may have to end, because the charger is gone
         self._mode_retry_at, self._mode_pause = 0.0, RETRY_S
+        self._was_advanced = False  # Max Power or Custom was on at the last look
         self._started = self._removing = False
         self._gpu_users, self._gpu_looked = [], float("-inf")
 
@@ -426,6 +427,7 @@ class Controller:
             return self._claiming(name, value, done) if by_user else done
         scene = self._possible(replace(self._with_rate(scene), lighting=self._with_colors(scene.lighting)))
         now, problems, waiting = self._current(), [], 1
+        settled = self._settled()  # for the user, because what is on its way for a rule can still fail
 
         def finish(error):
             nonlocal waiting
@@ -442,7 +444,7 @@ class Controller:
                 continue
             waiting += 1
             in_place = (self._has_mode(value) or by_user and scene.limits and self._has_limits(scene.limits)
-                        ) if name == "profile" else value == getattr(now, name)
+                        ) if name == "profile" else value == getattr(settled if by_user else now, name)
             if in_place:
                 wrap(name, value, finish)(None)
             else:
@@ -531,6 +533,7 @@ class Controller:
 
     def power_changed(self) -> None:
         self._cooling.power_changed()
+        self._look_for_fn_q()
         self._end_unplugged_mode()
         self._run_timer()
         self._changed()
@@ -577,6 +580,7 @@ class Controller:
         # Automation itself waits for the refresh rate, because the screen can be off.
         if not self._started or self._removing or not self._power.ready:
             return
+        self._look_for_fn_q()
         reading = self._sensors.read()
         before = self._active_rule, self._lights.error
         # Automation compares these with what is set, so they need the same colors and rate.
@@ -616,6 +620,14 @@ class Controller:
     def _charger_unwatched(self) -> bool:
         """UPower is gone, so nothing tells us when the charger comes or goes."""
         return "battery" in self._power.errors
+
+    def _look_for_fn_q(self):
+        """Fn+Q can end Max Power or Custom in the very mode a rule had set, so nothing else shows that it was chosen."""
+        firmware = self._sensors.read().firmware_profile
+        ended, self._was_advanced = self._was_advanced and firmware not in MODES, firmware in MODES
+        if ended and firmware in FIRMWARE and not (self._on_battery or self._power.holds or self._cooling.held_off
+                                                   or self._pending.get("profile") or self._cooling.coming):
+            self._claim(profile=FIRMWARE[firmware])
 
     def _own_mode(self) -> str | None:
         """What follows Max Power or Custom: the mode on its way, or the user's below a rule or a hold."""

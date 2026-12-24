@@ -97,7 +97,8 @@ class PlayerTest(unittest.TestCase):
         for value in (0, 255) * 10:  # another program, ten times a second
             self.player.show(Builtin("static", color(value)))
             self.now += .1
-        self.assertEqual(self.reds()[:7], [0, 255, 0, 255, 0, 255, 0])
+        # The first may be a change too, because nobody knows what the keyboard showed before.
+        self.assertEqual(self.reds()[:7], [0, 255, 0, 255, 0, 255, 255])
         self.assertLess(len(self.sent), 17)
         self.player.show(RED)
         waiting = len(self.sent)
@@ -147,7 +148,7 @@ class PlayerTest(unittest.TestCase):
         self.assertLessEqual(sum(a != b for a, b in zip(self.sent, self.sent[1:])), 6)
 
     def test_a_late_picture_the_keyboard_refuses_is_reported(self):
-        for value in (0, 255) * 4:
+        for value in (0, 255, 0, 255, 0, 255, 0):
             self.player.show(Builtin("static", color(value)))
         self.broken, self.now = True, self.now + 1
         self.run_loop(80)

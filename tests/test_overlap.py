@@ -317,6 +317,63 @@ class OverlapTest(ControllerCase):
         c.set_condition("battery", True)
         self.assertEqual(self.power.profile, "balanced")
 
+    def test_fn_q_from_max_power_to_the_mode_of_a_rule_is_the_users_choice(self):
+        c = self.started()
+        c.set_rules([GAMING])
+        self.game(True)
+        self.read(firmware_profile="max-power")
+        c.set_advanced({"mode": "max-power"}, self.assertIsNone)
+        self.game(False)
+        self.read(firmware_profile="performance")
+        c.tick()
+        self.assertEqual(self.power.profile, "performance")
+
+    def test_max_power_replaces_the_error_of_a_mode_that_was_not_given_back(self):
+        c = self.started()
+        c.set_rules([GAMING])
+        self.game(True)
+        self.refuse(self.power, "set_profile")
+        self.game(False)
+        self.assertIn("rules", c.state()["errors"])
+        self.read(firmware_profile="max-power")
+        c.set_advanced({"mode": "max-power"}, self.assertIsNone)
+        self.assertEqual(c.state()["errors"], {})
+
+    def test_scene_picked_while_a_rule_sets_the_same_rate_does_not_depend_on_the_rule(self):
+        c, waiting = self.started(), []
+        c.set_rules([{"trigger": "game", "scene": "travel"}])
+        working = self.display.set_refresh
+        self.display.set_refresh = lambda _hz, done: waiting.append(done)
+        self.game(True)
+        self.display.set_refresh = working
+        c.apply_scene("travel", self.assertIsNone)
+        waiting[0]("busy")
+        self.assertEqual(self.display.refresh_hz, 60)
+
+    def test_mode_picked_during_the_password_prompt_of_max_power_wins(self):
+        c, waiting, answers = self.started(), [], []
+        self.advanced.change = lambda _data, done: waiting.append(done)
+        c.set_advanced({"mode": "max-power"}, answers.append)
+        c.set_profile("power-saver", self.assertIsNone)
+        asked, self.power.set_profile = [], lambda profile, done: (asked.append(profile), done(None))
+        self.read(firmware_profile="max-power")
+        waiting[0](None)
+        self.assertEqual((asked, answers), (["power-saver"], ["Another power mode was chosen meanwhile"]))
+
+    def test_mode_picked_while_another_is_on_its_way_survives_a_hold(self):
+        c = self.started()
+        slow = Slow(self.power, "set_profile")
+        c.set_profile("power-saver", self.assertIsNone)
+        c.set_profile("performance", self.assertIsNone)
+        self.power.holds, self.power.lasting_profile = True, "balanced"  # a program holds a third mode
+        self.power.profile = "balanced"
+        c.power_changed()
+        self.power.profile = "power-saver"
+        c.power_changed()
+        self.power.holds, self.power.lasting_profile = False, None
+        slow.finish()
+        self.assertEqual(self.power.profile, "performance")
+
     def test_mode_picked_during_the_password_prompt_of_a_reset_stays(self):
         c, waiting = self.started(), []
         self.advanced.change = lambda _data, done: waiting.append(done)
