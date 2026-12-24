@@ -318,12 +318,24 @@ class OverlapTest(ControllerCase):
 
     def test_full_charge_does_not_start_without_a_record(self):
         c, answers = self.started(), []
+        c.set_lighting(RED)
         with self.full_disk():
             c.set_charge_full_once(True, answers.append)
         self.assertIn("could not be saved", answers[0])
         self.assertEqual((self.power.charge_limit, c.state()["charge_full_once"]), (True, False))
+        self.assertNotIn("config", c.state()["errors"])  # nothing is left to save
         c.set_charge_full_once(True, self.assertIsNone)
         self.assertFalse(self.power.charge_limit)
+
+    def test_rule_that_ends_while_a_mode_is_held_still_gives_back_the_users(self):
+        c = self.with_travel_rule()
+        self.power.holds = True  # by GNOME, with power-profiles-daemon, which cannot name the lasting mode
+        self.elsewhere(profile="power-saver")
+        self.game(False)
+        self.assertEqual(self.power.profile, "power-saver")
+        self.power.holds = False
+        self.elsewhere(profile="balanced")
+        self.assertEqual((self.power.profile, json.loads(self.path.read_text())["held"]), ("performance", None))
 
     def test_rule_waits_for_a_record_and_ends_without_one(self):
         c = self.started()

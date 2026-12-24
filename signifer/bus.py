@@ -44,7 +44,8 @@ PATH = "/io/github/spicyneutrino/Signifer/Service"
 # "paused" reasons are "battery", "idle" and "locked"; it is empty unless an animation is paused.
 # GetColors gives the four colors now on the keyboard, or null when it runs an effect by itself.
 # ShowGame takes four colors to show for up to 2 seconds in place of the lighting, or null to end that at once.
-# Restore gives back what a rule, a full charge or cooling changed. uninstall.sh calls it; the window does not.
+# Restore gives back what a rule, a full charge or cooling changed, and fails if something could not be given back.
+# uninstall.sh calls it; the window does not.
 XML = f"""
 <node><interface name="{NAME}">
   <method name="GetState"><arg name="state" type="s" direction="out"/></method>

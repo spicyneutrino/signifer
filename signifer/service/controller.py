@@ -47,6 +47,7 @@ class Controller:
         self._saved: str | None = None  # what the file holds
         self._unsaved = False  # the last try to save failed
         self._damaged = problem is not None  # the file must be kept under another name before a save replaces it
+        self._kept: Path | None = None
         if problem:
             what = "were damaged" if isinstance(problem, ValueError) else "could not be read"
             # Saved now, because they may hold what still has to be given back.
@@ -259,9 +260,10 @@ class Controller:
         if enabled:  # saved first, so the limit comes back even after a crash
             self._settings.charge_full_once = True
             if not self._save():
+                problem = self._not_saved()
                 self._settings.charge_full_once = False
                 self._save()
-                return done(NOT_SAVED)
+                return done(problem)
         self._power.set_charge_limit(not enabled, finish)
 
     # Settings that need a password
@@ -465,12 +467,18 @@ class Controller:
 
     def _keep_rule(self) -> bool:
         if not self._keep_held():
-            self.errors["rules"] = NOT_SAVED
+            self.errors["rules"] = self._not_saved()
         return not self._unsaved
+
+    def _not_saved(self) -> str:
+        return f"{NOT_SAVED}. {self.errors['config']}"
 
     def _current(self) -> Scene:
         """What the user has now, counting changes that are still on their way."""
-        profile = self._cooling.coming or self._power.lasting_profile or self._cooling.base
+        profile = self._cooling.coming or self._power.lasting_profile
+        # power-profiles-daemon does not say which mode returns after a hold, so a rule cannot be judged until then.
+        if not profile and not (self._power.holds and self._automation.held):
+            profile = self._cooling.base
         return replace(self._observed(), **({"profile": profile} | self._pending))
 
     def _settled(self) -> Scene:
@@ -673,8 +681,11 @@ class Controller:
 
     def _write(self) -> bool:
         text = config.dump(self._settings)
-        self._unsaved = False
-        if text != self._saved:
+        before, self._unsaved = self._unsaved, False
+        if text == self._saved:
+            if before:  # what could not be saved was taken back
+                self.errors.pop("config", None)
+        else:
             try:
                 if self._damaged and self._path.exists():
                     self._kept = config.set_aside(self._path)
