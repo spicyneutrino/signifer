@@ -313,6 +313,8 @@ class Controller:
             self._run_timer()
             if not error and "mode" in data and self._chosen != chosen and (newer := self._current().profile):
                 return self._change("profile", newer, lambda error: done(error or NEWER))
+            if not error and "mode" in data:
+                self._claim(profile=self._cooling.base)  # or a rule that ends would end it
             self._end_unplugged_mode()
             if not error and data == {"reset": True} and self._cooling.base:
                 # The helper leaves Balanced behind. The user's own mode needs no password.
@@ -445,6 +447,8 @@ class Controller:
             try:
                 if scene.lighting != now.lighting:
                     self._set_lighting(scene.lighting, by_user)
+                elif by_user:
+                    self._remember_lit(scene.lighting)
             except Exception as error:
                 problem = str(error)
             wrap("lighting", scene.lighting, lambda _error: None)(problem)
@@ -586,7 +590,8 @@ class Controller:
         self._lights.set_alert(self._alerts.update(
             reading if reading.on_ac is False else replace(reading, on_ac=self._on_ac(reading)), self._settings.alerts))
         full = reading.battery_pct is not None and reading.battery_pct >= 99 and reading.charging is False
-        if self._settings.charge_full_once and (self._limit_due or full or reading.battery_pct == 100):
+        if (self._settings.charge_full_once and (self._limit_due or full or reading.battery_pct == 100)
+                and "charge_limit" not in self._pending):  # a rule's limit replaces the user's
             self._end_full_charge()
         if before != (self._active_rule, self._lights.error):
             self._changed()
@@ -677,8 +682,11 @@ class Controller:
     def _set_lighting(self, lighting, by_user):
         self._lights.set(lighting)
         if by_user:  # a rule must not replace what turning the light on brings back
-            self._settings.last_lit = self._lit(lighting) or self._lit(self._settings.lighting) or self._settings.last_lit
+            self._remember_lit(lighting)
         self._settings.lighting = lighting
+
+    def _remember_lit(self, lighting):
+        self._settings.last_lit = self._lit(lighting) or self._lit(self._settings.lighting) or self._settings.last_lit
 
     def _gpu_users_now(self, awake):
         if not awake:

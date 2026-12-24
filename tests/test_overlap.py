@@ -179,6 +179,55 @@ class OverlapTest(ControllerCase):
         self.assertEqual((len(waiting), answers), (1, ["Another change is still waiting for a password"]))
         self.assertIsNone(c.state()["cooling"]["level"])
 
+    def test_max_power_chosen_during_a_rule_outlives_it(self):
+        c = self.started()
+        c.set_rules([GAMING])
+        self.game(True)
+        c.set_advanced({"mode": "max-power"}, self.assertIsNone)
+        self.power.set_profile = lambda profile, done: self.fail(f"{profile} would end Max Power")
+        self.game(False)
+        self.assertEqual(self.advanced.values["mode"], "max-power")
+
+    def test_max_power_that_failed_leaves_the_rule_to_give_back_the_mode(self):
+        c = self.started()
+        c.set_rules([GAMING])
+        self.game(True)
+        self.advanced.change = lambda _data, done: done("no password")
+        c.set_advanced({"mode": "max-power"}, lambda _error: None)
+        self.game(False)
+        self.assertEqual(self.power.profile, "balanced")
+
+    def test_rule_that_turns_the_limit_off_wins_over_the_end_of_a_full_charge(self):
+        c = self.started()
+        scenes = c.state()["scenes"]
+        c.set_scenes([scene | {"charge_limit": False} if scene["id"] == "travel" else scene for scene in scenes])
+        c.set_rules([{"trigger": "battery", "scene": "travel"}])
+        c.set_charge_full_once(True, self.assertIsNone)
+        slow = Slow(self.power, "set_charge_limit")
+        self.read(on_ac=False)
+        c.set_condition("battery", True)
+        slow.finish()
+        c.tick()
+        slow.finish()
+        self.assertEqual((self.power.charge_limit, c.state()["charge_full_once"]), (False, False))
+        self.read(on_ac=True)
+        c.set_condition("battery", False)
+        slow.finish()
+        self.assertTrue(self.power.charge_limit)  # the user's own setting
+
+    def test_choosing_the_scene_a_rule_shows_makes_its_light_the_users(self):
+        c = self.started()
+        c.set_lighting(RED)
+        c.set_scenes([scene | {"lighting": {"kind": "off"}} if scene["id"] == "travel" else scene
+                      for scene in c.state()["scenes"]])
+        c.set_rules([GAMING, {"trigger": "battery", "scene": "travel"}])
+        self.game(True)
+        c.apply_scene("gaming", self.assertIsNone)
+        self.game(False)
+        self.read(on_ac=False)
+        c.set_condition("battery", True)
+        self.assertEqual((c.state()["lighting"], c.state()["last_lit"]), ({"kind": "off"}, AURORA))
+
     def test_max_power_ends_if_unplugged_while_the_password_is_asked(self):
         c, waiting, asked = self.started(), [], []
         self.advanced.change = lambda _data, done: waiting.append(done)
