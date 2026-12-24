@@ -126,6 +126,12 @@ def time_left(reading: dict, recent: dict | None, target: int | None) -> tuple[s
     return title, detail, f"About {duration(minutes)}" if minutes else "Less than 5 min"
 
 
+def set_classes(widget, classes: list[str]) -> None:
+    """GTK draws the page again when classes are set, even if they are the same."""
+    if set(widget.get_css_classes()) != set(classes):
+        widget.set_css_classes(classes)
+
+
 class ValueRow(Adw.ActionRow):
     def __init__(self, title):
         super().__init__(title=title, use_markup=False)
@@ -135,7 +141,7 @@ class ValueRow(Adw.ActionRow):
 
     def set_value(self, text):
         self._value.set_label(text)
-        self._value.set_css_classes(["numeric", "dim-label"] if text == "Unavailable" else ["numeric"])
+        set_classes(self._value, ["numeric", "dim-label"] if text == "Unavailable" else ["numeric"])
         self.update_property([Gtk.AccessibleProperty.LABEL], [f"{self.get_title()}, {text}"])
 
 
@@ -168,7 +174,7 @@ class ValueCard(Gtk.FlowBoxChild):
         if title:
             self._title.set_label(title)
         self._value.set_label(text)
-        self._value.set_css_classes(["title-4", "dim-label"] if text == "Unavailable" else ["title-2", "numeric"])
+        set_classes(self._value, ["title-4", "dim-label"] if text == "Unavailable" else ["title-2", "numeric"])
         self._detail.set_label(detail)
         self._detail.set_visible(bool(detail))
         self.update_property([Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.DESCRIPTION],

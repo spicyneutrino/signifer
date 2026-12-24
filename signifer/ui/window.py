@@ -74,7 +74,8 @@ class Window(Adw.ApplicationWindow):
             "performance": (PerformancePage(self), "Power", "power-profile-performance-symbolic"),
             "automation": (AutomationPage(self), "Scenes", "media-playlist-repeat-symbolic"),
         }
-        self.views = Adw.ViewStack()
+        # With pages of one size, a new value on a hidden page would draw the window again.
+        self.views = Adw.ViewStack(hhomogeneous=False, vhomogeneous=False)
         for name, (page, title, icon) in self._pages.items():
             self.views.add_titled_with_icon(page, name, title, icon)
         self.views.connect("notify::visible-child", lambda *_: self._follow_history())

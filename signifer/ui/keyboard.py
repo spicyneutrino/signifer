@@ -394,9 +394,9 @@ class KeyboardPage(Page):
 
     def update(self, state):
         self._missing.set_visible(not state["keyboard"])
+        mine = (state["lighting"] or {}).get("id") == MINE
         for part in self._controls:
-            part.set_visible(state["keyboard"])
-        self._pair_group.set_visible(state["keyboard"] and (state["lighting"] or {}).get("id") == MINE)
+            part.set_visible(state["keyboard"] and (mine or part is not self._pair_group))
         lighting = state["lighting"] or {"kind": "off"}
         kind = lighting["kind"]
         effect = lighting.get("effect")

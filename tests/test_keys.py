@@ -3,6 +3,7 @@ import socket
 import tempfile
 import time
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 from gi.repository import GLib
@@ -88,6 +89,38 @@ class KeysTest(unittest.TestCase):
         connection.settimeout(1)
         self.assertEqual(connection.recv(1), b"")
 
+    def test_draws_nothing_after_typing_until_the_next_key(self):
+        def run(seconds):
+            late = time.monotonic() + seconds
+            self.wait_for(lambda: time.monotonic() > late)
+        for id in ("ripple-auto", "ripple-light", "ripple-dark", "ripple-own", "heat", "bounce", "wake"):
+            with self.subTest(id):
+                sent, drawn, now = [], [], [1000.0]
+                found = next(a for a in typing(self.keys, lambda: now[0]) if a.id == id)
+                animation = replace(found, render=lambda t, found=found, drawn=drawn: drawn.append(t) or found.render(t))
+                lights = Lights(Player(sent.append, lambda message: lights.failed(message)), {id: animation})
+                lights.set(Animated(id))
+                connection = self.reader.accept()[0]
+                self.addCleanup(connection.close)
+                for zone in (1, 2):  # the second key comes after a rest
+                    connection.send(bytes((zone + 4 * 3,)))
+                    run(.1)
+                    calm, now[0] = sent[-1], now[0] + .3
+                    self.wait_for(lambda: sent[-1] != calm)
+                    now[0] += 100
+                    run(.1)
+                    before, calm = len(drawn), sent[-1]
+                    run(.15)
+                    self.assertEqual(len(drawn), before)
+                connection.send(b"\3")
+                self.wait_for(lambda: len(drawn) > before + 1)
+                self.assertEqual(sent[-1], calm)  # no jump, because no time has passed since the key
+                now[0] += 100
+                run(.1)
+                connection.close()
+                self.wait_for(lambda: lights.error)
+                lights.set(Builtin("static", DARK))
+
     def test_nothing_listens_while_the_lock_is_unsure(self):
         for animation in typing(self.keys):
             with self.subTest(animation.id):
@@ -112,7 +145,7 @@ class KeysTest(unittest.TestCase):
 class TypingTest(unittest.TestCase):
     failure = None
 
-    def start(self, press): self.press = press
+    def start(self, press, _failed): self.press = press
     def stop(self): pass
 
     def setUp(self):

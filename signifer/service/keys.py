@@ -20,6 +20,7 @@ READER = "/run/signifer-typing.sock"
 # Flash safety: a new wave starts at most this often, however fast you type.
 WAVE_S = .55  # a little less than the gap between the reader's reports, so none is lost to jitter
 PAUSE_S = 1.2  # without typing, before the heat falls
+REST_S = 15  # without typing, until every effect that comes to rest has settled
 BOUNCE_S = 2.2  # without typing, until the light that bounces is gone
 ZONES_PER_S = 4.5
 ASLEEP = 14, 3, 34
@@ -34,11 +35,12 @@ class Keys:
         self._socket: socket.socket | None = None
         self._watch = 0
         self._press: Callable[[int, int], None] = lambda zone, speed: None
+        self._failed: Callable[[], None] = lambda: None
         self.failure: str | None = None  # until the next stop
 
-    def start(self, press: Callable[[int, int], None]) -> None:
-        """press(zone, speed) follows typing; speed is 0 to 3."""
-        self._press = press
+    def start(self, press: Callable[[int, int], None], failed: Callable[[], None] = lambda: None) -> None:
+        """press(zone, speed) follows typing; speed is 0 to 3. failed() follows when the reader ends."""
+        self._press, self._failed = press, failed
         self._socket = socket.socket(socket.AF_UNIX)
         self._socket.setblocking(False)
         try:
@@ -71,6 +73,7 @@ class Keys:
         if not data:
             self._end()
             self.failure = "The lighting can no longer follow your typing. Choose it again"
+            self._failed()
             return GLib.SOURCE_REMOVE
         for byte in data:
             self._press(byte & 3, byte >> 2 & 3)
@@ -219,14 +222,33 @@ class Wake:
 
 
 def typing(keys: Keys, clock=time.monotonic) -> tuple[Animation, ...]:
-    def animation(id, name, press, draw, still=None):
+    def animation(id, name, press, draw, still=None, rests=True):
+        heard_at, wake = 0.0, lambda: None
+
+        def start():
+            nonlocal heard_at
+            heard_at = clock()
+            keys.start(pressed, lambda: wake())
+
+        def pressed(zone, speed):
+            nonlocal heard_at
+            draw()  # so that the time at rest does not count as passed in the next picture
+            press(zone, speed)
+            heard_at = clock()
+            wake()
+
+        def rest(then) -> bool:
+            nonlocal wake
+            wake = then
+            return rests and not keys.failure and clock() - heard_at >= REST_S
+
         def render(_seconds: float) -> Colors:
             if keys.failure:
                 raise HardwareError(keys.failure)
             return draw()
-        return Animation(id, name, 30, render, lambda: keys.start(press), keys.stop, listens=True, still=still)
+        return Animation(id, name, 30, render, start, keys.stop, listens=True, rest=rest, still=still)
 
-    def waves(id, name, make, recolor=None, **rise):
+    def waves(id, name, make, recolor=None, rests=True, **rise):
         found = Waves(clock, **rise)
 
         def mixed(change):
@@ -234,7 +256,7 @@ def typing(keys: Keys, clock=time.monotonic) -> tuple[Animation, ...]:
             return lambda _seconds: draw(found, clock())
         render = mixed(tuple)
         calm = render(0)  # so that a pause never holds half a wave
-        return replace(animation(id, name, found.press, lambda: render(0), calm), recolor=recolor, mixed=mixed)
+        return replace(animation(id, name, found.press, lambda: render(0), calm, rests), recolor=recolor, mixed=mixed)
 
     def mine(pair=MY_COLORS):
         return waves("ripple-own", "My Ripple", partial(_on, (pair[0],) * 4, pair[1]), mine)
@@ -249,8 +271,8 @@ def typing(keys: Keys, clock=time.monotonic) -> tuple[Animation, ...]:
     paint, heat, bounce, wake = Paint(clock, painted), Heat(clock), Bounce(clock), Wake(clock)
     return (auto(), waves("ripple-light", "Light Ripple", partial(_light, DARK)),
             waves("ripple-dark", "Dark Ripple", partial(_on, ((255, 235, 210),) * 4, (0, 0, 0))),
-            waves("ripple-color", "Color Ripple", _on_opposite), mine(),
-            replace(animation("paint", "Paint", painted.press, paint.render),
+            waves("ripple-color", "Color Ripple", _on_opposite, rests=False), mine(),
+            replace(animation("paint", "Paint", painted.press, paint.render, rests=False),
                     mixed=lambda change: Paint(clock, painted, change).render),
             animation("heat", "Typing Heat", heat.press, heat.render),
             animation("bounce", "Bounce", bounce.press, bounce.render, DARK),
