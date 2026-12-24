@@ -2,11 +2,11 @@
 import re
 import unicodedata
 
-from gi.repository import Adw, Gtk
+from gi.repository import Adw, Gtk, Pango
 
 from ..model import AUTO, TRIGGERS
 from .keyboard import EFFECTS
-from .pages import PROFILES, Choice, Page, TwoColumnPage, add_button, group, match_rows, mode_name
+from .pages import ADVANCED, PROFILES, Choice, Page, TwoColumnPage, add_button, group, match_rows, mode_name, underlined
 
 SETTINGS = ("profile", "refresh_hz", "lighting", "charge_limit")  # what a scene can name
 LEAVE = ("Leave as is", None)
@@ -18,9 +18,9 @@ RULES = {"game": ("A game is running", "Steam games, and games that use GameMode
          "ac": ("Plugged in", "While the charger is connected")}
 LIMITS = {"ppt_pl1_spl": "CPU {} W", "ppt_pl2_sppt": "CPU bursts {} W", "cpu_temp": "CPU {} °C",
           "gpu_nv_ctgp": "GPU {} W", "gpu_temp": "GPU {} °C"}
-ALERTS = {"low_battery": ("Low Battery", "Breathing red from 15%, until above 20% or plugged in"),
-          "hot": ("Very Hot", "Orange when the CPU stays at 95 °C or more, until it cools down"),
-          "charged": ("Charging Finished", "Breathing green for 10 seconds")}
+ALERTS = {"low_battery": ("_Low Battery", "Breathing red from 15%, until above 20% or plugged in"),
+          "hot": ("_Very Hot", "Orange when the CPU stays at 95 °C or more, until it cools down"),
+          "charged": ("_Charging Finished", "Breathing green for 10 seconds")}
 
 
 def animation_names(state: dict) -> dict[str, str]:
@@ -61,10 +61,14 @@ def possible(scene: dict, state: dict) -> dict:
 
 def matches(scene: dict, state: dict) -> bool:
     named = [name for name in SETTINGS if scene[name] is not None]
+    if scene["limits"]:
+        limited = scene["id"] in state["limited_scenes"]
+    else:  # Max Power and Custom Limits are not the mode that the scene names
+        limited = not scene["profile"] or state["reading"]["firmware_profile"] not in ADVANCED
     lighting = scene["lighting"]
     if lighting and lighting.get("id") == AUTO and "colors" not in lighting and state["lighting"]:
         state = state | {"lighting": {k: v for k, v in state["lighting"].items() if k != "colors"}}
-    return bool(named) and all(scene[name] == state[name] for name in named)
+    return limited and bool(named or scene["limits"]) and all(scene[name] == state[name] for name in named)
 
 
 def new_id(name: str, state: dict) -> str:
@@ -89,11 +93,15 @@ class EditDialog(Adw.Dialog):
     def __init__(self, window, title, height):
         super().__init__(title=title, content_width=460, content_height=height)
         self._window = window
-        cancel = Gtk.Button(label="_Cancel", use_underline=True)
+        cancel = Gtk.Button(label="_Cancel", use_underline=True, valign=Gtk.Align.CENTER)
         cancel.connect("clicked", lambda _: self.close())
-        self._save_button = Gtk.Button(label="_Save", use_underline=True, css_classes=["suggested-action"])
+        self._save_button = Gtk.Button(label="_Save", use_underline=True, valign=Gtk.Align.CENTER,
+                                       css_classes=["suggested-action"])
         self._save_button.connect("clicked", lambda _: self._save())
-        header = Adw.HeaderBar(show_start_title_buttons=False, show_end_title_buttons=False)
+        # Large text needs two lines in a narrow window.
+        heading = Gtk.Label(label=title, css_classes=["heading"], justify=Gtk.Justification.CENTER, wrap=True, lines=2,
+                            ellipsize=Pango.EllipsizeMode.END)
+        header = Adw.HeaderBar(show_start_title_buttons=False, show_end_title_buttons=False, title_widget=heading)
         header.pack_start(cancel)
         header.pack_end(self._save_button)
         self._error = Adw.Banner(use_markup=False)
@@ -107,9 +115,19 @@ class EditDialog(Adw.Dialog):
         if error:
             self._error.set_title(error)
             self._error.set_revealed(True)
+            self._window.say(error)
             self._save_button.set_sensitive(True)
+            focus = self._window.get_focus()
+            if not focus or not focus.is_ancestor(self._view.get_content()):  # it was on Save, which could not keep it
+                self._save_button.grab_focus()
         else:
             self.force_close()
+
+    def _deleted(self, error):
+        shown = self.get_mapped()
+        self._finished(error)
+        if shown and not error:  # what had the focus before this dialog is gone
+            self._window.views.get_visible_child().add.grab_focus()
 
     def _ask(self, heading, body, action, act):
         """Ask before something that can't be undone."""
@@ -125,16 +143,18 @@ class SceneDialog(EditDialog):
     def __init__(self, window, scene=None):
         super().__init__(window, "Edit Scene" if scene else "New Scene", 600)
         self._id = scene and scene["id"]
-        self._name = Adw.EntryRow(title="Name", max_length=40, activates_default=True)
+        self._name = Adw.EntryRow(title="_Name", use_underline=True, max_length=40, activates_default=True)
         self._name.connect("changed", self._check)
         self._choices = {name: Choice(title, self._check) for name, title in (
-            ("profile", "Power mode"), ("refresh_hz", "Refresh rate"),
-            ("lighting", "Keyboard"), ("charge_limit", "Charge limit"))}
-        current = Adw.ButtonRow(title="Use Current Settings")
-        current.connect("activated", lambda _: self._fill(window.state))
+            ("profile", "_Power mode"), ("refresh_hz", "_Refresh rate"),
+            ("lighting", "_Keyboard"), ("charge_limit", "Charge _limit"))}
+        current = Adw.ButtonRow(title="_Use Current Settings", use_underline=True)
+        current.connect("activated", lambda _: (
+            self._fill(window.state), window.get_advanced(self._use_current_limits)))
         self._limits = self._saved_limits = scene and scene["limits"]
         self._current_limits = None  # what Advanced Settings has now
-        self._limits_row = Adw.SwitchRow(title="Use My CPU and GPU Limits", active=bool(self._limits))
+        self._limits_row = Adw.SwitchRow(title="Use My CPU and _GPU Limits", use_underline=True,
+                                         active=bool(self._limits))
         self._limits_row.connect("notify::active", self._limits_chosen)
         self._show_limits()
         window.get_advanced(self._offer_limits)
@@ -148,7 +168,7 @@ class SceneDialog(EditDialog):
             if any(rule["scene"] == self._id for rule in window.state["rules"]):
                 groups[0].set_description("A rule uses this scene. If the rule is active now, "
                                           "changes apply the next time it starts.")
-            delete = Adw.ButtonRow(title="Delete Scene…")
+            delete = Adw.ButtonRow(title="_Delete Scene…", use_underline=True)
             delete.add_css_class("destructive-action")
             delete.connect("activated", lambda _: self._confirm_delete())
             groups.append(group(delete))
@@ -189,6 +209,12 @@ class SceneDialog(EditDialog):
             self._current_limits = {name: limit["value"] for name, limit in advanced["limits"].items()}
         self._show_limits()
 
+    def _use_current_limits(self, advanced, error):
+        self._offer_limits(advanced, error)
+        if not error:
+            self._limits_row.set_active(bool(self._current_limits) and advanced["mode"] == "custom")
+            self._limits_chosen(self._limits_row, None)  # it may have been on, with older limits
+
     def _limits_chosen(self, row, _):
         self._limits = (self._current_limits or self._saved_limits) if row.get_active() else None
         self._show_limits()
@@ -228,12 +254,12 @@ class SceneDialog(EditDialog):
         rules = [rule for rule in state["rules"] if rule["scene"] != self._id]
         if rules != state["rules"]:
             self._window.set_rules(rules)
-        self._window.set_scenes([s for s in state["scenes"] if s["id"] != self._id], self._finished)
+        self._window.set_scenes([s for s in state["scenes"] if s["id"] != self._id], self._deleted)
 
 
 class TimeRow(Adw.ActionRow):
     def __init__(self, title, time, changed):
-        super().__init__(title=title)
+        super().__init__(title=title, use_underline=True)
         self._parts = []
         for value, limit, name in zip(time.split(":"), (23, 59), ("hour", "minute")):
             spin = Gtk.SpinButton.new_with_range(0, limit, 1)
@@ -245,11 +271,12 @@ class TimeRow(Adw.ActionRow):
             spin.set_value(int(value))
             spin.update()
             spin.connect("value-changed", changed)
-            spin.update_property([Gtk.AccessibleProperty.LABEL], [f"{title} {name}"])
+            spin.update_property([Gtk.AccessibleProperty.LABEL], [f"{title.strip('_')} {name}"])
             if self._parts:
                 self.add_suffix(Gtk.Label(label=":"))
             self.add_suffix(spin)
             self._parts.append(spin)
+        self.set_activatable_widget(self._parts[0])
 
     @property
     def value(self) -> str:
@@ -268,17 +295,18 @@ class RuleDialog(EditDialog):
         state = window.state
         rule = next((r for r in state["rules"] if r["trigger"] == trigger), None) or {}
         scenes = [(scene["name"], scene["id"]) for scene in state["scenes"]]
-        self._scene = Choice("Scene", self._check)
+        self._scene = Choice("Sc_ene", self._check)
         self._details = []
         if trigger == "battery_below":
             self._percent = Adw.SpinRow.new_with_range(1, 99, 1)
-            self._percent.set_title("Below this charge (%)")
+            self._percent.set_title("_Below this charge (%)")
+            self._percent.set_use_underline(True)
             self._percent.set_accessible_role(Gtk.AccessibleRole.GROUP)  # libadwaita hides this kind of row from screen readers
             self._percent.set_value(rule.get("percent") or 20)
             self._details = [self._percent]
         elif trigger == "time":
-            self._start = TimeRow("From", rule.get("start") or "22:00", self._check)
-            self._end = TimeRow("To", rule.get("end") or "07:00", self._check)
+            self._start = TimeRow("_From", rule.get("start") or "22:00", self._check)
+            self._end = TimeRow("_To", rule.get("end") or "07:00", self._check)
             self._details = [self._start, self._end]
         known = rule.get("scene") if rule.get("scene") in dict(map(reversed, scenes)) else None
         self._scene.offer([("None, rule is off", None), *scenes], known)
@@ -312,14 +340,15 @@ class RuleDialog(EditDialog):
 class AutomationPage(TwoColumnPage):
     def __init__(self, window):
         self._window = window
-        add = add_button("New Scene", lambda: SceneDialog(window).present(window))
+        self.add = add_button("New Scene", lambda: SceneDialog(window).present(window))
         self._scenes = {}
-        self._scenes_group = group(title="Scenes", header_suffix=add, description=(
+        self._scenes_group = group(title="Scenes", header_suffix=self.add, description=(
             "Apply them from Home, or with a rule"))
 
         self._rules = {}
-        for trigger in TRIGGERS:
-            row = Adw.ActionRow(title=RULES[trigger][0], use_markup=False, activatable=True)
+        for trigger, letter in zip(TRIGGERS, "gaTOP"):
+            row = Adw.ActionRow(title=underlined(RULES[trigger][0], letter), use_underline=True, use_markup=False,
+                                activatable=True)
             row.active = Gtk.Label(label="Active now", css_classes=["accent"])
             row.add_suffix(row.active)
             row.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
@@ -329,7 +358,7 @@ class AutomationPage(TwoColumnPage):
 
         self._alerts = {}
         for name, (title, detail) in ALERTS.items():
-            self._alerts[name] = Adw.SwitchRow(title=title, subtitle=detail)
+            self._alerts[name] = Adw.SwitchRow(title=title, use_underline=True, subtitle=detail)
             self._alerts[name].connect("notify::active", lambda *_: window.set_alerts(
                 [name for name, row in self._alerts.items() if row.get_active()]))
         self._alerts_group = group(

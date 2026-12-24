@@ -297,12 +297,12 @@ class KeyboardPage(Page):
         for child in (self._preview, self._colors, self._caption):
             top.append(child)
 
-        self._on = Adw.SwitchRow(title="Backlight", use_markup=False)
+        self._on = Adw.SwitchRow(title="_Backlight", use_underline=True, use_markup=False)
         self._on.connect("notify::active", lambda row, _: window.set_lighting(
             self._last if row.get_active() else {"kind": "off"}))
-        self._one_color = Adw.SwitchRow(title="Use One Color", active=True)
+        self._one_color = Adw.SwitchRow(title="Use _One Color", use_underline=True, active=True)
         self._one_color.connect("notify::active", self._one_color_changed)
-        self._brightness = Adw.ComboRow(title="Brightness", model=Gtk.StringList.new(
+        self._brightness = Adw.ComboRow(title="B_rightness", use_underline=True, model=Gtk.StringList.new(
             [label for label, _ in LEVELS.values()]))
         self._brightness.connect("notify::selected", lambda row, _: self._change(
             brightness=BRIGHTNESS[row.get_selected()]))
@@ -314,17 +314,18 @@ class KeyboardPage(Page):
         for value, label in ((1, "Slow"), (2, None), (3, None), (4, "Fast")):
             self._speed.add_mark(value, Gtk.PositionType.BOTTOM, label)
         self._speed.connect("value-changed", lambda scale: self._change(speed=round(scale.get_value())))
-        self._speed_row = Adw.ActionRow(title="Speed")
+        self._speed_row = Adw.ActionRow(title="_Speed", use_underline=True, activatable_widget=self._speed)
         self._speed_row.add_suffix(self._speed)
         self._speed.update_property([Gtk.AccessibleProperty.LABEL], ["Speed"])
 
         self._pair_buttons, pair_rows = [], []
-        for part, title in enumerate(("Background color", "Wave color")):
-            button = Gtk.ColorDialogButton(dialog=Gtk.ColorDialog(with_alpha=False, title=title),
+        for part, title in enumerate(("Back_ground color", "_Wave color")):
+            name = title.replace("_", "")
+            button = Gtk.ColorDialogButton(dialog=Gtk.ColorDialog(with_alpha=False, title=name),
                                            valign=Gtk.Align.CENTER)
-            button.update_property([Gtk.AccessibleProperty.LABEL], [title])
+            button.update_property([Gtk.AccessibleProperty.LABEL], [name])
             button.connect("notify::rgba", self._pair_chosen, part)
-            row = Adw.ActionRow(title=title, activatable_widget=button)
+            row = Adw.ActionRow(title=title, use_underline=True, activatable_widget=button)
             row.add_suffix(button)
             self._pair_buttons.append(button)
             pair_rows.append(row)
@@ -344,16 +345,17 @@ class KeyboardPage(Page):
                 self._effects, name, picture, swatch, lambda e=effect: {**self._builtin, "effect": e})
         self._animations = self._gallery()
         self._animation_tiles = {}
-        new = add_button("New Animation", window.edit_animation)
-        self._animations_group = group(self._animations, title="Animations", header_suffix=new)
+        self.add = add_button("New Animation", window.edit_animation)
+        self._animations_group = group(self._animations, title="Animations", header_suffix=self.add)
         self._live = self._gallery()
 
-        self._match = Adw.ExpanderRow(title="Keyboard Color Calibration", show_enable_switch=True, subtitle=(
+        self._match = Adw.ExpanderRow(title="Keyboard Color _Calibration", use_underline=True, show_enable_switch=True,
+                                       subtitle=(
             "The keyboard’s blue light is weak, so white looks yellow without this"))
         self._match.connect("notify::enable-expansion", self._balance_chosen)
         self._balance, self._showing_white, self._loading = {}, 0, False
-        for name, title, low, high in (("warmth", "White Warmth", "Cooler", "Warmer"),
-                                       ("tint", "White Tint", "Greener", "Pinker")):
+        for name, title, low, high in (("warmth", "White Warm_th", "Cooler", "Warmer"),
+                                       ("tint", "White T_int", "Greener", "Pinker")):
             scale = self._balance[name] = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, -10, 10, 1)
             scale.set_size_request(180, -1)
             scale.set_margin_top(6)
@@ -361,16 +363,16 @@ class KeyboardPage(Page):
             scale.set_round_digits(0)
             for value, label in ((-10, low), (0, None), (10, high)):
                 scale.add_mark(value, Gtk.PositionType.BOTTOM, label)
-            scale.update_property([Gtk.AccessibleProperty.LABEL], [title])
+            scale.update_property([Gtk.AccessibleProperty.LABEL], [title.replace("_", "")])
             scale.connect("value-changed", self._balance_chosen)
-            row = Adw.ActionRow(title=title)
+            row = Adw.ActionRow(title=title, use_underline=True, activatable_widget=scale)
             row.add_suffix(scale)
             self._match.add_row(row)
         self._match.add_row(Adw.ActionRow(title="To Adjust", subtitle=(
             "Move a slider, and the keyboard turns white for a few seconds. Compare it with something white on "
             "your screen")))
 
-        self._pause = Adw.SwitchRow(title="Pause Animations on Battery",
+        self._pause = Adw.SwitchRow(title="_Pause Animations on Battery", use_underline=True,
                                     subtitle="The colors hold still until you plug in")
         self._pause.connect("notify::active", lambda row, _: window.set_pause_on_battery(row.get_active()))
         self._controls = (
@@ -497,7 +499,8 @@ class KeyboardPage(Page):
         if tile.name.get_label() == name:
             return
         tile.name.set_label(name)
-        tile.cell.update_property([Gtk.AccessibleProperty.LABEL], [name])
+        for part in tile, tile.cell:
+            part.update_property([Gtk.AccessibleProperty.LABEL], [name])
         if tile.edit:
             tile.edit.set_tooltip_text(f"Edit {name}")
             tile.edit.update_property([Gtk.AccessibleProperty.LABEL], [f"Edit {name}"])
@@ -511,7 +514,8 @@ class KeyboardPage(Page):
         tile = Gtk.ToggleButton(child=box, group=self._no_tile, css_classes=["flat", "tile"], focusable=False)
         cell = Gtk.FlowBoxChild(child=tile)
         tile.name, tile.cell, tile.swatch, cell.tile = label, cell, swatch, tile
-        cell.update_property([Gtk.AccessibleProperty.LABEL], [name])
+        for part in tile, cell:
+            part.update_property([Gtk.AccessibleProperty.LABEL], [name])
         cell.update_state([Gtk.AccessibleState.SELECTED], [0])
         tile.connect("notify::active", lambda t, _: cell.update_state(
             [Gtk.AccessibleState.SELECTED], [int(t.get_active())]))
