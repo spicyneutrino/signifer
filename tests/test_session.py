@@ -89,35 +89,136 @@ class SessionTest(unittest.TestCase):
         end = time.monotonic() + seconds
         self.wait(lambda: time.monotonic() > end)
 
-    def test_counts_as_locked_until_the_lock_service_answers(self):
-        calls, bus = [], connect(self.address)
+    def slow_lock(self, bus=None):
+        """A lock service whose answers the test gives. Returns the bus and the calls."""
+        calls, bus = [], bus or connect(self.address)
         serve(bus, "/org/gnome/ScreenSaver", LOCK_XML, {}, lambda _name, _args, call: calls.append(call))
         own(bus, LOCK)
+        return bus, calls
+
+    def says(self, bus, locked):
+        bus.emit_signal(None, "/org/gnome/ScreenSaver", LOCK, "ActiveChanged", GLib.Variant("(b)", (locked,)))
+
+    def answer(self, call, locked):
+        call.return_value(GLib.Variant("(b)", (locked,)))
+
+    def test_counts_as_locked_until_the_lock_service_answers(self):
+        _bus, calls = self.slow_lock()
         self.start()
-        self.assertEqual(self.conditions, {"locked": True})  # at once
+        self.assertEqual(self.conditions, {"locked": True, "unsure": True})  # at once
         self.wait(lambda: calls)
         self.pass_time()  # KDE's missing service is no answer
-        self.assertTrue(self.conditions["locked"])
-        calls[0].return_value(GLib.Variant("(b)", (False,)))
-        self.wait_for(locked=False)
+        self.assertEqual(self.conditions["locked"], True)
+        self.answer(calls[0], False)
+        self.wait_for(locked=False, unsure=False)
 
-    def test_a_lock_service_that_never_answers_does_not_stop_the_lighting_forever(self):
-        calls, bus = [], connect(self.address)
-        serve(bus, "/org/gnome/ScreenSaver", LOCK_XML, {}, lambda _name, _args, call: calls.append(call))
-        own(bus, LOCK)
-        with mock.patch.object(session_module, "LOCK_WAIT_S", 1), self.assertLogs(level="WARNING"):
+    def test_without_an_answer_the_lighting_runs_after_a_while_but_nothing_may_listen(self):
+        with mock.patch.object(session_module, "LOCK_WAIT_S", 1):
+            _bus, calls = self.slow_lock()
             self.start()
             self.wait_for(locked=False)
+            self.assertTrue(self.conditions["unsure"])
+            self.answer(calls[-1], False)
+            self.wait_for(unsure=False)
+
+    def test_an_answer_older_than_a_signal_does_not_count(self):
+        bus, calls = self.slow_lock()
+        self.start()
+        self.wait(lambda: calls)
+        self.says(bus, True)
+        self.wait_for(locked=True, unsure=False)
+        self.answer(calls[0], False)
+        self.pass_time()
+        self.assertTrue(self.conditions["locked"])
+
+    def test_a_lock_service_that_is_replaced_is_asked_until_it_answers(self):
+        first, calls = self.slow_lock()
+        self.start()
+        self.wait(lambda: calls)
+        self.answer(calls[0], True)
+        self.wait_for(locked=True, unsure=False)
+        with self.assertLogs(level="WARNING"):
+            first.close_sync()
+            self.wait_for(unsure=True)
+            _second, calls = self.slow_lock()
+            self.wait(lambda: calls)
+            calls[0].return_dbus_error("org.freedesktop.DBus.Error.Failed", "not ready")
+            self.wait(lambda: len(calls) == 2)
+        self.assertEqual(self.conditions["locked"], True)
+        self.answer(calls[1], False)
+        self.wait_for(locked=False, unsure=False)
 
     def test_a_lock_service_that_disappears_does_not_unlock(self):
-        lock = self.add_lock(True)
+        with mock.patch.object(session_module, "LOCK_WAIT_S", 1):
+            lock = self.add_lock(True)
+            self.start()
+            self.wait_for(locked=True, unsure=False)
+            with self.assertLogs(level="WARNING"):
+                lock.close_sync()
+                self.wait_for(unsure=True)
+                self.assertTrue(self.conditions["locked"])
+                self.wait_for(locked=False)  # the lighting may go on
+            self.pass_time(1.2)
+            self.assertTrue(self.conditions["unsure"])
+
+    def test_a_lock_service_that_starts_later_is_asked_first(self):
         self.start()
-        self.wait_for(idle=False)
+        self.wait_for(locked=False, unsure=False)  # a desktop without one
+        _bus, calls = self.slow_lock()
+        self.wait_for(unsure=True)
+        self.assertFalse(self.conditions["locked"])
+        self.wait(lambda: calls)
+        self.answer(calls[-1], False)
+        self.wait_for(unsure=False)
+
+    def test_another_desktops_lock_service_that_never_answers_does_not_matter(self):
+        _bus, calls = self.slow_lock()
+        path, interface = "/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver"
+        kde = self.add_lock(False, "org.kde.screensaver", path, interface)
+        self.start()
+        self.wait_for(locked=False, unsure=False)
+        kde.emit_signal(None, path, interface, "ActiveChanged", GLib.Variant("(b)", (True,)))
+        self.wait_for(locked=True)
+
+    def test_what_was_known_before_sleep_does_not_count_after_it(self):
+        bus, calls = self.slow_lock()
+        own(bus, "org.freedesktop.login1")
+        self.start()
+        self.wait(lambda: calls)
+        self.answer(calls.pop(), False)
+        self.wait_for(unsure=False)
+        seen = []
+        self.session._on_suspend = self.session._on_resume = lambda: seen.append(self.conditions["unsure"])
+        for sleeping in (True, False):
+            bus.emit_signal(None, "/org/freedesktop/login1", "org.freedesktop.login1.Manager",
+                            "PrepareForSleep", GLib.Variant("(b)", (sleeping,)))
+        self.wait(lambda: len(seen) == 2 and calls)
+        self.assertEqual(seen, [True, True])
+        self.answer(calls[-1], True)
+        self.wait_for(locked=True, unsure=False)
+
+    def test_an_idle_service_that_goes_away_cannot_leave_the_user_away(self):
+        bus, calls = connect(self.address), []
+        serve(bus, "/org/gnome/Mutter/IdleMonitor/Core", IDLE_XML, {}, lambda name, _args, call: calls.append((name, call)))
+        own(bus, IDLE)
+        self.start()
+        self.wait(lambda: calls)
+        with self.assertLogs(level="WARNING"):
+            calls.pop()[1].return_dbus_error("org.freedesktop.DBus.Error.Failed", "not ready")
+            self.wait(lambda: calls)  # asked again
+        calls.pop()[1].return_value(GLib.Variant("(u)", (7,)))
         self.pass_time()
-        with self.assertLogs(level="WARNING"):  # it is asked once more, which starts GNOME's again
-            lock.close_sync()
-            self.pass_time()
-        self.assertTrue(self.conditions["locked"])
+        self.fire(bus, 7)
+        self.wait(lambda: calls)
+        name, call = calls.pop()
+        self.assertEqual(name, "AddUserActiveWatch")
+        self.conditions.clear()
+        bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ReleaseName",
+                      GLib.Variant("(s)", (IDLE,)), None, 0, 1000, None)
+        self.wait_for(idle=False)
+        call.return_value(GLib.Variant("(u)", (8,)))
+        self.pass_time()
+        self.assertFalse(self.conditions["idle"])
 
     def test_kde_lock(self):
         path, interface = "/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver"

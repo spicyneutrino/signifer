@@ -1,3 +1,4 @@
+import random
 import unittest
 from dataclasses import replace
 from unittest import mock
@@ -9,7 +10,8 @@ from signifer.service import player as player_module
 from signifer.service.animations import Animation
 from signifer.service.keyboard import encode
 from signifer.service.lights import Lights
-from signifer.service.player import Player
+from signifer.service.player import Flashes, Player
+from tests.test_animations import most_flashes_in_a_second
 
 
 def color(value):
@@ -118,6 +120,31 @@ class PlayerTest(unittest.TestCase):
                 self.now += 1
                 self.run_loop(80)
                 self.assertEqual(self.sent[-1], encode(lighting))
+
+    def test_no_order_of_pictures_flashes_more_than_three_times_a_second(self):
+        chance, dark, on = random.Random(3), (0, 0, 0), (255, 255, 255)
+        halves = [(on, dark, on, dark), (dark,) * 4, (dark, on, dark, on), (dark,) * 4]  # as a game could
+        orders = {"halves": lambda n: halves[n % 4],
+                  "zones": lambda _n: tuple(chance.choice((dark, on)) for _ in range(4)),
+                  "colors": lambda _n: tuple(tuple(chance.choices((0, 90, 180, 255), k=3)) for _ in range(4))}
+        for name, order in orders.items():
+            for every in (.05, .1, .2):
+                with self.subTest(name, every=every):
+                    flashes, shown, seen = Flashes(), (dark,) * 4, []
+                    for n in range(round(20 / every)):
+                        picture = order(n)
+                        if flashes.allow(encode(Builtin("static", picture)), n * every):
+                            shown = picture
+                        seen.append(shown)
+                    self.assertGreater(len(set(seen)), 2)
+                    self.assertLessEqual(most_flashes_in_a_second(seen, round(1 / every)), 3)
+
+    def test_color_cycle_and_waves_count_as_light(self):
+        smooth, dark = Builtin("smooth", color(0)), Builtin("static", color(0))
+        for lighting in (dark, smooth) * 5:
+            self.player.show(lighting)
+            self.now += .1
+        self.assertLessEqual(sum(a != b for a, b in zip(self.sent, self.sent[1:])), 6)
 
     def test_a_late_picture_the_keyboard_refuses_is_reported(self):
         for value in (0, 255) * 4:

@@ -23,13 +23,15 @@ class Flashes:
     and for other programs."""
 
     def __init__(self):
-        self._channels = [(0, None, None, deque(maxlen=MOST_CHANGES)) for _ in range(12)]  # direction, low, high, when
+        # Each color of each zone, and of the whole keyboard: direction, low, high, when
+        self._channels = [(0, None, None, deque(maxlen=MOST_CHANGES)) for _ in range(15)]
 
     def allow(self, message: bytes, now: float) -> bool:
         channels = []
         # The waves and Color Cycle have no colors in the message. They count as white.
         colors = message[5:17] if message[2] in (1, 3) else b"\xff" * 12
-        for (direction, low, high, changes), value in zip(self._channels, colors):
+        averages = (sum(colors[n::3]) / 4 for n in range(3))
+        for (direction, low, high, changes), value in zip(self._channels, (*colors, *averages)):
             value *= message[4] / 2  # the brightness of the keyboard itself
             low, high = (value, value) if low is None else (min(low, value), max(high, value))
             turned = 0

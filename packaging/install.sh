@@ -29,13 +29,13 @@ marker="# Made by the Signifer installer."  # uninstall.sh looks for this line t
 
 # Prepare everything first, so a failure here leaves the installed version alone.
 rm -rf "$staging"
-mkdir -p "$staging" "$data"/{applications,systemd/user,dbus-1/services} "$icons/scalable/apps" "${command%/*}" "${extension%/*}"
+mkdir -p "$staging" "$data"/{applications,metainfo,systemd/user,dbus-1/services} "$icons/scalable/apps" "${command%/*}" "${extension%/*}"
 trap 'rm -rf "$staging"' EXIT
 cp -R "$packaging/../signifer" "$staging/"
 find "$staging" -name __pycache__ -prune -exec rm -rf {} +
 /usr/bin/python3 -I -m compileall -q "$staging/signifer"
 cp "$packaging/../assets/icon.svg" "$staging/io.github.spicyneutrino.Signifer.svg"
-cp "$packaging/setup-cooling.sh" \
+cp "$packaging/io.github.spicyneutrino.Signifer.metainfo.xml" "$packaging/setup-cooling.sh" \
     "$packaging/setup-advanced.sh" "$packaging/setup-typing.sh" "$packaging/signifer-helper" "$staging/"
 cp -R "$packaging/tuned" "$packaging/typing" "$packaging/shell-extension" "$staging/"
 
@@ -80,8 +80,8 @@ Name=Signifer
 Comment=Power modes, charge limit and keyboard lighting
 Exec=/usr/bin/env "PYTHONPATH=$path" PYTHONSAFEPATH=1 /usr/bin/python3 -m signifer.ui
 Icon=io.github.spicyneutrino.Signifer
-Categories=Settings;HardwareSettings;
-Keywords=Lenovo;Legion;keyboard;battery;performance;
+Categories=GNOME;GTK;Settings;HardwareSettings;
+Keywords=Lenovo;Legion;keyboard;RGB;backlight;lighting;battery;charge;power;performance;fan;cooling;refresh;
 StartupNotify=true
 DESKTOP
 
@@ -115,6 +115,7 @@ mv -f "$staging/io.github.spicyneutrino.Signifer.svg" "$icons/scalable/apps/"
 mv -f "$staging/signifer.service" "$data/systemd/user/"
 mv -f "$staging/io.github.spicyneutrino.Signifer.Service.service" "$data/dbus-1/services/"
 mv -f "$staging/io.github.spicyneutrino.Signifer.desktop" "$data/applications/"
+mv -f "$staging/io.github.spicyneutrino.Signifer.metainfo.xml" "$data/metainfo/"
 if [[ ! -e $command && ! -L $command ]] ||
     { [[ -f $command && ! -L $command ]] && grep -qsxF "$marker" "$command"; }; then
     mv -fT "$staging/command" "$command"

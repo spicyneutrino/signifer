@@ -89,7 +89,7 @@ def music(clock=time.monotonic, command=RECORD) -> Animation:
         if recorder.failure:
             raise HardwareError(recorder.failure)
         return levels.render(seconds)
-    return Animation("music", "Music", 30, render, recorder.start, recorder.stop, live=True, rest=rest,
+    return Animation("music", "Music", 30, render, recorder.start, recorder.stop, live=True, listens=True, rest=rest,
                      still=tuple(color for _, _, color in ZONES))
 
 

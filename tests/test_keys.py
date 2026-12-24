@@ -88,6 +88,16 @@ class KeysTest(unittest.TestCase):
         connection.settimeout(1)
         self.assertEqual(connection.recv(1), b"")
 
+    def test_nothing_listens_while_the_lock_is_unsure(self):
+        for animation in typing(self.keys):
+            with self.subTest(animation.id):
+                lights = Lights(Player([].append, self.fail), {animation.id: animation})
+                lights.set_condition("unsure", True)
+                lights.set(Animated(animation.id))
+                self.reader.settimeout(.02)
+                with self.assertRaises(TimeoutError):
+                    self.reader.accept()
+
     def test_own_colors(self):
         sent, own = [], next(a for a in typing(self.keys) if a.id == "ripple-own")
         lights = Lights(Player(sent.append, self.fail), {own.id: own})

@@ -12,7 +12,9 @@ IDLE = ("org.gnome.Mutter.IdleMonitor", "/org/gnome/Mutter/IdleMonitor/Core", "o
 LOGIND = ("org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager")
 PROPERTIES = "org.freedesktop.DBus.Properties"
 IDLE_MS = 120_000
-LOCK_WAIT_S = 10  # for the first answer about the lock
+LOCK_WAIT_S = 10  # an unknown lock holds up the lighting for this long, and listening until there is an answer
+LONGEST_PAUSE_S = 60  # between questions to a service that does not answer
+MISSING = Gio.DBusError.SERVICE_UNKNOWN, Gio.DBusError.NAME_HAS_NO_OWNER
 
 
 class Session:
@@ -22,23 +24,25 @@ class Session:
         self._session, self._system = session_bus, system_bus
         self._on_condition, self._on_resume, self._on_suspend = on_condition, on_resume, on_suspend
         self._idle_watch = self._active_watch = None
-        self._locks: set[tuple] = set()  # the lock services that say the screen is locked
-        self._unknown = {LOCK, KDE_LOCK}  # those that have not answered yet
+        # What each lock service said last: "locked" or "unlocked". "absent" when there is none, None before we know.
+        self._said: dict[tuple, str | None] = {LOCK: None, KDE_LOCK: None}
+        self._unsure = {LOCK, KDE_LOCK}  # those for which that may be out of date
+        self._wait_timer = 0
+        self._turns: dict[tuple, object] = {}  # changes when answers on their way from a service become worthless
 
     def start(self) -> None:
         """Reports the screen as locked at once, until it is known, so that nothing listens before."""
-        self._on_condition("locked", True)
-        GLib.timeout_add_seconds(LOCK_WAIT_S, self._stop_waiting)
+        self._doubt(LOCK, KDE_LOCK)
         self._subscribe(self._system, UPOWER, "PropertiesChanged", self._battery_changed, PROPERTIES)
-        self._subscribe(self._system, LOGIND, "PrepareForSleep",
-                        lambda sleeping: self._on_suspend() if sleeping else self._on_resume())
+        self._subscribe(self._system, LOGIND, "PrepareForSleep", self._sleep)
         for lock in (LOCK, KDE_LOCK):
-            self._subscribe(self._session, lock, "ActiveChanged", partial(self._locked, lock))
+            self._subscribe(self._session, lock, "ActiveChanged", partial(self._lock_heard, lock))
         self._subscribe(self._session, IDLE, "WatchFired", self._watch_fired)
         # These run now and again whenever the service restarts.
         self._watch(self._system, UPOWER, self._read_battery, lambda: None)
-        for lock, flags in ((LOCK, Gio.BusNameWatcherFlags.AUTO_START), (KDE_LOCK, Gio.BusNameWatcherFlags.NONE)):
-            self._watch(self._session, lock, partial(self._read_lock, lock), partial(self._lock_lost, lock), flags)
+        for lock in (LOCK, KDE_LOCK):
+            read = partial(self._read_lock, lock)  # also when it is lost, which starts GNOME's again
+            self._watch(self._session, lock, read, read, Gio.BusNameWatcherFlags.NONE)
         self._watch(self._session, IDLE, self._add_idle_watch, self._idle_lost)
 
     def _read_battery(self):
@@ -49,29 +53,83 @@ class Session:
         if "OnBattery" in changed:
             self._on_condition("battery", changed["OnBattery"])
 
-    def _read_lock(self, lock):
-        self._call(self._session, lock, "GetActive", None, partial(self._locked, lock))
-
-    def _locked(self, lock, locked):
-        self._unknown.discard(lock)
-        (self._locks.add if locked else self._locks.discard)(lock)
-        self._on_condition("locked", bool(self._locks or self._unknown))
-
-    def _lock_lost(self, lock):
-        if lock in self._locks:
-            self._read_lock(lock)  # the screen stays locked until the service, which this starts again, says otherwise
+    def _sleep(self, sleeping):
+        if sleeping:  # after waking, nothing may listen before the lock is known again
+            self._doubt(LOCK, KDE_LOCK)
+            self._on_suspend()
         else:
-            self._locked(lock, False)
+            for lock in (LOCK, KDE_LOCK):
+                self._read_lock(lock)
+            self._on_resume()
+
+    def _doubt(self, *locks):
+        """What these said no longer counts, and neither do their answers on the way."""
+        for lock in locks:
+            self._turns[lock] = object()
+            self._unsure.add(lock)
+        if self._wait_timer:
+            GLib.source_remove(self._wait_timer)
+        self._wait_timer = GLib.timeout_add_seconds(LOCK_WAIT_S, self._stop_waiting)
+        self._report_lock()
 
     def _stop_waiting(self):
-        if self._unknown:
-            logging.warning("nothing says whether the screen is locked")
-            self._unknown.clear()
-            self._on_condition("locked", bool(self._locks))
+        self._wait_timer = 0
+        self._report_lock()
+
+    def _read_lock(self, lock):
+        self._doubt(lock)
+
+        def ask(pause=1):
+            self._call(self._session, lock, "GetActive", None, partial(self._lock_heard, lock),
+                       failed=partial(failed, pause))
+
+        def failed(pause, error):
+            # A lock service that is gone does not unlock the screen, but a desktop may have none.
+            if self._said[lock] != "locked" and any(error.matches(Gio.dbus_error_quark(), code) for code in MISSING):
+                self._lock_known(lock, "absent")
+            elif self._said[lock] or not self._answers():
+                self._retry(lock, ask, pause, error)
+        ask()
+
+    def _lock_heard(self, lock, locked):
+        self._lock_known(lock, "locked" if locked else "unlocked")
+
+    def _lock_known(self, lock, said):
+        self._turns[lock] = object()  # an answer still on its way is older than this
+        self._said[lock] = said
+        self._unsure.discard(lock)
+        self._report_lock()
+
+    def _report_lock(self):
+        """Condition "locked" is for all animations, "unsure" for those that listen."""
+        answers = self._answers()
+        # Another desktop's lock service may be installed too, and never say anything. Then it does not matter.
+        doubts = [self._said[lock] for lock in self._unsure if self._said[lock] or not answers]
+        self._on_condition("locked", "locked" in answers or self._wait_timer > 0 and ("locked" in doubts or None in doubts))
+        self._on_condition("unsure", bool(doubts))
+
+    def _answers(self) -> list[str]:
+        return [said for lock, said in self._said.items() if lock not in self._unsure and said in ("locked", "unlocked")]
 
     def _add_idle_watch(self):
+        self._turns[IDLE] = object()
+
         def added(watch): self._idle_watch = watch
-        self._call(self._session, IDLE, "AddIdleWatch", GLib.Variant("(t)", (IDLE_MS,)), added)
+
+        def ask(pause=1):
+            self._call(self._session, IDLE, "AddIdleWatch", GLib.Variant("(t)", (IDLE_MS,)), added,
+                       failed=partial(self._retry, IDLE, ask, pause))
+        ask()
+
+    def _retry(self, service, ask, pause, error):
+        if pause == 1:
+            logging.warning("%s does not answer: %s", service[0], error.message)
+        turn = self._turns[service]
+
+        def again():  # returns None, so it runs once
+            if self._turns[service] is turn:
+                ask(min(pause * 2, LONGEST_PAUSE_S))
+        GLib.timeout_add_seconds(pause, again)
 
     def _watch_fired(self, watch):
         if watch == self._idle_watch:
@@ -86,6 +144,7 @@ class Session:
         self._on_condition("idle", True)
 
     def _idle_lost(self):
+        self._turns[IDLE] = object()
         self._idle_watch = self._active_watch = None
         self._on_condition("idle", False)
 
@@ -101,16 +160,23 @@ class Session:
         Gio.bus_watch_name_on_connection(bus, service[0], flags,
                                          lambda *_: appeared(), lambda *_: vanished())
 
-    @staticmethod
-    def _call(bus, service, method, args, done, interface=None):
+    def _call(self, bus, service, method, args, done, interface=None, failed=None):
+        """done or failed follows, unless the service's turn changes before the answer."""
         name, path, own_interface = service
+        turn = self._turns.get(service)
 
         def finish(bus, result):
             try:
                 reply = bus.call_finish(result).unpack()
             except GLib.Error as error:
-                logging.warning("%s.%s failed: %s", name, method, error.message)
+                if self._turns.get(service) is not turn:
+                    return
+                if failed:
+                    failed(error)
+                else:
+                    logging.warning("%s.%s failed: %s", name, method, error.message)
             else:
-                done(*reply)
+                if self._turns.get(service) is turn:
+                    done(*reply)
         bus.call(name, path, interface or own_interface, method, args, None,
                  Gio.DBusCallFlags.NONE, 3000, None, finish)

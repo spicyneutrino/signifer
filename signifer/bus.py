@@ -43,7 +43,8 @@ PATH = "/io/github/spicyneutrino/Signifer/Service"
 # {scene} may have "limits": {name: int}, as in Advanced JSON. ApplyScene sets them last, and then waits for the
 # password. A rule leaves them out.
 # "profile" stays the user's own choice while cooling is active.
-# "paused" reasons are "battery", "idle" and "locked"; it is empty unless an animation is paused.
+# "paused" reasons are "battery", "idle", "locked" and "unsure", when an animation that listens waits to hear whether
+#   the screen is locked. It is empty unless an animation is paused.
 # GetColors gives the four colors now on the keyboard, or null when it runs an effect by itself.
 # ShowGame takes four colors to show for up to 2 seconds in place of the lighting, or null to end that at once.
 # Restore gives back what a rule, a full charge or cooling changed. uninstall.sh calls it; the window does not.

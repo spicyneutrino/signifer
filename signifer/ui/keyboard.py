@@ -60,7 +60,8 @@ FOLLOWS = {"temperature": "Temperature follows the CPU temperature",
            "bounce": f"Bounce sends a light out from where you type, and it turns back at both ends. {TYPING}",
            "wake": f"Wake Up glows where you type, and is dim when you stop. {TYPING}"}
 UNKNOWN = ((90, 95, 110), (125, 130, 145), (125, 130, 145), (90, 95, 110))
-PAUSES = {"battery": "the laptop is on battery", "idle": "you are away", "locked": "the screen is locked"}
+PAUSES = {"battery": "the laptop is on battery", "idle": "you are away", "locked": "the screen is locked",
+          "unsure": "the desktop does not say whether the screen is locked"}
 MIRROR_FPS = 30
 WHITE_S = 8  # how long the keyboard stays white after a slider moved
 MARGIN = 0.018  # around the keys, as a part of the width
