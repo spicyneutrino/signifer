@@ -288,7 +288,8 @@ class MusicTest(unittest.TestCase):
         return lights
 
     def rests(self, silence, then, ending):
-        animation, drawn = self.music(f"play(10); {silence}; {then}"), []
+        go = self.log.with_name(f"go {silence}")
+        animation, drawn = self.music(f"play(10)\nwhile not os.path.exists({str(go)!r}): {silence}\n{then}"), []
         lights = self.lights(replace(animation, render=lambda t: drawn.append(t) or animation.render(t)))
         lights.set(Animated("music"))
         dark = self.sent[0]
@@ -298,17 +299,18 @@ class MusicTest(unittest.TestCase):
             before, later = len(drawn), time.monotonic() + wait
             self.wait_for(lambda: time.monotonic() > later)
         self.assertEqual(len(drawn), before)
+        go.touch()
         self.wait_for(lambda: ending(lights, dark))
         lights.set(Off())
 
     def test_rests_in_silence_and_wakes_for_sound(self):
-        for silence in ("time.sleep(2)", "[(os.write(1, bytes(480)), time.sleep(.03)) for _ in range(66)]"):
+        for silence in ("time.sleep(.03)", "os.write(1, bytes(480)); time.sleep(.03)"):
             with self.subTest(silence):
                 self.rests(silence, "play(999)", lambda _lights, dark: self.sent[-1] != dark)
 
     def test_reports_a_recorder_that_dies_while_it_rests(self):
         with self.assertLogs(level="WARNING"):
-            self.rests("time.sleep(2)", "", lambda lights, _dark: lights.error)
+            self.rests("time.sleep(.03)", "", lambda lights, _dark: lights.error)
 
     def test_does_not_start_when_chosen_while_locked(self):
         lights = self.lights(self.music("play(999)"))
