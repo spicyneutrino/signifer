@@ -97,7 +97,8 @@ class PowerTest(unittest.TestCase):
         return result[0]
 
     def add_ppd(self, profile):
-        serve(self.services, "/net/hadess/PowerProfiles", PPD_XML, {"ActiveProfile": GLib.Variant("s", profile)})
+        self.ppd = {"ActiveProfile": GLib.Variant("s", profile)}
+        serve(self.services, "/net/hadess/PowerProfiles", PPD_XML, self.ppd)
         own(self.services, "net.hadess.PowerProfiles")
 
     def add_upower(self, *devices, refuse=False, history=()):
@@ -351,6 +352,7 @@ class PowerTest(unittest.TestCase):
             self.settle()
             self.tuned_signal("balanced")
             self.settle()
+            self.ppd["ActiveProfile"] = GLib.Variant("s", "balanced")
             self.active = "balanced"
             wait_for(self, lambda: results)
             self.assertIn("meanwhile", results.pop())
@@ -412,6 +414,26 @@ class PowerTest(unittest.TestCase):
         wait_for(self, lambda: self.power.charge_limit is False)
         self.assertIsNone(self.do(self.power.set_charge_limit, True))
         wait_for(self, lambda: self.power.charge_limit is True)
+
+    def test_unplugging_during_a_switch_is_not_another_choice(self):
+        """tuned-ppd then uses balanced-battery for Balanced, by itself."""
+        self.add_ppd("performance")
+        self.add_tuned("throughput-performance")
+        with mock.patch("signifer.service.power.CHECK_S", 1):
+            self.power.start()
+            wait_for(self, lambda: self.power.tuned and self.power.profile)
+            for again in (False, True):
+                with self.subTest(again=again):
+                    results = []
+                    self.active = "balanced"
+                    self.power.set_profile("balanced", results.append)
+                    self.settle()
+                    self.active = "balanced-battery"
+                    self.settle(1.5)
+                    self.assertEqual(results, [])
+                    self.tuned_signal("balanced-battery")
+                    wait_for(self, lambda: results)
+                    self.assertEqual((results, self.power.profile), ([None], "balanced"))
 
     def upower_signal(self, name, path):
         self.services.emit_signal(None, "/org/freedesktop/UPower", "org.freedesktop.UPower", name,

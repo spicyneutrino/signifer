@@ -93,9 +93,18 @@ class Power:
 
         def finish(_reply, error):
             # PPD gives up after 25 s even though TuneD carries on, so look at the outcome.
-            self._settle(lambda stopped: self._read_profile(lambda: done(
-                stopped or (REFUSED if error and self.profile != profile else None))))
+            self._settle(lambda stopped: self._confirm(profile, stopped, lambda problem: done(
+                problem or (REFUSED if error and self.profile != profile else None))))
         self._ask(profile, finish)
+
+    def _confirm(self, profile, error, done, replaced=False):
+        """tuned-ppd itself replaces the TuneD profile of a mode when the charger comes or goes. That is no new choice."""
+        def read():
+            if error == NEWER and self.profile == profile:
+                self._settle(lambda error: self._confirm(profile, error, done, True))
+            else:
+                done(error or (NEWER if replaced and self.profile != profile else None))
+        self._read_profile(read)
 
     def _ask(self, profile, finish):
         self._call(PPD, "Set", GLib.Variant("(ssv)", (PPD[2], "ActiveProfile", GLib.Variant("s", profile))),
@@ -137,9 +146,8 @@ class Power:
 
     def _apply_again(self, done: Done) -> None:
         # PPD ignores a request for the mode it already has, even when the firmware has drifted from it.
+        profile = self.profile
         if self.tuned is None and "tuned" in self._known:  # power-profiles-daemon: go through another mode
-            profile = self.profile
-
             def finish(_reply, error):
                 done(error and "The power mode could not be applied again")
             return self._ask("power-saver" if profile == "balanced" else "balanced",
@@ -148,8 +156,10 @@ class Power:
         def switch(reply, error):
             if error:
                 return done("The power mode could not be applied again")
-            self.set_tuned(reply[0], lambda error: done(
-                error if error in (None, STOPPED, NEWER, LOST) else "The power mode could not be applied again"))
+
+            def answer(error):
+                done(error if error in (None, STOPPED, NEWER, LOST) else "The power mode could not be applied again")
+            self.set_tuned(reply[0], lambda error: self._confirm(profile, error, answer) if error == NEWER else answer(error))
         self._call(TUNED, "active_profile", None, switch, timeout=NO_TIMEOUT)
 
     # TuneD
