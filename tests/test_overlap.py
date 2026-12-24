@@ -343,6 +343,19 @@ class OverlapTest(ControllerCase):
         self.game(False)
         self.assertEqual(self.power.profile, "performance")
 
+    def test_max_power_that_ends_with_the_charger_is_not_the_users_choice(self):
+        c = self.started()
+        c.set_profile("power-saver", self.assertIsNone)
+        c.set_rules([GAMING])
+        self.game(True)
+        self.read(firmware_profile="max-power")
+        c.set_advanced({"mode": "max-power"}, self.assertIsNone)
+        self.read(on_ac=False, firmware_profile="balanced")  # UPower tells it a moment later
+        c.tick()
+        c.set_condition("battery", True)
+        self.game(False)
+        self.assertEqual(self.power.profile, "power-saver")
+
     def test_reset_keeps_the_mode_of_a_rule_unless_max_power_replaced_it(self):
         for firmware, after in (("performance", "performance"), ("max-power", "balanced"), ("custom", "balanced")):
             with self.subTest(firmware=firmware):
