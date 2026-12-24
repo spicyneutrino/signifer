@@ -34,7 +34,8 @@ trap 'rm -rf "$staging"' EXIT
 cp -R "$packaging/../signifer" "$staging/"
 find "$staging" -name __pycache__ -prune -exec rm -rf {} +
 /usr/bin/python3 -I -m compileall -q "$staging/signifer"
-cp "$packaging/io.github.spicyneutrino.Signifer.svg" "$packaging/setup-cooling.sh" \
+cp "$packaging/../assets/icon.svg" "$staging/io.github.spicyneutrino.Signifer.svg"
+cp "$packaging/setup-cooling.sh" \
     "$packaging/setup-advanced.sh" "$packaging/setup-typing.sh" "$packaging/signifer-helper" "$staging/"
 cp -R "$packaging/tuned" "$packaging/typing" "$packaging/shell-extension" "$staging/"
 

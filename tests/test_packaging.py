@@ -26,7 +26,7 @@ class PackagingTest(unittest.TestCase):
 
         self.source = root / "source"
         ignore = shutil.ignore_patterns("__pycache__")
-        for folder in ("packaging", "signifer"):
+        for folder in ("assets", "packaging", "signifer"):
             shutil.copytree(REPO / folder, self.source / folder, ignore=ignore)
 
         # Stands in for the real systemctl, which these tests must never reach.
