@@ -3,6 +3,7 @@ import math
 import time
 
 from ..model import Reading
+from .advanced import arguments
 
 
 class FakeSensors:
@@ -19,7 +20,7 @@ class FakePower:
         self.profile, self.charge_limit, self.errors = "balanced", True, {}
         self.profiles = ["power-saver", "balanced", "performance"]
         self.tuned, self.cooling_available = "balanced", True
-        self.ready, self.lasting_profile = True, None
+        self.ready, self.lasting_profile, self.holds = True, None, False
 
     def start(self): pass
 
@@ -105,6 +106,7 @@ class FakeAdvanced:
     def state(self): return self.values
 
     def change(self, data, done):
+        arguments(data)
         data = dict(data)
         limits = data.pop("limits", {})
         if data.pop("reset", False):

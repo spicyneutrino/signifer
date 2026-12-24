@@ -125,6 +125,29 @@ class Window(Adw.ApplicationWindow):
         self.connect("unmap", self._visibility_changed)
         self.connect("notify::suspended", self._visibility_changed)
         self.connect("close-request", self._closing)
+        self.connect("notify::focus-widget", self._focus_changed)
+        self.connect("notify::visible-dialog", self._dialog_changed)
+
+    def _dialog_changed(self, *_):
+        """Keys pressed in a dialog do not reach the shortcuts of the app."""
+        dialog = self.get_visible_dialog()
+        if dialog and not hasattr(dialog, "closes"):
+            dialog.closes = Gtk.ShortcutController(propagation_phase=Gtk.PropagationPhase.CAPTURE)  # before a game
+            dialog.closes.add_shortcut(Gtk.Shortcut.new(
+                Gtk.ShortcutTrigger.parse_string("<Control>w"), Gtk.NamedAction.new("win.close-top")))
+            dialog.add_controller(dialog.closes)
+
+    def _focus_changed(self, *_):
+        """A control that is turned off loses the focus. A dialog needs it somewhere, or Escape does not close it."""
+        def move():
+            if self.get_visible_dialog() and not self.get_focus():
+                self.get_visible_dialog().grab_focus()
+        if not self.get_focus():
+            GLib.idle_add(move)
+
+    def say(self, text: str):
+        """For screen readers, which do not notice toasts, banners and changed labels."""
+        self.announce(text, Gtk.AccessibleAnnouncementPriority.MEDIUM)
 
     def _contrast_changed(self, style, *_):
         (self.remove_css_class if style.get_high_contrast() else self.add_css_class)("normal-contrast")
@@ -212,7 +235,10 @@ class Window(Adw.ApplicationWindow):
             self._updating = False
         errors = self.state["errors"]
         if errors:
-            self._banner.set_title("\n".join(errors.values()))
+            title = "\n".join(errors.values())
+            if title != self._banner.get_title() or not self._banner.get_revealed():
+                self.say(title)
+            self._banner.set_title(title)
             self._banner.set_button_label("Try Again" if "keyboard" in errors and self.state["lighting"] else None)
         self._banner.set_revealed(bool(errors))
 
@@ -342,6 +368,7 @@ class Window(Adw.ApplicationWindow):
     def copy(self, text: str):
         self.get_clipboard().set(text)
         self._toasts.add_toast(Adw.Toast(title="Copied"))
+        self.say("Copied")
 
     def set_lighting(self, lighting: dict):
         """Show the choice at once, but send it only when the user has settled on it."""
@@ -404,6 +431,7 @@ class Window(Adw.ApplicationWindow):
     def _report(self, error):
         if error:
             self._toasts.add_toast(Adw.Toast(title=error, use_markup=False))
+            self.say(error)
 
     def _closing(self, *_):
         if self._balancing or self._settling:

@@ -284,6 +284,7 @@ packaging/uninstall.sh
 This keeps your settings in `~/.config/signifer`. Add `--purge` to delete them too.
 Anything a rule, a full charge or Smart Cooling changed goes back first. The power mode, charge limit
 and keyboard colors then stay as you last set them.
+If something cannot go back, or your settings cannot be read, it keeps them, even with `--purge`.
 To reset and remove the advanced settings, run `sudo packaging/setup-advanced.sh --remove`.
 To remove the cooling profiles, run `sudo packaging/setup-cooling.sh --remove`.
 If you added the udev rule, remove it with `sudo rm /etc/udev/rules.d/70-signifer.rules`.

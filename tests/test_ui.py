@@ -197,17 +197,18 @@ if os.environ.get(INSIDE):
                 child = child.get_next_sibling()
 
         def sees(self, text):
-            return any(text in label.get_label().replace("\u00a0", " ") for label in self.widgets(Gtk.Label))
+            return any(text in label.get_text().replace("\u00a0", " ") for label in self.widgets(Gtk.Label))
 
         def open(self, page):
             self.window.views.set_visible_child_name(page)
 
         def row(self, title):
-            return next(r for r in self.widgets(Adw.ActionRow) if r.get_title() == title)
+            return next(r for r in self.widgets(Adw.ActionRow) if r.get_title().replace("_", "") == title)
 
         def button(self, text, kind=Gtk.Button):
             return next(b for b in self.widgets(kind)
-                        if text == b.get_tooltip_text() or any(l.get_label() == text for l in self.widgets(Gtk.Label, b)))
+                        if text == b.get_tooltip_text()
+                        or any(l.get_text() == text for l in self.widgets(Gtk.Label, b)))
 
         def mode(self, title):
             return next(self.widgets(Gtk.CheckButton, self.row(title)))
@@ -380,7 +381,7 @@ if os.environ.get(INSIDE):
             self.button("New Scene").emit("clicked")
             self.wait_for(self.dialog)
             choices = [row.get_title() for row in self.widgets(Adw.ComboRow, self.window.get_visible_dialog())]
-            self.assertEqual(choices, ["Power mode"])
+            self.assertEqual(choices, ["_Power mode"])
             self.assertEqual(self.service.commands, [])
             self.window.get_visible_dialog().close()
             self.open("performance")
@@ -451,14 +452,15 @@ if os.environ.get(INSIDE):
             return dialog if dialog and any(self.widgets(Adw.PreferencesRow, dialog)) else None
 
         def in_dialog(self, title):
-            return next(r for r in self.widgets(Adw.PreferencesRow, self.dialog()) if r.get_title() == title)
+            return next(r for r in self.widgets(Adw.PreferencesRow, self.dialog())
+                        if r.get_title().replace("_", "") == title)
 
         def press(self, text):
             next(b for b in self.widgets(Gtk.Button, self.dialog()) if (b.get_label() or "").strip("_") == text).emit("clicked")
 
         def edit(self, title):
             self.open("automation")
-            self.wait_for(lambda: any(r.get_title() == title for r in self.widgets(Adw.ActionRow)))
+            self.wait_for(lambda: any(r.get_title().replace("_", "") == title for r in self.widgets(Adw.ActionRow)))
             self.row(title).emit("activated")
             self.wait_for(self.dialog)
 
@@ -756,7 +758,10 @@ if os.environ.get(INSIDE):
         def test_ctrl_w_closes_the_dialog_before_the_window(self):
             self.assertEqual(app.get_actions_for_accel("<Control>w"), ["win.close-top"])
             self.open_advanced()
-            self.press_keys("win.close-top")
+            dialog = self.window.get_visible_dialog()  # the shortcuts of the app do not work in it
+            close = next(s for c in dialog.observe_controllers() if isinstance(c, Gtk.ShortcutController) for s in c
+                         if s.get_trigger() and s.get_trigger().to_string() == "<Control>w")
+            close.get_action().activate(Gtk.ShortcutActionFlags(0), dialog, None)
             self.wait_for(lambda: not self.window.get_visible_dialog())
             self.assertTrue(self.window.get_mapped())
             self.press_keys("win.close-top")
@@ -874,7 +879,7 @@ if os.environ.get(INSIDE):
             self.service.controller._advanced.values["available"] = False
             self.edit("Gaming")
             spin(300)
-            self.assertFalse(any(r.get_title() == "Use My CPU and GPU Limits"
+            self.assertFalse(any("My CPU and" in r.get_title()
                                  for r in self.widgets(Adw.SwitchRow, self.dialog())))
 
         def test_refresh_leaves_a_half_finished_edit_alone(self):
@@ -1410,6 +1415,184 @@ if os.environ.get(INSIDE):
             wanted = {"kind": "animated", "id": "ripple-own", "brightness": 2, "colors": [[0, 0, 90], [0, 255, 0]]}
             self.assertEqual(self.service.commands[1][1], wanted)
             self.assertEqual(page._animation_tiles["ripple-own"].swatch._colors[1], (0, 255, 0))
+
+        # Accessibility
+
+        def tab(self):
+            """What Tab reaches, until it comes back or stays where it is."""
+            reached = []
+            while True:
+                self.window.child_focus(Gtk.DirectionType.TAB_FORWARD)
+                focus = self.window.get_focus()
+                if focus in reached:
+                    return reached
+                reached.append(focus)
+
+        def test_tab_reaches_what_comes_after_the_readings(self):
+            for page, title in ("battery", "Limit Charging"), ("performance", "Advanced Settings"):
+                self.open(page)
+                self.wait_for(lambda: self.row(title).get_mapped() and not self.window.views.get_transition_running())
+                self.window.set_focus(None)
+                self.assertIn(self.row(title), self.tab(), page)
+
+        def access_keys(self, parent):
+            keys = {(label.get_mnemonic_keyval(), label.get_text()) for label in self.widgets(Gtk.Label, parent)
+                    if label.get_mnemonic_keyval() != Gdk.KEY_VoidSymbol}
+            self.assertEqual(len({Gdk.keyval_to_lower(key) for key, _ in keys}), len(keys), keys)
+            return {text for _, text in keys}
+
+        def test_access_keys_do_not_clash(self):
+            c = self.service.controller
+            c._animations["ripple-own"] = replace(ANIMATIONS["aurora"], id="ripple-own", name="My Ripple")
+            c.set_scenes([{"id": "a", "name": "My_Scene", "profile": "performance"}])
+            self.open("keyboard")
+            self.window._pages["keyboard"][0]._match.set_expanded(True)
+            for lighting, more in ((RED, {"Use One Color", "Speed"}), (
+                    {"kind": "animated", "id": "ripple-own", "brightness": 2}, {"Background color", "Wave color"})):
+                c.set_lighting(lighting)
+                self.wait_for(lambda: more <= self.access_keys(self.window.views.get_visible_child()))
+            for page, some in (("home", {"Use 60 Hz"}), ("battery", {"Limit Charging", "Charge to Full Once"}),
+                               ("performance", {"Power Saver", "Smart Cooling", "Refresh rate", "Advanced Settings"}),
+                               ("automation", {"Low Battery", "Battery is low", "Plugged in"})):
+                self.open(page)
+                self.assertLessEqual(some, self.access_keys(self.window.views.get_visible_child()))
+            self.assertTrue(self.sees("My_Scene"))
+            for title in "My_Scene", "Battery is low", "Time of day":
+                row = next(r for r in self.widgets(Adw.ActionRow)
+                           if title in (r.get_title(), r.get_title().replace("_", "")))
+                row.emit("activated")
+                self.wait_for(self.dialog)
+                if title != "My_Scene":
+                    self.in_dialog("Scene").set_selected(1)
+                self.assertLessEqual({"Cancel", "Save"}, self.access_keys(self.dialog()))
+                self.dialog().force_close()
+                self.wait_for(lambda: not self.window.get_visible_dialog())
+            self.open_advanced()
+            self.assertLessEqual({"Max Power", "Fn Lock", "Apply Limits"}, self.access_keys(self.dialog()))
+
+        def heard(self):
+            """What a screen reader is told."""
+            said = []
+            self.window.announce = lambda text, _priority: said.append(text)
+            self.window.is_active = lambda: True
+            return said
+
+        def test_changes_are_announced_once(self):
+            said, c = self.heard(), self.service.controller
+            self.service.power.set_charge_limit = lambda _, done: done("The battery refused")
+            self.window.set_charge_limit(False)
+            self.wait_for(lambda: said == ["The battery refused"])
+            c.set_lighting(RED)
+            c.keyboard_failed("The keyboard was unplugged")
+            self.wait_for(lambda: said[1:] == ["The keyboard was unplugged"])
+            self.set_rules({"trigger": "battery", "scene": "travel"})
+            self.wait_for(lambda: said[2:] == ["Travel is on because the laptop is on battery"])
+            self.set_rules()
+            self.wait_for(lambda: said[3:] == ["Travel is off again"])
+            self.window.refresh()
+            spin(300)
+            self.assertEqual(len(said), 4)
+
+        def test_dialogs_and_games_announce_what_happens(self):
+            said = self.heard()
+            self.service.controller._advanced.change = lambda _data, done: done("Nothing changed")
+            self.open_advanced()
+            self.in_dialog("Fn Lock").set_active(False)
+            self.wait_for(lambda: said == ["Waiting for your password", "Nothing changed"])
+            self.window.get_visible_dialog().force_close()
+            self.wait_for(lambda: not self.window.get_visible_dialog())
+            game = self.play("snake")
+            game._key_pressed(None, Gdk.KEY_Up, 111, 0)
+            self.wait_for(lambda: said[2:] == ["Score: 0"])
+
+        def test_focus_stays_in_a_dialog_that_waits(self):
+            waiting = []
+            self.service.controller._advanced.change = lambda _data, done: waiting.append(done)
+            self.open_advanced()
+            dialog, row = self.dialog(), self.in_dialog("Fn Lock")
+            row.grab_focus()
+            row.set_active(False)
+            self.wait_for(lambda: waiting)
+            self.wait_for(lambda: self.window.get_focus())  # without it, Escape would not close the dialog
+            self.assertTrue(self.window.get_focus().is_ancestor(dialog))
+            waiting[0](None)
+            self.wait_for(lambda: self.window.get_focus() is row)
+
+        def test_focus_stays_near_what_goes_away(self):
+            self.button("Use 60 Hz").grab_focus()
+            self.button("Use 60 Hz").emit("clicked")
+            self.wait_for(lambda: isinstance(self.window.get_focus(), SceneCard))
+            set_scenes = self.service.controller.set_scenes
+            def refuse(_):
+                raise ValueError("The service refused")
+            self.service.controller.set_scenes = refuse
+            self.edit("Work")
+            save = next(b for b in self.widgets(Gtk.Button, self.dialog()) if b.get_label() == "_Save")
+            save.grab_focus()
+            save.emit("clicked")
+            self.wait_for(lambda: self.sees("The service refused") and self.window.get_focus() is save)
+            self.service.controller.set_scenes = set_scenes
+            self.dialog()._delete()
+            self.wait_for(lambda: self.window.get_focus() is self.button("New Scene"))
+
+        def test_twice_the_text_size_fits_in_a_narrow_window(self):
+            settings = Gtk.Settings.get_default()
+            self.addCleanup(settings.set_property, "gtk-xft-dpi", settings.get_property("gtk-xft-dpi"))
+            settings.set_property("gtk-xft-dpi", 2 * 96 * 1024)
+            self.wait_for(lambda: self.window._narrow)
+
+            def least(widget):
+                return widget.measure(Gtk.Orientation.HORIZONTAL, -1)[0]
+            for page, *_ in self.window._pages.values():
+                self.assertLessEqual(least(page), 360, page)
+            self.window.edit_animation()
+            self.wait_for(self.dialog)
+            self.frames()[0].set_expanded(True)
+            self.assertLessEqual(least(self.dialog().get_child()), 360)
+            title = next(l for l in self.widgets(Gtk.Label, self.dialog()) if l.get_text() == "New Animation")
+            self.assertGreater(title.get_lines(), 1)
+
+        def test_editor_stands_still_when_animations_are_off(self):
+            settings = Gtk.Settings.get_default()
+            self.addCleanup(settings.set_property, "gtk-enable-animations", True)
+            settings.set_property("gtk-enable-animations", False)
+            self.window.edit_animation()
+            dialog = self.window.get_visible_dialog()
+            for microseconds in 700_000, 1_400_000:
+                dialog._play(None, type("Clock", (), {"get_frame_time": lambda _: microseconds})())
+                self.assertEqual([list(color) for color in dialog._preview._look[0]], dialog._rows[0].frame["colors"])
+
+        def test_scene_is_in_use_only_with_its_limits(self):
+            c, limits = self.service.controller, {"ppt_pl1_spl": 90}
+            c.set_condition("battery", False)
+            self.service.sensors.read = lambda: replace(FakeSensors().read(), on_ac=True, firmware_profile=(
+                c._advanced.values["mode"] or "balanced"))
+            c.set_scenes([{"id": "plain", "name": "Plain", "profile": "balanced"},
+                          {"id": "fast", "name": "Fast", "profile": "balanced", "limits": limits},
+                          {"id": "only", "name": "Only", "limits": limits}])
+
+            def used():
+                return [name for name in ("Plain", "Fast", "Only") if self.card(name).has_css_class("current")]
+            self.wait_for(lambda: self.sees("Only") and used() == ["Plain"])
+            self.card("Fast").activate()
+            self.wait_for(lambda: used() == ["Fast", "Only"])
+            c.set_advanced({"mode": "custom", "limits": {"ppt_pl1_spl": 80}}, print_error)
+            self.wait_for(lambda: used() == [])
+
+        def test_current_settings_include_the_limits_in_use(self):
+            c = self.service.controller
+            c.set_scenes([{"id": "a", "name": "Fast", "profile": "balanced", "limits": {"ppt_pl1_spl": 100}}])
+            for mode, watts in (None, None), ("custom", 80):
+                c._advanced.values["mode"] = mode
+                c._advanced.values["limits"]["ppt_pl1_spl"]["value"] = 80
+                self.edit("Fast")
+                row = self.in_dialog("Use My CPU and GPU Limits")
+                self.assertTrue(row.get_active())
+                self.in_dialog("Use Current Settings").emit("activated")
+                self.wait_for(lambda: row.get_active() == bool(mode)
+                              and (self.dialog()._limits or {}).get("ppt_pl1_spl") == watts)
+                self.dialog().force_close()
+                self.wait_for(lambda: not self.window.get_visible_dialog())
 
         # History
 

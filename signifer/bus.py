@@ -19,8 +19,10 @@ PATH = "/io/github/spicyneutrino/Signifer/Service"
 #   "cooling": {"supported": bool (TuneD is running), "available": bool, "enabled": bool,
 #     "level": "warm"|"hot"|null, "paused": bool, "problem": str|null},
 #   "scenes": [{scene}], "rules": [{rule}], "active_rule": trigger|null,
-#   "held": ["profile"|"refresh_hz"|"lighting"|"charge_limit"; what the active rule set and is still set],
-#     missing from a service older than 0.1.2,
+#   "held": ["profile"|"refresh_hz"|"lighting"|"charge_limit"; what the active rule set, and gives back when it ends],
+#     without a value that anyone has changed since, even if it is set back; missing from a service older than 0.1.2,
+#   "limited_scenes": [ids of the scenes whose own CPU and GPU limits are in use],
+#     missing from a service older than 0.1.3,
 #   "alerts": [enabled alert names],
 #   "busy": bool (a change is on its way or waits for a password, so install.sh does not restart the service yet),
 #   "charge_full_once": bool, "gpu_users": [process names; only filled while the GPU is awake]
@@ -45,7 +47,8 @@ PATH = "/io/github/spicyneutrino/Signifer/Service"
 # "paused" reasons are "battery", "idle" and "locked"; it is empty unless an animation is paused.
 # GetColors gives the four colors now on the keyboard, or null when it runs an effect by itself.
 # ShowGame takes four colors to show for up to 2 seconds in place of the lighting, or null to end that at once.
-# Restore gives back what a rule, a full charge or cooling changed. uninstall.sh calls it; the window does not.
+# Restore gives back what a rule, a full charge or cooling changed, and fails if something could not be given back.
+# uninstall.sh calls it; the window does not.
 XML = f"""
 <node><interface name="{NAME}">
   <method name="GetState"><arg name="state" type="s" direction="out"/></method>
@@ -87,7 +90,8 @@ class Client:
             NAME, NAME, "Changed", PATH, None, Gio.DBusSignalFlags.NONE, lambda *_: on_changed())
 
     def get_state(self, done: Done) -> None:
-        self._call("GetState", None, lambda r, e: done({"held": []} | json.loads(r[0]) if r else None, e))
+        self._call("GetState", None, lambda r, e: done(
+            {"held": [], "limited_scenes": []} | json.loads(r[0]) if r else None, e))
 
     def set_profile(self, profile: str, done: Done) -> None:
         self._call("SetProfile", GLib.Variant("(s)", (profile,)), done)

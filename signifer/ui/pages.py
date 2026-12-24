@@ -25,6 +25,11 @@ WHEN = {"game": "a game is running", "battery_below": "the battery went below {p
         "ac": "the charger is connected"}
 
 
+def underlined(title: str, letter: str) -> str:
+    """The title with its access key marked, for titles that are also shown elsewhere."""
+    return title.replace(letter, f"_{letter}", 1)
+
+
 def show(value, template: str) -> str:
     return "Unavailable" if value is None else template.format(value)
 
@@ -173,7 +178,8 @@ class ValueCard(Gtk.FlowBoxChild):
 
 def readings(*cards, **properties) -> Adw.PreferencesGroup:
     box = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, column_spacing=12, row_spacing=12,
-                      min_children_per_line=2, max_children_per_line=len(cards))
+                      min_children_per_line=2, max_children_per_line=len(cards),
+                      can_focus=False)  # without a card that takes focus, it would stop Tab here
     for card in cards:
         if len(cards) > 2:
             card.limit_width()
@@ -219,7 +225,7 @@ class Choice(Adw.ComboRow):
     """A list of labels, each standing for a value."""
 
     def __init__(self, title, chosen):
-        super().__init__(title=title, use_markup=False)
+        super().__init__(title=title, use_underline=True, use_markup=False)
         self._options = []
         self.connect("notify::selected", lambda *_: chosen(self.value))
 
@@ -270,9 +276,9 @@ class TwoColumnPage(Page):
 
 class BatteryPage(TwoColumnPage):
     def __init__(self, window):
-        self._limit = Adw.SwitchRow(title="Limit Charging", use_markup=False)
+        self._limit = Adw.SwitchRow(title="_Limit Charging", use_underline=True, use_markup=False)
         self._limit.connect("notify::active", lambda row, _: window.set_charge_limit(row.get_active()))
-        self._full_once = Adw.SwitchRow(title="Charge to Full Once",
+        self._full_once = Adw.SwitchRow(title="Charge to _Full Once", use_underline=True,
                                         subtitle="Turns itself off when the battery is full or you unplug")
         self._full_once.connect("notify::active", lambda row, _: window.set_charge_full_once(row.get_active()))
         self._level = ValueCard("Level")
@@ -338,26 +344,27 @@ class PerformancePage(TwoColumnPage):
         self._modes = {}
         self._modes_group = Adw.PreferencesGroup(title="Power Mode")
         first = None
-        for profile, (title, detail) in PROFILES.items():
+        for (profile, (title, detail)), letter in zip(PROFILES.items(), "SBP"):
             check = Gtk.CheckButton(group=first, valign=Gtk.Align.CENTER)
             first = first or check
             check.connect("toggled", lambda c, p=profile: c.get_active() and window.set_profile(p))
-            row = Adw.ActionRow(title=title, subtitle=detail, activatable_widget=check)
+            row = Adw.ActionRow(title=underlined(title, letter), use_underline=True, subtitle=detail,
+                                activatable_widget=check)
             row.add_prefix(check)
             row.add_suffix(Gtk.Image(icon_name=f"power-profile-{profile}-symbolic", css_classes=["dim-label"]))
             self._modes_group.add(row)
             self._modes[profile] = check
-        self._cooling = Adw.SwitchRow(title="Smart Cooling", use_markup=False)
+        self._cooling = Adw.SwitchRow(title="Smart _Cooling", use_underline=True, use_markup=False)
         self._cooling.connect("notify::active", lambda row, _: window.set_cooling(row.get_active()))
         self._setup = setup_row(window, SETUP)
-        self._refresh = Choice("Refresh rate", window.set_refresh)
+        self._refresh = Choice("_Refresh rate", window.set_refresh)
         self._firmware = ValueRow("Mode in use")
         self._modes_group.add(self._firmware)
         self._cpu = ValueCard("CPU temperature")
         self._fan = ValueCard("Fan")
         self._history = History("CPU temperature", " °C", (20, 60, 100), ("highest", max))
         self._history_group = group(self._history, title="CPU Temperature")
-        advanced = Adw.ActionRow(title="Advanced Settings", activatable=True,
+        advanced = Adw.ActionRow(title="_Advanced Settings", use_underline=True, activatable=True,
                                  subtitle="More power, limits, fast charging and firmware switches")
         advanced.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
         advanced.connect("activated", lambda _: window.show_advanced())

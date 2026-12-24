@@ -35,7 +35,9 @@ class Laptop:
         self.cooling.set_enabled(enabled)
         return self.cooling
 
-    def save(self, base): self.saved = base
+    def save(self, base):
+        self.saved = base
+        return True
     def announce(self): self.announced += 1
 
     def read(self):
@@ -397,6 +399,28 @@ class CoolingTest(unittest.TestCase):
         laptop.run(5)
         self.assertEqual((laptop.tuned, laptop.saved), ("balanced", None))
         self.assertIsNone(laptop.cooling.state()["problem"])
+
+    def test_replaced_switch_leaves_the_newer_mode(self):
+        for level, start in ((None, lambda laptop: laptop.cooling.choose("balanced", lambda error: None)),
+                             (WARM, lambda laptop: laptop.cooling.set_enabled(False))):
+            with self.subTest(level=level):
+                laptop = self.at(level)
+                laptop.delay = 5
+                start(laptop)
+                laptop.pick("power-saver")
+                laptop.queue.pop(0)[2]("replaced")  # TuneD only does the last one
+                laptop.requests.clear()
+                laptop.run(200)
+                self.assertEqual((laptop.tuned, laptop.requests, laptop.saved), ("powersave", [], None))
+                self.assertIsNone(laptop.cooling.state()["problem"])
+
+    def test_release_without_tuned_is_not_a_success(self):
+        laptop, results = self.at(WARM), []
+        laptop.tuned = laptop.profile = None
+        laptop.cooling.power_changed()
+        laptop.cooling.release(results.append)
+        self.assertIn("could not be restored", results[0])
+        self.assertEqual(laptop.saved, "performance")
 
     def test_failed_choice(self):
         for level in (None, WARM):

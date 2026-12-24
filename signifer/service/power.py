@@ -23,6 +23,9 @@ TUNED_PROFILES = "/etc/tuned/profiles"
 PPD_BASE = Path("/etc/tuned/ppd_base_profile")
 CHECK_S, WATCH_S = 2, 60  # while waiting for a switch, and always
 STOPPED = "The system’s power mode service has crashed, so power modes no longer change. Restart the laptop to fix it"
+NEWER = "Another power mode was chosen meanwhile"
+REFUSED = "The power mode could not be changed"
+LOST = "The power mode service stopped before the change was done"
 
 Done = Callable[[str | None], None]  # receives an error message, or None on success
 
@@ -38,12 +41,13 @@ class Power:
         self.tuned: str | None = None  # the TuneD profile whose settings are in place
         self.cooling_available = False
         self._applied: str | None = None  # as tuned, but None while the same profile is applied again
+        self._failed: str | None = None  # the last TuneD profile that did not work
         self._settling: list[tuple[str, Done]] = []
         self._checking = False
         self.charge_limit: bool | None = None
         self.errors: dict[str, str] = {}
         self._base = base
-        self._holds = False
+        self.holds = False  # another program, such as GNOME's low battery saver, holds a mode for a while
         self._known: set[str] = set()  # services that have answered, or are not there
 
     @property
@@ -52,8 +56,8 @@ class Power:
 
     @property
     def lasting_profile(self) -> str | None:
-        """The user's mode while something such as GNOME's low battery saver holds another one, else None."""
-        if self._holds:
+        """The user's mode while another one is held, else None. Also None when it is not known."""
+        if self.holds:
             try:
                 saved = self._base.read_text().strip()
             except OSError:
@@ -68,6 +72,9 @@ class Power:
         self._bus.signal_subscribe(TUNED[0], TUNED[2], "profile_changed", TUNED[1], None,
                                    Gio.DBusSignalFlags.NONE, self._tuned_changed)
         # Read now, and again whenever a service restarts.
+        for signal, handler in (("DeviceAdded", lambda path: self._read_battery(path)), ("DeviceRemoved", self._battery_removed)):
+            self._bus.signal_subscribe(UPOWER[0], UPOWER[2], signal, UPOWER[1], None, Gio.DBusSignalFlags.NONE,
+                                       lambda *args, handler=handler: handler(*args[5].unpack()))
         for service, read, lost in ((PPD, self._read_profile, self._ppd_lost),
                                     (TUNED, self._read_tuned, self._tuned_lost),
                                     (UPOWER, self._find_battery, self._upower_lost)):
@@ -87,32 +94,45 @@ class Power:
 
         def finish(_reply, error):
             # PPD gives up after 25 s even though TuneD carries on, so look at the outcome.
-            self._settle(lambda stopped: self._read_profile(lambda: done(
-                stopped or ("The power mode could not be changed" if error and self.profile != profile else None))))
+            self._settle(lambda stopped: self._confirm(profile, stopped, lambda problem: done(
+                REFUSED if error and problem == NEWER else problem)))
         self._ask(profile, finish)
 
+    def _confirm(self, profile, error, done):
+        """tuned-ppd itself replaces the TuneD profile of a mode when the charger comes or goes. That is no new choice."""
+        def read():
+            if error == NEWER and self.profile == profile:
+                self._settle(lambda error: self._confirm(profile, error, done))
+            else:
+                done(error or (NEWER if self.profile != profile else None))
+        self._read_profile(read)
+
     def _ask(self, profile, finish):
+        self._failed = None
         self._call(PPD, "Set", GLib.Variant("(ssv)", (PPD[2], "ActiveProfile", GLib.Variant("s", profile))),
                    finish, PROPERTIES, NO_TIMEOUT)
 
     def set_tuned(self, name: str, done: Done) -> None:
         """done is called when the profile is in place, which can take minutes."""
         def finish(reply, error):
-            if error or not reply[0][0]:
+            if item in self._settling and (error or not reply[0][0]):
                 self._applied = self.tuned  # TuneD goes back to it
-                return done("The power mode could not be changed")
-            self._settle(done)
-        self._applied = None
+                self._answer([item], REFUSED)
+        self._applied = self._failed = None
+        item = name, done
+        self._wait_for(item)  # from now, because the signal can come before the answer
         self._call(TUNED, "switch_profile", GLib.Variant("(s)", (name,)), finish, timeout=NO_TIMEOUT)
 
     def set_charge_limit(self, enabled: bool, done: Done) -> None:
         if self.charge_limit is None:
             return done("This battery does not support a charge limit")
 
-        def finish(_reply, error):
-            if not error:
-                self._read_battery(self._battery)
-            done(error and "The charge limit could not be changed")
+        def finish(_reply, _error):
+            self.charge_limit = None  # unknown until it is read, whatever UPower answered
+            if not self._battery:
+                return done("The battery is no longer available")
+            self._read_battery(self._battery, lambda: done(
+                None if self.charge_limit == enabled else "The charge limit could not be changed"))
         self._call((UPOWER[0], self._battery, DEVICE), "EnableChargeThreshold",
                    GLib.Variant("(b)", (enabled,)), finish)
 
@@ -129,9 +149,8 @@ class Power:
 
     def _apply_again(self, done: Done) -> None:
         # PPD ignores a request for the mode it already has, even when the firmware has drifted from it.
+        profile = self.profile
         if self.tuned is None and "tuned" in self._known:  # power-profiles-daemon: go through another mode
-            profile = self.profile
-
             def finish(_reply, error):
                 done(error and "The power mode could not be applied again")
             return self._ask("power-saver" if profile == "balanced" else "balanced",
@@ -140,29 +159,56 @@ class Power:
         def switch(reply, error):
             if error:
                 return done("The power mode could not be applied again")
-            self.set_tuned(reply[0], lambda error: done(
-                error if error in (None, STOPPED) else "The power mode could not be applied again"))
+
+            def answer(error):
+                done(error if error in (None, STOPPED, NEWER, LOST) else "The power mode could not be applied again")
+            self.set_tuned(reply[0], lambda error: self._confirm(profile, error, answer) if error == NEWER else answer(error))
         self._call(TUNED, "active_profile", None, switch, timeout=NO_TIMEOUT)
 
     # TuneD
 
     def _settle(self, then: Done) -> None:
         """TuneD answers before the new settings are in place, and signals when they are."""
+        used = self.tuned is not None
+
         def finish(reply, error):
-            if error or reply[0] == self._applied:
+            if error:
+                then(LOST if used else None)  # without TuneD, there is nothing to wait for
+            elif reply[0] == self._failed:
+                then(REFUSED)
+            elif reply[0] == self._applied:
                 then(None)
             else:
-                self._settling.append((reply[0], then))
-                if not self._checking:
-                    self._checking = True
-                    GLib.timeout_add_seconds(CHECK_S, self._check_waiting)
+                self._wait_for((reply[0], then))
         self._call(TUNED, "active_profile", None, finish, timeout=NO_TIMEOUT)
+
+    def _wait_for(self, item):
+        self._settling.append(item)
+        if not self._checking:
+            self._checking = True
+            GLib.timeout_add_seconds(CHECK_S, self._check_waiting)
 
     def _check_waiting(self) -> bool:
         self._checking = bool(self._settling)
         if self._checking:
             self._check_running()
+            self._check_replaced()
         return self._checking
+
+    def _check_replaced(self):
+        # TuneD names the profile it was asked for last, however long that takes, and only signals that one.
+        asked = list(self._settling)
+
+        def finish(reply, error):
+            if not error:
+                self._answer([item for item in asked if item[0] != reply[0]], NEWER)
+        self._call(TUNED, "active_profile", None, finish)
+
+    def _answer(self, items, why):
+        items = [item for item in items if item in self._settling]
+        self._settling = [item for item in self._settling if item not in items]
+        for _name, then in items:
+            then(why)
 
     def _check_running(self):
         # TuneD 2.29 leaks udev filters, and its worker crashes after 85 to 100 switches. TuneD then
@@ -172,25 +218,25 @@ class Power:
                 return
             self._applied = None
             self.errors["tuned"] = STOPPED
-            waiting, self._settling = self._settling, []
             self._changed()
-            for _name, then in waiting:
-                then(STOPPED)
+            self._answer(self._settling, STOPPED)
         self._call(TUNED, "is_running", None, finish)
 
     def _tuned_changed(self, *args):
         name, worked, _message = args[5].unpack()
         if worked:
-            self._set_tuned(name)
+            return self._set_tuned(name)
+        self._failed = name
+        if failed := [item for item in self._settling if item[0] == name]:
+            self._applied = self.tuned
+            self._answer(failed, REFUSED)
 
     def _set_tuned(self, name):
         self.tuned = self._applied = name
+        self._failed = None
         self.errors.pop("tuned", None)
         self._changed()
-        ready = [then for waiting, then in self._settling if name in (waiting, None)]
-        self._settling = [item for item in self._settling if name not in (item[0], None)]
-        for then in ready:
-            then(None)
+        self._answer([item for item in self._settling if item[0] == name], None)
 
     def _read_tuned(self):
         def finish(reply, error):
@@ -210,7 +256,9 @@ class Power:
     def _tuned_lost(self):
         self._known.add("tuned")
         self.cooling_available = False
+        waiting = self._settling
         self._set_tuned(None)
+        self._answer(waiting, LOST)
 
     # Power mode
 
@@ -220,7 +268,7 @@ class Power:
                 self._ppd_lost()
             else:
                 self._known.add("power")
-                self._holds = bool(reply[0].get("ActiveProfileHolds"))
+                self.holds = bool(reply[0].get("ActiveProfileHolds"))
                 self._set_profiles(reply[0])
                 self._set_profile(reply[0]["ActiveProfile"])
             then()
@@ -229,7 +277,7 @@ class Power:
     def _ppd_changed(self, *args):
         changed = args[5].unpack()[1]
         if "ActiveProfileHolds" in changed:
-            self._holds = bool(changed["ActiveProfileHolds"])
+            self.holds = bool(changed["ActiveProfileHolds"])
         self._set_profiles(changed)
         if "ActiveProfile" in changed:
             self._set_profile(changed["ActiveProfile"])
@@ -242,7 +290,7 @@ class Power:
 
     def _ppd_lost(self):
         self._known.add("power")
-        self._holds = False
+        self.holds = False
         self.profile = None
         self.errors["power"] = "The power mode service is not available"
         self._changed()
@@ -259,6 +307,9 @@ class Power:
             if error:
                 return self._upower_lost()
             self.errors.pop("battery", None)
+            if self._battery not in reply[0]:
+                self._battery = self.charge_limit = None
+            self._changed()
             waiting = len(reply[0])
             if not waiting:
                 self._known.add("battery")
@@ -283,6 +334,12 @@ class Power:
                 self._changed()
             then()
         self._call((UPOWER[0], path, PROPERTIES), "GetAll", GLib.Variant("(s)", (DEVICE,)), finish)
+
+    def _battery_removed(self, path):
+        if path == self._battery:
+            self._battery = self.charge_limit = None
+            self._changed()
+        self._find_battery()  # there may be another one, and a late answer can bring this one back
 
     def _upower_changed(self, *args):
         if args[2] == self._battery and "ChargeThresholdEnabled" in args[5].unpack()[1]:
