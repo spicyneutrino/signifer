@@ -375,7 +375,7 @@ class KeyboardPage(Page):
                                     subtitle="The colors hold still until you plug in")
         self._pause.connect("notify::active", lambda row, _: window.set_pause_on_battery(row.get_active()))
         self._away = Adw.SwitchRow(title="Turn Off Light While Away",
-                                   subtitle="When the screen locks, or after 2 minutes without input")
+                                   subtitle="Your lighting comes back when you return")
         self._away.connect("notify::active", lambda row, _: window.set_dark_when_away(row.get_active()))
         self._controls = (
             top, group(self._on, self._one_color, self._brightness, self._speed_row),

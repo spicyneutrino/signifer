@@ -1,9 +1,12 @@
+import time
 import unittest
 
 from signifer.model import Animated, Builtin, HardwareError, Off
 from signifer.service.animations import ANIMATIONS
 from signifer.service.fake import FakePlayer
 from signifer.service.lights import Lights
+
+from .test_power import wait_for
 
 BLUE = Builtin("static", ((0, 0, 255),) * 4)
 GREEN = Builtin("static", ((0, 255, 0),) * 4)
@@ -195,10 +198,14 @@ class LightsTest(unittest.TestCase):
 
     def test_a_keyboard_nobody_chose_for_is_left_alone_while_away(self):
         self.away(None)
-        self.assertEqual(self.shown(), [])
         self.lights.set_game(GREEN)
         self.lights.set_game(None)
-        self.assertEqual(self.shown(), [GREEN, DARK])  # it is ours now, but nothing may stay lit
+        self.lights.set_condition("locked", False)
+        self.assertEqual(self.shown(), [])
+        self.lights.set_game(GREEN)
+        self.lights.set_condition("locked", True)
+        self.lights.set_game(None)
+        self.assertEqual(self.shown(), [GREEN, DARK])  # it is ours now
         self.lights.set_condition("locked", False)
         self.assertEqual(self.shown(), [Builtin("static", ((255, 255, 255),) * 4, brightness=1)])
 
@@ -217,6 +224,30 @@ class LightsTest(unittest.TestCase):
         self.shown()
         self.lights.set(BLUE)
         self.assertEqual((self.shown(), self.lights.error), ([DARK], None))
+
+    def test_light_that_the_keyboard_refuses_on_return_is_tried_again_until_it_works(self):
+        changes = []
+        self.lights = Lights(self.keyboard, ANIMATIONS, dark_when_away=True, changed=lambda: changes.append(True))
+        self.away(BLUE)
+        self.keyboard.broken = True
+        self.lights.set_condition("locked", False)
+        self.assertEqual(self.lights.error, "unplugged")
+        wait_for(self, lambda: changes)  # once in vain
+        self.keyboard.broken = False
+        self.shown()
+        wait_for(self, lambda: len(changes) == 2, seconds=4)
+        self.assertEqual((self.shown(), self.lights.error), ([BLUE], None))
+
+    def test_a_newer_choice_ends_the_tries(self):
+        self.away(BLUE)
+        self.keyboard.broken = True
+        self.lights.set_condition("locked", False)
+        self.keyboard.broken = False
+        self.lights.set(GREEN)
+        self.shown()
+        late = time.monotonic() + 1.5
+        wait_for(self, lambda: time.monotonic() > late)
+        self.assertEqual(self.shown(), [])
 
     def test_unchanged_alert_is_sent_once(self):
         for _ in range(3):

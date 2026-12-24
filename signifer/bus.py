@@ -13,7 +13,7 @@ PATH = "/io/github/spicyneutrino/Signifer/Service"
 #   "animations": [{"id": str, "name": str}], "errors": {"keyboard"|"power"|"battery"|"config"|"rules"|"full_charge": str}}
 #   "profiles": [the modes the laptop offers], "keyboard": bool (there is a keyboard we can light)
 # "profile" is null with no "power" error when a TuneD profile outside our three is active.
-# "dark_when_away" turns the light off while the user is away or the screen is locked. "lighting" stays the user's choice.
+# "dark_when_away" turns the light off while the user is away or the screen is locked. "lighting" stays the same then.
 #   An alert still shows. Missing from 0.1.2 and older.
 # "balance" makes the keyboard's colors look like the screen's: {"on": bool, "warmth": -10 to 10, "tint": -10 to 10}.
 # Automation and cooling:

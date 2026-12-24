@@ -53,7 +53,7 @@ class Controller:
         self._player = player
         player.set_balance(settings.balance)
         self._lights = Lights(player, self._animations, settings.lighting, settings.pause_on_battery,
-                              settings.dark_when_away)
+                              settings.dark_when_away, changed)
         self._cooling = Cooling(power, sensors, changed, self._remember_base)
         self._alerts = Alerts()
         self._game_timer = 0

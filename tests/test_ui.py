@@ -535,12 +535,14 @@ if os.environ.get(INSIDE):
 
         def test_older_service_does_not_say_what_it_holds(self):
             state = self.service.controller.state
-            self.service.controller.state = lambda: {k: v for k, v in state().items() if k != "held"}
+            self.service.controller.state = lambda: {k: v for k, v in state().items() if k not in ("held", "dark_when_away")}
             self.set_rules({"trigger": "battery", "scene": "travel"})
             self.wait_for(lambda: self.sees("Travel is on because"))
             self.open("performance")
             self.mode("Performance").set_active(True)
             self.wait_for(lambda: self.service.power.profile == "performance")
+            self.open("keyboard")
+            self.assertFalse(self.row("Turn Off Light While Away").get_active())
 
         def test_mode_in_use_says_why_it_differs(self):
             self.assertEqual(mode_reason(self.window.state), "")

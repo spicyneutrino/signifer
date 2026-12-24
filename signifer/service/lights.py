@@ -1,15 +1,21 @@
 """Decides what the keyboard shows. An alert comes first, then darkness while away, a game, and the user's choice."""
+from collections.abc import Callable
+
+from gi.repository import GLib
+
 from ..model import Animated, Builtin, Colors, HardwareError, Lighting, Off
 from .animations import Animation, imitate
 
 BLACK = ((0, 0, 0),) * 4
+LONGEST_PAUSE_S = 60  # between tries, while the keyboard refuses
 # The keyboard cannot be read, so this follows an alert when the user never chose a lighting.
 PLAIN = Builtin("static", ((255, 255, 255),) * 4, brightness=1)
 
 
 class Lights:
     def __init__(self, player, animations: dict, lighting: Lighting | None = None,
-                 pause_on_battery: bool = True, dark_when_away: bool = False):
+                 pause_on_battery: bool = True, dark_when_away: bool = False,
+                 changed: Callable[[], None] = lambda: None):
         self._player, self._animations = player, animations
         self.lighting = lighting  # the user's choice; None means never chosen
         self.error: str | None = None
@@ -21,6 +27,8 @@ class Lights:
         self._playing: Animation | None = None  # None while the keyboard shows something by itself
         self._unsent = False  # the keyboard refused what it should be showing
         self._fallback: Builtin | None = None
+        self._changed = changed  # called after a new try, which may have ended the error
+        self._retry, self._pause = 0, 1
 
     @property
     def _covering(self) -> Builtin | Off | None:
@@ -31,9 +39,9 @@ class Lights:
         away = self._conditions & {"idle", "locked"}
         if isinstance(lighting, Animated) and lighting.id in self._animations and self._animations[lighting.id].live:
             away.discard("idle")
-        # A keyboard that never showed anything of ours is left alone.
-        dark = self._dark_when_away and away and (lighting or self._fallback)
-        return self._alert or (Off() if dark else self._game)
+        if self._alert or not (self._dark_when_away and away):
+            return self._alert or self._game
+        return Off() if lighting or self._fallback else None  # leave a keyboard alone that never showed anything of ours
 
     @property
     def paused(self) -> list[str]:
@@ -120,9 +128,16 @@ class Lights:
         except HardwareError as error:
             self.error = str(error)
             self._unsent = True
+            if not self._retry:
+                self._retry = GLib.timeout_add_seconds(self._pause, self._try_again)
         else:
             if self._covered:
                 self._fallback = PLAIN
+
+    def _try_again(self) -> None:  # returns None, so it runs once
+        self._retry, self._pause = 0, min(self._pause * 2, LONGEST_PAUSE_S)
+        self.resend()
+        self._changed()
 
     def failed(self, message: str) -> None:
         """The player lost the keyboard in the middle of an animation."""
@@ -152,4 +167,7 @@ class Lights:
         if animation:
             self._player.play(animation, brightness, bool(self._pauses(animation)))
         self.error, self._playing = None, animation
+        if self._retry:
+            GLib.source_remove(self._retry)
+        self._retry, self._pause = 0, 1
         self._player.set_paused(bool(self.paused))
