@@ -1,4 +1,5 @@
 """Connects the user's choices, the automation and the hardware. Knows nothing about D-Bus or /sys."""
+import logging
 import time
 from collections.abc import Callable
 from dataclasses import asdict, replace
@@ -28,6 +29,11 @@ NOT_SAVED = "Nothing was changed, because your own settings could not be saved t
 NOT_GIVEN_BACK = "Some settings cannot be changed now, so they were not given back"
 
 
+def _text(message: str) -> str:
+    """Without what GTK cannot show. An error can quote the settings file."""
+    return NOT_TEXT.sub("\N{REPLACEMENT CHARACTER}", message)
+
+
 class Controller:
     def __init__(self, sensors, power, player, display, games, gpu_users: Callable[[], list[str]],
                  animations: dict, settings_path: Path, changed: Callable[[], None], advanced=None,
@@ -50,14 +56,17 @@ class Controller:
         self._usual_limit_pct = 80 if self._advanced.state()["supported"] else None
         self._damaged = problem is not None  # the file must be kept under another name before a save replaces it
         self._kept: Path | None = None
+        self._damage = ""  # what was wrong with the file; shown until the service stops, or nobody would notice
         if self._unreadable:
             self.errors["config"] = f"Settings could not be read, so changes are not saved: {problem}"
         elif problem:
             # Saved now, because they may hold what still has to be given back.
-            self.errors["config"] = f"Settings were damaged: {problem}. " + (
-                f"The old ones are now in {self._kept}" if self._write() else self.errors["config"])
-        if problem:  # it can quote the file
-            self.errors["config"] = NOT_TEXT.sub("\N{REPLACEMENT CHARACTER}", self.errors["config"])
+            self._damage = f"Settings were damaged: {problem}. "
+            if not self._write():
+                self.errors["config"] = self._damage + self.errors["config"]
+        if problem:
+            self.errors["config"] = _text(self.errors["config"])
+            logging.warning(self.errors["config"])
         self._animations = animations | {a.id: gallery.own(a) for a in settings.animations}  # shared with Lights
         self._player = player
         player.set_balance(settings.balance)
@@ -758,6 +767,12 @@ class Controller:
         self._changed()
         return not self._unsaved
 
+    def _saving_works(self):
+        if self._kept:
+            self.errors["config"] = _text(f"{self._damage}The old ones are now in {self._kept}")
+        else:
+            self.errors.pop("config", None)
+
     def _write(self) -> bool:
         if self._unreadable:
             self._unsaved = True
@@ -766,7 +781,7 @@ class Controller:
         before, self._unsaved = self._unsaved, False
         if text == self._saved:
             if before:  # what could not be saved was taken back
-                self.errors.pop("config", None)
+                self._saving_works()
         else:
             try:
                 if self._damaged and self._path.exists():
@@ -774,7 +789,7 @@ class Controller:
                     self._damaged = False
                 config.save(self._path, text)
                 self._saved = text
-                self.errors.pop("config", None)
+                self._saving_works()
             except OSError as error:
                 self._unsaved = True
                 self.errors["config"] = f"Settings could not be saved: {error}"

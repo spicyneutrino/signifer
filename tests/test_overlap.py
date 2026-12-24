@@ -803,7 +803,7 @@ class OverlapTest(ControllerCase):
         c.set_lighting(AURORA)
         self.assertEqual(self.path.with_name("config.json.bad").read_text(), text)
         self.assertTrue(json.loads(self.path.read_text())["charge_full_once"])
-        self.assertNotIn("config", c.state()["errors"])
+        self.assertIn("config.json.bad", c.state()["errors"]["config"])
 
     def full_disk(self):
         return patch("signifer.service.config.save", side_effect=OSError(28, "No space left on device"))

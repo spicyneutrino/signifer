@@ -80,6 +80,8 @@ def status(_args) -> None:
         print(f"Set by the rule: {', '.join(SETTINGS[name] for name in state['held'])}")
     if state["cooling"]["level"]:
         print("Smart Cooling: easing the mode until the CPU cools down")
+    for problem in state["errors"].values():
+        print(f"Problem: {problem}")
 
 
 def report(_args) -> None:

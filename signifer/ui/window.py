@@ -250,6 +250,7 @@ class Window(Adw.ApplicationWindow):
     def _show(self, name):
         changed = name != self._stack.get_visible_child_name()
         self._stack.set_visible_child_name(name)
+        self.lookup_action("play").set_enabled(name == "ready")
         if changed:
             self._follow_history()
         self._place_switcher(self._narrow)

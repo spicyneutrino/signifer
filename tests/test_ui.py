@@ -351,8 +351,10 @@ if os.environ.get(INSIDE):
         def test_service_stops_and_returns(self):
             self.service.stop()
             self.wait_for(lambda: self.sees("Background Service Not Running"))
+            self.assertFalse(self.window.lookup_action("play").get_enabled())
             self.service.start()
             self.wait_for(lambda: self.sees("64%"))
+            self.assertTrue(self.window.lookup_action("play").get_enabled())
 
         def test_hidden_window_stops_asking(self):
             self.window.set_visible(False)
