@@ -368,6 +368,19 @@ class ControllerTest(ControllerCase):
         c.tick()
         self.assertTrue(self.power.charge_limit)
 
+    def test_no_green_after_unplugging_whichever_reading_is_late(self):
+        for on_ac, on_battery in ((True, True), (False, False)):
+            with self.subTest(on_ac=on_ac, on_battery=on_battery):
+                c = self.started()
+                c.set_alerts(["charged"])
+                self.read(battery_pct=44, charging=True)
+                c.tick()
+                self.player.shown.clear()
+                self.read(battery_pct=44, charging=False, on_ac=on_ac)
+                c.set_condition("battery", on_battery)
+                c.tick()
+                self.assertEqual(self.player.shown, [])
+
     def test_full_charge_survives_a_restart(self):
         self.started().set_charge_full_once(True, self.assertIsNone)
         c = self.started()

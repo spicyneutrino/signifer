@@ -509,7 +509,8 @@ class Controller:
         if not self._active_rule and not self._automation.held:
             self.errors.pop("rules", None)
         self._keep_held()
-        self._lights.set_alert(self._alerts.update(reading, self._settings.alerts))
+        self._lights.set_alert(self._alerts.update(
+            reading if reading.on_ac is False else replace(reading, on_ac=self._on_ac(reading)), self._settings.alerts))
         full = reading.battery_pct is not None and reading.battery_pct >= 99 and reading.charging is False
         if self._settings.charge_full_once and (self._limit_due or full or reading.battery_pct == 100):
             self._end_full_charge()
