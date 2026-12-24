@@ -168,6 +168,7 @@ class SessionTest(unittest.TestCase):
                 "org.kde.screensaver", "/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver"))):
             with self.subTest(desktop), mock.patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": desktop}), \
                     mock.patch.object(session_module, "LOCK_WAIT_S", 1), self.assertLogs(level="WARNING"):
+                self.conditions = {}  # the session before still reports to the old one
                 self.start()
                 self.wait_for(locked=False)  # the lighting may go on
                 self.pass_time()
