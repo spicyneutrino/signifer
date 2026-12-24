@@ -3,6 +3,7 @@ import math
 import time
 
 from ..model import Reading
+from .advanced import arguments
 
 
 class FakeSensors:
@@ -105,6 +106,7 @@ class FakeAdvanced:
     def state(self): return self.values
 
     def change(self, data, done):
+        arguments(data)
         data = dict(data)
         limits = data.pop("limits", {})
         if data.pop("reset", False):

@@ -250,6 +250,18 @@ class OverlapTest(ControllerCase):
         run_loop(.3)
         self.assertEqual((answers, self.power.profile), ([None], "balanced"))
 
+    def test_invalid_advanced_change_leaves_cooling_alone(self):
+        self.power.profile = self.power.tuned = "performance"
+        c = self.started()
+        c._cooling._level, c._cooling._want = "signifer-warm", "performance"
+        c._cooling._next()
+        for bad in ({"mode": "turbo"}, {"mode": "custom", "limits": {"x": 1}}, {"mode": []}, [], None):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                c.set_advanced(bad, self.fail)
+            self.assertEqual(self.power.tuned, "signifer-warm")
+            with self.assertRaises(ValueError):
+                self.advanced.change(bad, self.fail)
+
     def test_names_that_cannot_be_shown_are_refused_and_old_ones_repaired(self):
         c = self.started()
         for name in ("a\ud800", "a\0"):

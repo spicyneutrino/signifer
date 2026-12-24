@@ -142,6 +142,20 @@ class HelperTest(Files):
                 self.run_helper("reset")
                 self.assertEqual((self.read(self.limit("ppt_pl1_spl")), self.read(self.profile)), ("70", after))
 
+    def test_reset_on_battery_never_enters_custom_and_restores_the_rest(self):
+        self.run_helper("mode=custom", "ppt_pl1_spl=60")
+        self.run_helper("fn_lock=0")
+        self.write("sys/class/power_supply/AC/online", "0")
+        self.write(self.profile, "performance")
+        entered = []
+        with mock.patch.object(Kernel, "_enter_custom", lambda _: entered.append(True)), \
+                self.assertRaisesRegex(helper.Refused, "limits were not reset. Plug in the charger"):
+            self.run_helper("reset")
+        self.assertEqual((entered, self.read(self.profile), self.read(self.vpc + "fn_lock")), ([], "performance", "1"))
+        self.write("sys/class/power_supply/AC/online", "1")
+        self.run_helper("reset")
+        self.assertEqual(self.read(self.limit("ppt_pl1_spl")), "70")
+
     def test_damaged_record_does_not_break_anything(self):
         record = "var/lib/signifer/original.json"
         for text in ("", '{"fn_lock": "1"', "[]"):

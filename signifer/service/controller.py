@@ -11,7 +11,7 @@ from ..model import (AUTO, PROFILES, Animated, Builtin, HardwareError, Off, Scen
                      lighting_to_dict, scene_to_dict)
 from . import animations as gallery
 from . import config
-from .advanced import MODES
+from .advanced import MODES, arguments
 from .alerts import Alerts
 from .automation import Automation
 from .cooling import FIRMWARE, Cooling
@@ -271,7 +271,8 @@ class Controller:
 
     def set_advanced(self, data: object, done: Done) -> None:
         """Never part of a rule, because each change asks for a password."""
-        if isinstance(data, dict) and "mode" in data and not self._cooling.held_off:
+        arguments(data)  # raises ValueError before anything changes
+        if "mode" in data and not self._cooling.held_off:
             self._chosen = data
         self._change_advanced(data, self._chosen, done)
 
@@ -296,11 +297,8 @@ class Controller:
         def change(error=None):
             if error or self._chosen != chosen:
                 return finish(error or NEWER)
-            try:
-                self._advanced.change(data, finish)
-            except ValueError as problem:
-                finish(str(problem))
-        if isinstance(data, dict) and "mode" in data:
+            self._advanced.change(data, finish)
+        if "mode" in data:
             self._cooling.held_off = True
             self._cooling.release(change)  # it cannot watch over a mode that is not one of ours
         else:

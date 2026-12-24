@@ -33,7 +33,7 @@ class Advanced:
 
     def change(self, data: object, done: Done) -> None:
         """data is {"reset": true}, {"mode": ..., "limits": {name: number}} or {switch: bool}."""
-        arguments = _arguments(data)
+        given = arguments(data)
         if self._running:
             return done("Another change is still waiting for a password")
 
@@ -48,7 +48,7 @@ class Advanced:
                 return done("The change was not approved")
             done((problem.strip() or "The setting could not be changed") if code else None)
         try:
-            self._running = Gio.Subprocess.new([*self._command, *arguments], Gio.SubprocessFlags.STDERR_PIPE)
+            self._running = Gio.Subprocess.new([*self._command, *given], Gio.SubprocessFlags.STDERR_PIPE)
         except GLib.Error as error:
             return done(error.message)
         self._running.communicate_utf8_async(None, None, finish)
@@ -61,8 +61,8 @@ class Advanced:
         return dict(zip(("value", "default", "min", "max"), map(int, texts)))
 
 
-def _arguments(data) -> list[str]:
-    """The helper checks everything again. Raises ValueError."""
+def arguments(data: object) -> list[str]:
+    """For the helper, which checks everything again. Raises ValueError."""
     match data:
         case {"reset": True, **rest} if not rest:
             return ["reset"]
