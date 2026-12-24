@@ -23,6 +23,11 @@ app=$data/signifer
 unit=$data/systemd/user/signifer.service
 command=$HOME/.local/bin/signifer
 
+# Shared with install.sh and the updater, which looks again whether this copy exists once it has the lock.
+mkdir -p "$data"
+exec {lock}<"$data"
+flock -w 180 "$lock" || { echo "uninstall.sh: an installation or update is still running" >&2; exit 1; }
+
 if $systemd && [[ -e $unit ]]; then
     # Give back what a rule, a full charge or Smart Cooling changed for a while.
     if systemctl --user --quiet is-active signifer.service; then
@@ -42,6 +47,7 @@ rm -f "$unit" "$data"/systemd/user/signifer-update.{service,timer} \
     "$data/systemd/timers/stamp-signifer-update.timer" "$app"/{setup-cooling.sh,setup-advanced.sh,setup-typing.sh,signifer-helper} \
     "$data/dbus-1/services/io.github.spicyneutrino.Signifer.Service.service" \
     "$data/applications/io.github.spicyneutrino.Signifer.desktop" \
+    "$data/metainfo/io.github.spicyneutrino.Signifer.metainfo.xml" \
     "$data/icons/hicolor/scalable/apps/io.github.spicyneutrino.Signifer.svg"
 if [[ -f $command && ! -L $command ]] &&
     grep -qsxF "# Made by the Signifer installer." "$command"; then

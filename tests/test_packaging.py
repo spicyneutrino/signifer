@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from gi.repository import GLib
@@ -14,6 +15,7 @@ from signifer import __version__
 REPO = Path(__file__).resolve().parent.parent
 SETTINGS = ".config/signifer/config.json"
 COMMAND = ".local/bin/signifer"
+METAINFO = "io.github.spicyneutrino.Signifer.metainfo.xml"
 EXTENSION = ".local/share/gnome-shell/extensions/signifer@spicyneutrino.github.io"
 
 
@@ -39,8 +41,34 @@ class PackagingTest(unittest.TestCase):
         fake.chmod(0o755)
         self.env = {"HOME": str(self.home), "PATH": f"{fake.parent}:/usr/bin"}
 
-    def test_app_and_package_have_the_same_version(self):
+    def test_app_and_packages_have_the_same_version(self):
         self.assertIn(f"\nVersion:        {__version__}\n", (REPO / "packaging/signifer.spec").read_text())
+        self.assertIn(f"\npkgver={__version__}\n", (REPO / "packaging/PKGBUILD").read_text())
+        newest = ET.parse(REPO / "packaging" / METAINFO).find("releases/release")
+        self.assertEqual(newest.get("version"), __version__)
+
+    def test_store_page_is_installed_with_the_app(self):
+        self.run_script("install.sh", "--no-start")
+        page = ET.parse(self.home / ".local/share/metainfo" / METAINFO)
+        entry = self.home / ".local/share/applications" / page.findtext("launchable")
+        self.assertTrue(entry.exists())
+        self.run_script("uninstall.sh", "--no-start")
+        self.assertEqual(self.files(), set())
+
+    def test_system_package_does_not_point_to_the_build_folder(self):
+        root = self.home / "root"
+        subprocess.run([self.source / "packaging/stage.sh", root], env=self.env | {"TMPDIR": str(self.home.parent)},
+                       check=True, capture_output=True)
+        files = [path for path in root.rglob("*") if path.is_file()]
+        for path in files:
+            self.assertNotIn(str(self.home.parent).encode(), path.read_bytes(), path)
+        names = {str(path.relative_to(root)) for path in files}
+        self.assertLessEqual({"usr/bin/signifer", "usr/lib/systemd/user/signifer.service",
+                              "usr/lib/udev/rules.d/70-signifer.rules", "usr/lib/tuned/profiles/signifer-hot/tuned.conf",
+                              "usr/share/signifer/setup-advanced.sh", f"usr/share/metainfo/{METAINFO}"}, names)
+        self.assertEqual([name for name in names if "signifer-update" in name], [])  # packages never update themselves
+        self.assertIn('"PYTHONPATH=/usr/share/signifer"',
+                      (root / "usr/lib/systemd/user/signifer.service").read_text())
 
     def run_script(self, name, *options, check=True):
         return subprocess.run([self.source / "packaging" / name, *options], env=self.env,

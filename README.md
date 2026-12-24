@@ -70,10 +70,15 @@ Ubuntu 26.04, Debian 13 and Arch, with these packages:
 | Fedora | `python3-gobject gobject-introspection gtk4 libadwaita` |
 | Ubuntu, Debian | `python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 librsvg2-common` |
 | Arch | `python-gobject gtk4 libadwaita` |
+| openSUSE Tumbleweed | `python3-gobject python3-gobject-Gdk typelib-1_0-Gtk-4_0 typelib-1_0-Adw-1 librsvg` |
+
+On openSUSE only the installer and the window were tried, with simulated hardware.
 
 While an animation runs, it replaces anything you choose with Fn+Space.
 
 ## Install or upgrade
+
+### On any system
 
 Download the source code from the [latest release](https://github.com/spicyneutrino/signifer/releases/latest) and
 unpack it. In that folder, as your normal user:
@@ -86,8 +91,44 @@ Then open **Signifer** from the app grid. To upgrade, use [Updates](#updates) in
 the folder of a newer version.
 Files go in `~/.local/share` and `~/.local/bin`, and the service starts each time you log in.
 
-The release also has an RPM for Fedora 45. It is not signed, and has been tried only in a container, not on a laptop
-or with `rpm-ostree`. Read [the notes about it](#building-an-rpm) first.
+### As a package
+
+A package installs Signifer for every account. All of them were tried in containers with simulated hardware, not on
+a laptop. They are not signed and do not update themselves: to upgrade, install the newer one the same way.
+
+**Fedora 45:** download the RPM from the [latest release](https://github.com/spicyneutrino/signifer/releases/latest). Plain
+`rpm` refuses it because it is not signed, so use `dnf`. It has not been tried with `rpm-ostree`.
+
+```sh
+sudo dnf install ./signifer-*.noarch.rpm
+```
+
+**Debian 13 and Ubuntu 26.04:** in the unpacked source code, as your normal user:
+
+```sh
+packaging/build-deb.sh
+sudo apt install ./signifer_*_all.deb
+```
+
+The charge limit needs a newer UPower than the one in Debian 13.
+
+**Arch:** in the unpacked source code of a release after 0.1.2, as your normal user. It is not in the AUR.
+
+```sh
+cd packaging
+makepkg -si
+```
+
+With any package:
+
+- It includes the keyboard's udev rule, the Smart Cooling profiles and the Quick Settings extension, which each user
+  still turns on. Advanced settings and the typing reader still need their setup scripts, which are in
+  `/usr/share/signifer`. Run those with `--remove` before you remove the package.
+- A copy from `packaging/install.sh` wins over the package. Remove it first with `packaging/uninstall.sh`, which keeps
+  your settings.
+- Opening the window starts the service. To start it at each login, run `systemctl --user enable --now signifer`.
+  Undo that with `disable` before you remove the package.
+- Removing the package keeps your settings in `~/.config/signifer`.
 
 ### Updates
 
@@ -234,6 +275,8 @@ sudo udevadm trigger --subsystem-match=hidraw
 
 ## Uninstall
 
+If you installed a [package](#as-a-package), remove it with your package manager. Otherwise:
+
 ```sh
 packaging/uninstall.sh
 ```
@@ -278,41 +321,36 @@ git archive --prefix=signifer-0.1.2/ -o ~/rpmbuild/SOURCES/signifer-0.1.2.tar.gz
 rpmbuild -ba packaging/signifer.spec
 ```
 
-- It includes the keyboard's udev rule, the Smart Cooling profiles and the Quick Settings extension, which each user
-  still turns on. Advanced settings and the typing reader still need their setup scripts, which are in
-  `/usr/share/signifer`. Run those with `--remove` before you remove the package.
-- A copy from `packaging/install.sh` wins over the package. Remove it first with `packaging/uninstall.sh`, which keeps
-  your settings.
-- Opening the window starts the service. To start it at each login, run `systemctl --user enable --now signifer`.
-  Undo that with `disable` before you remove the package, because `rpm-ostree` does not.
-
 ### Making a release
 
 Installed copies update only from releases with a signed `signifer-X.Y.Z.tar.gz`. The key that signs them is not in this
 repository. Its public half is `KEY` in [update.py](signifer/update.py).
 
-1. Set the new version in `signifer/__init__.py`, in `packaging/signifer.spec`, and in the commands above. Merge that.
+1. Set the new version in `signifer/__init__.py`, in `packaging/signifer.spec`, `packaging/PKGBUILD` and the store page
+   (`packaging/*.metainfo.xml`), and in the commands above. Merge that.
 2. In an up-to-date and clean checkout of `main`, make and sign the two files. This also checks them as an installed
    copy would:
 
    ```sh
-   packaging/release.sh /path/to/private-key /tmp
+   out=$(mktemp -d)
+   packaging/release.sh /path/to/private-key "$out"
    ```
 
-3. Write what changed in a file. The window shows it as plain text, without the signs for headings, bold and links.
+3. In the same terminal, write what changed in a file. The window shows it as plain text, without the signs for headings, bold and links.
    Then publish both files together with the release:
 
    ```sh
    gh release create vX.Y.Z --target "$(git rev-parse HEAD)" --title "Signifer X.Y.Z" --notes-file notes.md \
-       /tmp/signifer-X.Y.Z.tar.gz /tmp/signifer-X.Y.Z.tar.gz.sig
+       "$out"/signifer-X.Y.Z.tar.gz "$out"/signifer-X.Y.Z.tar.gz.sig
    ```
 
-Drafts and pre-releases are not offered. Without both files, the window shows the version but cannot install it.
+Drafts, pre-releases and tags that are not exactly `vX.Y.Z` are not offered. Without both files, the window shows the version but cannot install it.
 
 ## Privacy and access
 
 Signifer has no accounts or tracking. It connects to the internet only for [updates](#updates): when you press **Check for
-Updates** or **Update**, and once a day if you turn on automatic checks. It then asks GitHub (`api.github.com`,
+Updates** or **Update**, and once a day if you turn on automatic checks. A failed automatic check
+is tried again up to three times, 10 minutes apart. It then asks GitHub (`api.github.com`,
 `github.com` and the servers GitHub sends downloads from) for the list of releases, and for the new version when it
 installs one. GitHub sees your IP address and that the program is Signifer. Nothing about you or your laptop is sent, not
 even the installed version. A copy from a package never connects.

@@ -9,13 +9,13 @@ import io
 import json
 import os
 import re
-import shutil
 import signal
 import subprocess
 import sys
 import tarfile
 import tempfile
 import zlib
+from collections.abc import Callable
 from contextlib import contextmanager
 from http.client import HTTPException
 from pathlib import Path
@@ -34,6 +34,9 @@ NAMESPACE = "signifer-release"
 API = "https://api.github.com/repos/spicyneutrino/signifer/releases?per_page=100"  # shortcut: one page of releases
 DOWNLOADS = "https://github.com/spicyneutrino/signifer/releases/download"
 TIMER = "signifer-update.timer"
+SSH_KEYGEN, BASH, PATH = "/usr/bin/ssh-keygen", "/usr/bin/bash", "/usr/bin"  # not whatever the user's own PATH has
+SESSION = "HOME", "LANG", "LC_ALL", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"  # for install.sh
+ESSENTIAL = "packaging/install.sh", "signifer/update.py", "signifer/service/__main__.py", "signifer/ui/__main__.py"
 
 SILENCE_S, REQUEST_S = 20, 300  # the longest wait for the next bytes, and for a whole answer
 MAX_LIST, MAX_ARCHIVE, MAX_SIGNATURE, MAX_UNPACKED = 5_000_000, 20_000_000, 10_000, 100_000_000  # bytes
@@ -59,7 +62,7 @@ class UpdateError(Exception):
 
 def numbers(version: str) -> tuple[int, ...] | None:
     """For comparing. None when it is not a plain X.Y.Z."""
-    return tuple(map(int, version.split("."))) if re.fullmatch(r"[0-9]{1,5}(\.[0-9]{1,5}){2}", version) else None
+    return tuple(map(int, version.split("."))) if re.fullmatch(r"(0|[1-9][0-9]{0,4})(\.(0|[1-9][0-9]{0,4})){2}", version) else None
 
 
 def installed() -> str:
@@ -79,6 +82,8 @@ def refusal() -> str | None:
     """Why this copy does not update itself. None for a copy made by install.sh, which has its unit beside it."""
     if APP.is_relative_to("/usr"):
         return "Your system’s package manager updates this copy"
+    if (APP / ".updates").is_symlink():
+        return "This copy does not update itself, because its .updates folder is a link to another one"
     if (APP.parent / "systemd/user/signifer.service").is_file() and os.access(APP, os.W_OK):
         return None
     return "Only a copy installed with packaging/install.sh can update itself"
@@ -122,6 +127,7 @@ class _HTTPSOnly(HTTPRedirectHandler):
     def redirect_request(self, request, answer, code, message, headers, url):
         if not url.startswith("https://"):
             raise UpdateError("The download was sent to an address that is not secure, so it was stopped")
+        answer.close()  # or urllib would read all of it, whatever its size
         return super().redirect_request(request, answer, code, message, headers, url)
 
 
@@ -149,14 +155,19 @@ def _get(url: str, limit: int) -> bytes:
     return data
 
 
-def check() -> list[dict]:
+def _need_own_copy():
     if problem := refusal():
         raise UpdateError(problem)
+
+
+def check() -> list[dict]:
+    _need_own_copy()
     now, found = numbers(installed()), []
     try:
         for release in json.loads(_get(API, MAX_LIST)):
-            version = release["tag_name"].removeprefix("v")
-            if release["draft"] or release["prerelease"] or not numbers(version) or numbers(version) <= now:
+            tag = release["tag_name"]
+            version = tag.removeprefix("v")
+            if release["draft"] or release["prerelease"] or tag == version or not numbers(version) or numbers(version) <= now:
                 continue
             files = {asset["name"] for asset in release["assets"]}
             found.append({"version": version, "notes": (release["body"] or "")[:MAX_NOTES],
@@ -164,7 +175,9 @@ def check() -> list[dict]:
     except (ValueError, KeyError, TypeError, AttributeError) as error:
         raise UpdateError("GitHub’s list of releases could not be read") from error
     found.sort(key=lambda release: numbers(release["version"]), reverse=True)
-    save(state_file("found.json"), json.dumps(found))
+    with _alone():
+        _need_own_copy()  # it can be gone since
+        save(state_file("found.json"), json.dumps(found))
     return found
 
 
@@ -172,19 +185,23 @@ def _archive(version):
     return f"signifer-{version}.tar.gz"
 
 
-def _need_ssh_keygen():
-    if not shutil.which("ssh-keygen"):
-        raise UpdateError("Updating needs ssh-keygen to check who made the download. Install OpenSSH first")
+def _need_tools():
+    if not os.access(SSH_KEYGEN, os.X_OK):
+        raise UpdateError(f"Updating needs {SSH_KEYGEN} to check who made the download. Install OpenSSH first")
+    if not os.access(BASH, os.X_OK):
+        raise UpdateError(f"Updating needs {BASH}, which this system does not have")
 
 
 def unpack(archive: bytes, signature: bytes, version: str, folder: Path) -> Path:
     """Returns the new source folder. Nothing in the archive is read before its signature is checked."""
-    _need_ssh_keygen()
+    _need_tools()
+    if len(archive) > MAX_ARCHIVE or len(signature) > MAX_SIGNATURE:
+        raise UpdateError("The new version is too large, so it was not installed")
     with tempfile.TemporaryDirectory() as temporary:
         signers, signed = Path(temporary, "signers"), Path(temporary, "signature")
         signers.write_text(f'{NAMESPACE} namespaces="{NAMESPACE}" {KEY}\n')
         signed.write_bytes(signature)
-        if subprocess.run(["ssh-keygen", "-Y", "verify", "-f", signers, "-I", NAMESPACE, "-n", NAMESPACE, "-s", signed],
+        if subprocess.run([SSH_KEYGEN, "-Y", "verify", "-f", signers, "-I", NAMESPACE, "-n", NAMESPACE, "-s", signed],
                           input=archive, capture_output=True).returncode:
             raise UpdateError("The download is not signed by Signifer’s maker, so it was not installed")
     top = f"signifer-{version}"
@@ -205,46 +222,50 @@ def unpack(archive: bytes, signature: bytes, version: str, folder: Path) -> Path
         raise UpdateError(f"The new version could not be unpacked: {error}") from error
     if _version_in(folder / top) != version:
         raise UpdateError(f"The download is not version {version}, so it was not installed")
+    if missing := [name for name in ESSENTIAL if not (folder / top / name).is_file()]:
+        raise UpdateError(f"The new version has no {missing[0]}, so it was not installed")
     return folder / top
 
 
 @contextmanager
 def _alone():
-    lock = os.open(APP, os.O_RDONLY)
+    """Waits for install.sh, uninstall.sh or another update. They all lock the folder that holds APP, which stays."""
+    lock = os.open(APP.parent, os.O_RDONLY)
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(lock, fcntl.LOCK_EX)
         yield lock
-    except BlockingIOError as error:
-        raise UpdateError("Another update is still running") from error
     finally:
         os.close(lock)
 
 
-def install(version: str) -> None:
-    if problem := refusal():
-        raise UpdateError(problem)
-    with _alone() as lock:
+def install(version: str, wanted: Callable[[], bool] = lambda: True) -> None:
+    """wanted is asked again right before installing, because the download can take long."""
+    def look():
+        _need_own_copy()
         old = installed()
         if not numbers(version) or numbers(version) <= numbers(old):
             raise UpdateError(f"Signifer {old} is already installed")
-        _need_ssh_keygen()
-        url = f"{DOWNLOADS}/v{version}/{_archive(version)}"
-        archive, signature = _get(url, MAX_ARCHIVE), _get(url + ".sig", MAX_SIGNATURE)
-        work = state_file("work")
-        shutil.rmtree(work, ignore_errors=True)  # left by an update that was interrupted
-        work.mkdir(parents=True)
-        try:
-            source = unpack(archive, signature, version, work)
+        return old
+    look()
+    _need_tools()
+    url = f"{DOWNLOADS}/v{version}/{_archive(version)}"
+    archive, signature = _get(url, MAX_ARCHIVE), _get(url + ".sig", MAX_SIGNATURE)
+    with tempfile.TemporaryDirectory(prefix="signifer-") as work:
+        source = unpack(archive, signature, version, Path(work))
+        with _alone() as lock:
+            old = look()
+            if not wanted():
+                return
             # The script keeps the lock too, in case this process is stopped before it.
-            result = subprocess.run(["bash", source / "packaging/install.sh"], pass_fds=[lock], stdin=subprocess.DEVNULL,
-                                    env=os.environ | {"XDG_DATA_HOME": str(APP.parent)}, capture_output=True, text=True)
-        finally:
-            shutil.rmtree(work, ignore_errors=True)
-        if installed() != version:
-            reason = (result.stderr.strip().splitlines() or ["the installer gave no reason"])[-1]
-            raise UpdateError(f"The update did not work, so you still have {old}: {reason}")
-        if result.returncode:
-            raise UpdateError(f"Signifer {version} is installed, but its service did not start. Log out and in again")
+            result = subprocess.run(
+                [BASH, source / "packaging/install.sh"], pass_fds=[lock], stdin=subprocess.DEVNULL, capture_output=True,
+                text=True, env={name: os.environ[name] for name in SESSION if name in os.environ} | {
+                    "PATH": PATH, "XDG_DATA_HOME": str(APP.parent), "SIGNIFER_LOCK": str(lock)})
+            if installed() != version:
+                reason = (result.stderr.strip().splitlines() or ["the installer gave no reason"])[-1]
+                raise UpdateError(f"The update did not work, so you still have {old}: {reason}")
+    if result.returncode:
+        raise UpdateError(f"Signifer {version} is installed, but its service did not start. Log out and in again")
 
 
 def auto() -> None:
@@ -252,7 +273,7 @@ def auto() -> None:
         return  # turned off while a failed check was waiting for another try
     version = offered(check())
     if version and state_file("install").exists():
-        install(version)
+        install(version, lambda: checks_daily() and state_file("install").exists())
 
 
 def verify(file: str) -> None:

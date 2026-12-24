@@ -10,7 +10,9 @@ from .pages import Page, group, match_rows, setup_row
 
 UPDATER = [sys.executable, "-m", "signifer.update"]
 PRIVACY = ("Checking asks GitHub which versions there are. GitHub sees your IP address, but nothing about you or "
-           "your laptop is sent. An update is installed only if it is signed by Signifer’s maker.")
+           "your laptop is sent. An update is installed only if it is signed by Signifer’s maker. The text about what changed is not signed.")
+
+MOST_TEXT, LONGEST_RUN = 10_000, 40  # characters; laying out more, or one long word, freezes the window
 
 
 def plain(notes: str) -> str:
@@ -19,7 +21,20 @@ def plain(notes: str) -> str:
     text = re.sub(r"\[([^\[\]\n]*)\]\([^()\n]*\)", r"\1", text)
     text = re.sub(r"^#+ +", "", text, flags=re.MULTILINE)
     text = re.sub(r"^( *)[-*] +", r"\1• ", text, flags=re.MULTILINE)
-    return re.sub(r"\*\*|`", "", text).strip()
+    text = re.sub(r"\n{3,}", "\n\n", re.sub(r"\*\*|`", "", text).strip())
+    return re.sub(rf"\S{{{LONGEST_RUN}}}(?=\S)", "\\g<0>\u200b", text)  # a place to break the line
+
+
+def news(releases: list[dict]) -> list[tuple[str, str]]:
+    """Versions and what changed in them, up to MOST_TEXT in all."""
+    found, room = [], MOST_TEXT
+    for release in releases:
+        text = plain(release["notes"]) or "No description"
+        if len(text) > room:
+            return [*found, (release["version"], text[:room] + "…\n\nThe rest is on GitHub")]
+        found.append((release["version"], text))
+        room -= len(text)
+    return found
 
 
 class Updates:
@@ -46,18 +61,24 @@ class Updates:
         self._run(command[0], [*UPDATER, *command])
 
     def set_daily(self, on: bool):
-        if not on:
-            update.state_file("install").unlink(missing_ok=True)
+        problem = None if on else self._save_unattended(False)
         self._run("timer", ["systemctl", "--user", "enable" if on else "disable", "--now", update.TIMER])
+        self.problem = self.problem or problem
 
     def set_unattended(self, on: bool):
-        flag = update.state_file("install")
-        if on:
-            flag.parent.mkdir(exist_ok=True)
-            flag.touch()
-        else:
-            flag.unlink(missing_ok=True)
+        self.problem = self._save_unattended(on)
         self.look()
+
+    def _save_unattended(self, on) -> str | None:
+        flag = update.state_file("install")
+        try:
+            if on:
+                flag.parent.mkdir(exist_ok=True)
+                flag.touch()
+            else:
+                flag.unlink(missing_ok=True)
+        except OSError as error:
+            return f"Install Automatically could not be changed: {error.strerror}"
 
     def _run(self, name, command):
         def done(process, result):
@@ -152,7 +173,7 @@ class UpdateDialog(Adw.Dialog):
 
     def _chosen(self, row, _, send):
         if not self._showing:
-            send(row.get_active())
+            GLib.idle_add(send, row.get_active())  # a redraw now would count as another choice
 
     def _show(self):
         updates, newer = self._updates, self._updates.installed != __version__
@@ -171,8 +192,8 @@ class UpdateDialog(Adw.Dialog):
         for part in (self._install, self._restart, self._check, self._daily, self._unattended):
             part.set_sensitive(not updates.busy)
         self._unattended.set_sensitive(updates.daily and not updates.busy)
-        notes = {release["version"]: release["notes"] for release in updates.releases}
-        match_rows(self._notes, list(notes.items()), self._add_notes, self._news.remove)
+        notes = news(updates.releases)
+        match_rows(self._notes, notes, self._add_notes, self._news.remove)
         self._news.set_visible(bool(notes))
         self._showing = False
 
@@ -185,7 +206,7 @@ class UpdateDialog(Adw.Dialog):
         if self._refusal:
             return self._refusal
         if updates.releases and not updates.offer:
-            return f"{updates.releases[0]['version']} has no signed download, so install it by hand"
+            return f"{updates.releases[0]['version']} has no signed download yet, so Signifer cannot check who made it. Try again later"
         if newer:
             return "Restart Signifer to use it"
         if not updates.checked:
@@ -194,8 +215,8 @@ class UpdateDialog(Adw.Dialog):
         return f"Checked {when}" if updates.releases else f"The newest version. Checked {when}"
 
     def _add_notes(self, release):
-        version, notes = release
-        label = Gtk.Label(label=plain(notes) or "No description", xalign=0, wrap=True,
+        version, text = release
+        label = Gtk.Label(label=text, xalign=0, wrap=True,
                           wrap_mode=Pango.WrapMode.WORD_CHAR, margin_top=12, margin_bottom=12, margin_start=12,
                           margin_end=12)
         part = group(Adw.PreferencesRow(child=label, activatable=False, focusable=False), title=f"New in {version}")

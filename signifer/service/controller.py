@@ -131,6 +131,7 @@ class Controller:
             "alerts": list(settings.alerts),
             "gpu_users": self._gpu_users_now(reading.gpu_awake),
             "errors": errors,
+            "busy": bool(self._pending or self._cooling.coming or self._cooling.held_off),
         }
 
     # Single choices

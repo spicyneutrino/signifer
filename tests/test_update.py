@@ -105,7 +105,9 @@ class UpdateTest(unittest.TestCase):
         fake.parent.mkdir()
         fake.write_text(f'#!/bin/sh\necho "$@" >> {shlex.quote(str(self.systemctl_log))}\n')
         fake.chmod(0o755)
-        self.env = {"HOME": str(self.home), "PATH": f"{fake.parent}:{os.environ['PATH']}",
+        self.temporary = self.root / "tmp"
+        self.temporary.mkdir()
+        self.env = {"HOME": str(self.home), "PATH": f"{fake.parent}:{os.environ['PATH']}", "TMPDIR": str(self.temporary),
                     "SSL_CERT_FILE": str(self.keys / "ca.pem"), "no_proxy": "localhost"}
         self.home.mkdir()
         self.install(self.source(OLD))
@@ -119,6 +121,8 @@ class UpdateTest(unittest.TestCase):
         (folder / "signifer/__init__.py").write_text(f'__version__ = "{version}"\n')
         text = (folder / "signifer/update.py").read_text()
         for name, value in (("KEY", (self.keys / f"{key}.pub").read_text().strip()),
+                            ("SSH_KEYGEN, BASH, PATH", (shutil.which("ssh-keygen"), "/usr/bin/bash",
+                                                        f"{self.root}/bin:/usr/bin")),
                             ("API", self.server.url + "/releases"), ("DOWNLOADS", self.server.url + "/download")):
             text, count = re.subn(f"^{name} = .*$", f"{name} = {value!r}", text, flags=re.MULTILINE)
             self.assertEqual(count, 1)
@@ -175,7 +179,7 @@ class UpdateTest(unittest.TestCase):
         before = self.files()
         self.assertIn(reason, self.run_updater(*(command or ("install", NEW))))
         self.assertEqual(self.files(), before)
-        self.assertFalse((self.app / ".updates/work").exists())
+        self.assertEqual(list(self.temporary.iterdir()), [])
         self.assertFalse(self.systemctl_log.exists())
 
     def test_update_replaces_the_old_version(self):
@@ -190,7 +194,7 @@ class UpdateTest(unittest.TestCase):
         self.assertTrue((self.app / "signifer/fresh.py").exists())
         self.assertIn("--user restart signifer.service", self.systemctl_log.read_text())
         self.assertNotIn("enable --now signifer-update", self.systemctl_log.read_text())
-        self.assertFalse((self.app / ".updates/work").exists())
+        self.assertEqual(list(self.temporary.iterdir()), [])
         self.assertIn("already installed", self.run_updater("install", NEW))
 
     def test_only_newer_versions_are_offered(self):
@@ -198,6 +202,10 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(self.run_updater("check"), "")
         self.assertEqual([(r["version"], r["notes"]) for r in self.found()],
                          [("7.0.10", "News of 7.0.10"), ("7.0.9", "News of 7.0.9")])
+        for tag in ("7.1.0", "v07.1.0", "v7.1.00", "vv7.1.0"):
+            self.offer(NEW, tag_name=tag)
+            self.run_updater("check")
+            self.assertEqual(self.found(), [], tag)
         for extra in ({"draft": True}, {"prerelease": True}):
             self.offer(NEW, **extra)
             self.run_updater("check")
@@ -299,14 +307,29 @@ class UpdateTest(unittest.TestCase):
         self.refuses("could not be read", "check")
         self.server.pages["/releases"] = lambda h: h.answer(302, Location="http://localhost:1/releases")
         self.refuses("not secure", "check")
+        sent = 0
+
+        def endless(handler):
+            nonlocal sent
+            handler.send_response(302)
+            handler.send_header("Location", self.server.url + "/moved")
+            handler.end_headers()
+            while sent < 50_000_000:
+                sent += handler.wfile.write(bytes(100_000))
+        self.server.pages |= {"/releases": endless, "/moved": b"[]"}
+        self.assertEqual(self.run_updater("check"), "")
+        self.assertLess(sent, 20_000_000)
         self.offer(NEW)
         self.assertIn("Could not reach GitHub", self.run_updater("check", SSL_CERT_FILE="/dev/null"))
         self.assertIn("Could not reach GitHub", self.run_updater("check", https_proxy="http://127.0.0.1:1", no_proxy=""))
 
     def test_missing_ssh_keygen_is_named(self):
-        tools = self.root / "tools"
-        tools.mkdir()
-        self.assertIn("needs ssh-keygen", self.run_updater("install", NEW, PATH=str(tools)))
+        code = self.app / "signifer/update.py"
+        for tool in (shutil.which("ssh-keygen"), "/usr/bin/bash"):
+            text = code.read_text()
+            code.write_text(text.replace(repr(tool), "'/nowhere/tool'"))
+            self.assertIn("needs /nowhere/tool", self.run_updater("install", NEW))
+            code.write_text(text)
         self.assertEqual(self.server.requests, [])
 
     def test_failing_installer_keeps_the_old_version(self):
@@ -326,22 +349,25 @@ class UpdateTest(unittest.TestCase):
         source = self.source(NEW)
         installer = (source / "packaging/install.sh").read_text().splitlines()
         first = next(n for n, line in enumerate(installer) if line.startswith("sync "))
-        last = next(n for n, line in enumerate(installer) if "mv --exchange" in line)
+        last = next(n for n, line in enumerate(installer) if line.startswith('place "$staging/signifer"'))
+        folders = [self.app / "tuned", self.app / "typing",
+                   self.home / ".local/share/gnome-shell/extensions/signifer@spicyneutrino.github.io"]
+        complete = [{p.relative_to(folder) for p in folder.rglob("*")} for folder in folders]
         self.offer(NEW)
         # Stopped after each step that changes the installed copy, the old version is still named, so it is offered again.
         for line in range(first + 1, last):
-            if installer[line].startswith(("rm", "mv")):
+            if installer[line].startswith(("rm", "mv", "place")):
                 (source / "packaging/broken.sh").write_text("\n".join([*installer[:line + 1], "kill -9 $$"]))
                 subprocess.run(["bash", source / "packaging/broken.sh"], env=self.env, capture_output=True)
                 self.assertEqual(self.version(), OLD)
+                self.assertEqual([{p.relative_to(folder) for p in folder.rglob("*")} for folder in folders], complete)
                 self.assertEqual(self.run_updater("check"), "")
                 self.assertEqual([r["version"] for r in self.found()], [NEW])
-        (self.app / ".updates/work").mkdir()
         shutil.rmtree(source)
         self.publish(self.archive())
         self.assertEqual(self.run_updater("install", NEW), "")
         self.assertEqual(self.version(), NEW)
-        self.assertEqual(list(self.app.glob(".staging")) + list(self.app.glob(".updates/work")), [])
+        self.assertEqual(list(self.app.glob(".staging")), [])
         self.assertTrue((self.app / "tuned/signifer-hot/tuned.conf").exists())
 
     def test_only_one_update_at_a_time(self):
@@ -355,7 +381,8 @@ class UpdateTest(unittest.TestCase):
         try:
             while not (self.root / "started").exists():
                 self.assertTrue(first.is_alive())
-            self.assertIn("Another update", self.run_updater("install", NEW))
+            threading.Timer(1, (self.root / "go").touch).start()
+            self.assertIn("already installed", self.run_updater("install", NEW))  # it waited for the first
         finally:
             (self.root / "go").touch()
             first.join()
@@ -365,9 +392,7 @@ class UpdateTest(unittest.TestCase):
         self.publish(self.archive())
         self.assertEqual(self.run_updater("auto"), "")
         self.assertEqual(self.server.requests, [])  # automatic checks are off
-        timer = self.home / ".config/systemd/user/timers.target.wants" / update.TIMER
-        timer.parent.mkdir(parents=True)
-        timer.touch()
+        self.turn_on_checks()
         self.assertEqual(self.run_updater("auto"), "")
         self.assertEqual((self.version(), self.found()[0]["version"]), (OLD, NEW))
         (self.app / ".updates/install").touch()
@@ -376,13 +401,91 @@ class UpdateTest(unittest.TestCase):
         self.assertTrue((self.app / ".updates/install").exists())
         self.assertEqual(self.run_updater("auto"), "")
 
+    def while_downloading(self, act, *command):
+        """What the user reads when act() happens after the download began and before it is installed."""
+        path, waiting, go, result = f"/download/v{NEW}/signifer-{NEW}.tar.gz.sig", threading.Event(), threading.Event(), []
+        signature = self.server.pages[path]
+
+        def pause(handler):
+            waiting.set()
+            go.wait(30)
+            handler.answer(200, signature)
+        self.server.pages[path] = pause
+        updater = threading.Thread(target=lambda: result.append(self.run_updater(*command)))
+        updater.start()
+        try:
+            self.assertTrue(waiting.wait(30))
+            act()
+        finally:
+            go.set()
+            updater.join()
+        return result[0]
+
+    def test_newer_version_installed_during_a_download_stays(self):
+        self.publish(self.archive())
+        newer = self.source("7.2.0")
+        self.assertIn("7.2.0 is already installed", self.while_downloading(lambda: self.install(newer), "install", NEW))
+        self.assertEqual(self.version(), "7.2.0")
+
+    def test_app_removed_during_a_download_stays_removed(self):
+        self.publish(self.archive())
+        self.assertIn("Only a copy installed", self.while_downloading(lambda: subprocess.run(
+            [self.root / f"source-{OLD}/packaging/uninstall.sh", "--no-start"], env=self.env, check=True,
+            capture_output=True), "install", NEW))
+        self.assertEqual(self.files(), {})
+
+    def test_automatic_update_turned_off_during_the_download_is_not_installed(self):
+        self.publish(self.archive())
+        self.turn_on_checks()
+        flag = self.app / ".updates/install"
+        flag.parent.mkdir()
+        flag.touch()
+        self.assertEqual(self.while_downloading(flag.unlink, "auto"), "")
+        self.assertEqual(self.version(), OLD)
+
+    def test_linked_state_folder_is_refused(self):
+        other = self.root / "other"
+        (other / "work").mkdir(parents=True)
+        (other / "work/mine").write_text("mine")
+        (self.app / ".updates").symlink_to(other)
+        self.publish(self.archive())
+        for command in (("check",), ("install", NEW)):
+            self.assertIn("is a link", self.run_updater(*command))
+        self.assertEqual([p.name for p in other.rglob("*")], ["work", "mine"])
+        self.assertEqual(self.version(), OLD)
+
+    def test_installer_gets_only_what_it_needs(self):
+        def show(source):
+            (source / "packaging/install.sh").write_text(f"/usr/bin/env > '{self.root}/env'; exit 1\n")
+        self.publish(self.archive(change=show))
+        self.run_updater("install", NEW, BASH_ENV="/nowhere", SECRET="x", XDG_RUNTIME_DIR="/nowhere")
+        names = {line.split("=")[0] for line in (self.root / "env").read_text().splitlines()}
+        self.assertEqual(names - {"PWD", "SHLVL", "_"},
+                         {"HOME", "PATH", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "SIGNIFER_LOCK"})
+
+    def test_service_is_not_restarted_in_the_middle_of_a_change(self):
+        gdbus, count = self.root / "bin/gdbus", self.root / "asked"
+        gdbus.write_text(f"""#!/bin/sh
+echo gdbus >> {shlex.quote(str(self.systemctl_log))}
+echo x >> '{count}'
+if [ $(wc -l < '{count}') -lt 3 ]; then echo '("{{\\"busy\\": true}}",)'; else echo "('{{\"busy\": false}}',)"; fi
+""")
+        gdbus.chmod(0o755)
+        self.publish(self.archive())
+        self.assertEqual(self.run_updater("install", NEW), "")
+        log = self.systemctl_log.read_text()
+        self.assertEqual(log.count("gdbus"), 3)
+        self.assertLess(log.rindex("gdbus"), log.index("restart signifer.service"))
+
+    def turn_on_checks(self):
+        timer = self.home / ".config/systemd/user/timers.target.wants" / update.TIMER
+        timer.parent.mkdir(parents=True, exist_ok=True)
+        timer.touch()
+
     def test_other_copies_never_connect(self):
         self.publish(self.archive())
         for command in (("check",), ("install", NEW), ("auto",)):
-            if command == ("auto",):
-                timer = self.home / ".config/systemd/user/timers.target.wants" / update.TIMER
-                timer.parent.mkdir(parents=True)
-                timer.touch()
+            self.turn_on_checks()
             self.assertIn("Only a copy installed", self.run_updater(*command, app=self.root / f"source-{OLD}"))
         self.assertEqual(self.server.requests, [])
         with mock.patch.object(update, "APP", Path("/usr/share/signifer")):
@@ -422,6 +525,18 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(self.version(), NEW)
         (source / "signifer/cli.py").write_text("")
         self.assertIn("commit your changes", release("key").stderr)
+
+        def commit():
+            for command in (("add", "-A"), ("commit", "-qm", "x")):
+                subprocess.run([*git, *command], check=True)
+        (source / "packaging/install.sh").rename(source / "install.sh")
+        commit()
+        self.assertIn("has no packaging/install.sh", release("key").stderr)
+        (source / "install.sh").rename(source / "packaging/install.sh")
+        (source / "big").write_bytes(os.urandom(update.MAX_ARCHIVE))
+        commit()
+        self.assertIn("too large", release("key").stderr)
+        self.assertEqual(list(out.iterdir()), [])
 
 
 class OutdatedTest(unittest.TestCase):

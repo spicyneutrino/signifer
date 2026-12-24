@@ -555,11 +555,32 @@ if os.environ.get(INSIDE):
             self.window._looked = 0
             self.wait_for(lambda: self.sees("Signifer 99.0.0 is available"))
             self.button("See What’s New").emit("clicked")
-            self.wait_for(lambda: self.sees("has no signed download, so install it by hand"))
+            self.wait_for(lambda: self.sees("has no signed download yet, so Signifer cannot check who made it"))
             self.assertFalse([r for r in self.widgets(Adw.ButtonRow) if r.get_title().startswith("Update to")])
             self.set_version(folder, "99.0.0")
             self.window._looked = 0
             self.wait_for(lambda: self.button_row("Restart Signifer"))
+
+        def test_long_release_notes_do_not_freeze_the_window(self):
+            for notes in ("x" * 10_000, "a\n" * 5_000, "漢" * 10_000, "[" * 10_000, "word " * 2_000):
+                folder = self.updatable()
+                (folder / ".updates/found.json").write_text(json.dumps(
+                    [{"version": f"99.{n}.0", "notes": notes, "signed": True} for n in range(60, 0, -1)]))
+                last, worst = time.monotonic(), 0
+
+                def beat():
+                    nonlocal last, worst
+                    now = time.monotonic()
+                    last, worst = now, max(worst, now - last)
+                    return GLib.SOURCE_CONTINUE
+                timer = GLib.timeout_add(10, beat)
+                self.window.show_updates()
+                self.wait_for(lambda: self.sees("New in 99.60.0"))
+                spin(200)
+                GLib.source_remove(timer)
+                self.window.get_visible_dialog().force_close()
+                spin(50)
+                self.assertLess(worst, 1, notes[:5])
 
         def test_failed_update_is_explained(self):
             self.updatable(check="echo 'warning' >&2; echo 'No <network> & no luck' >&2; exit 1")
@@ -590,10 +611,22 @@ if os.environ.get(INSIDE):
             self.wait_for(unattended.get_sensitive)
             self.assertTrue(daily.get_active() and not unattended.get_active())
             unattended.set_active(True)
-            self.assertTrue((folder / ".updates/install").exists())
+            self.wait_for((folder / ".updates/install").exists)
             daily.set_active(False)
-            self.wait_for(daily.get_sensitive)
+            self.wait_for(lambda: daily.get_sensitive() and not self.window.updates.daily)
             self.assertFalse(daily.get_active() or unattended.get_active() or (folder / ".updates/install").exists())
+            daily.set_active(True)
+            self.wait_for(unattended.get_sensitive)
+            unattended.set_active(True)
+            self.wait_for((folder / ".updates/install").exists)
+            (folder / ".updates").chmod(0o500)
+            unattended.set_active(False)
+            self.wait_for(lambda: self.sees("Install Automatically could not be changed"))
+            self.assertTrue(unattended.get_active())
+            daily.set_active(False)  # that still works, and the error is not lost
+            self.wait_for(lambda: daily.get_sensitive() and not self.window.updates.daily)
+            self.assertTrue(self.sees("Install Automatically could not be changed"))
+            (folder / ".updates").chmod(0o700)
             fake.write_text("#!/bin/sh\necho 'No systemd here' >&2\nexit 1\n")
             daily.set_active(True)
             self.wait_for(lambda: self.sees("No systemd here"))

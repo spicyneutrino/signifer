@@ -48,15 +48,19 @@ class SceneLimitsTest(ControllerCase):
     def test_limits_come_last_and_survive_a_restart(self):
         self.started()
         c = super().started()
+        self.assertFalse(c.state()["busy"])
         c.apply_scene("play", self.answers.append)
         self.assertEqual((self.sent, self.answers), ([(CUSTOM, "performance", 60)], []))
+        self.assertTrue(c.state()["busy"])
         self.approve()
+        self.assertFalse(c.state()["busy"])
         self.assertEqual((self.answers, self.modes), ([None], ["performance"]))
 
     def test_limits_wait_until_the_power_mode_is_in_place(self):
         c, slow = self.started(), Slow(self.power, "set_profile")
         c.apply_scene("play", self.answers.append)
         self.assertEqual(self.sent, [])
+        self.assertTrue(c.state()["busy"])
         slow.finish()
         self.assertEqual(len(self.sent), 1)
 
