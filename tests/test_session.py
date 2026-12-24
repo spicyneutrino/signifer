@@ -2,7 +2,7 @@ import time
 import unittest
 from unittest import mock
 
-from gi.repository import GLib
+from gi.repository import Gio, GLib
 
 from signifer.service import session as session_module
 from signifer.service.session import Session
@@ -171,14 +171,34 @@ class SessionTest(unittest.TestCase):
         self.answer(calls[-1], False)
         self.wait_for(unsure=False)
 
-    def test_another_desktops_lock_service_that_never_answers_does_not_matter(self):
+    def test_another_desktops_lock_service_matters_until_it_fails(self):
         _bus, calls = self.slow_lock()
         path, interface = "/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver"
         kde = self.add_lock(False, "org.kde.screensaver", path, interface)
         self.start()
+        self.wait(lambda: calls)
+        self.pass_time()
+        self.assertTrue(self.conditions["unsure"])  # KDE's answer does not speak for this one
+        self.assertTrue(self.conditions["locked"])
+        calls[-1].return_dbus_error("org.freedesktop.DBus.Error.Failed", "GNOME does not run")
         self.wait_for(locked=False, unsure=False)
         kde.emit_signal(None, path, interface, "ActiveChanged", GLib.Variant("(b)", (True,)))
         self.wait_for(locked=True)
+
+    def test_a_lock_service_that_hangs_is_not_outvoted(self):
+        call = Session._call
+
+        def quick(session, *args, failed=None, **kinds):  # as after 3 seconds without an answer
+            late = GLib.Error.new_literal(Gio.io_error_quark(), "Timeout was reached", Gio.IOErrorEnum.TIMED_OUT)
+            if args[1] == session_module.LOCK:
+                return GLib.idle_add(lambda: failed(late))
+            return call(session, *args, failed=failed, **kinds)
+        self.add_lock(False, "org.kde.screensaver", "/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver")
+        self.add_lock(False)
+        with mock.patch.object(Session, "_call", quick), self.assertLogs(level="WARNING"):
+            self.start()
+            self.pass_time(1.3)
+        self.assertTrue(self.conditions["unsure"])
 
     def test_what_was_known_before_sleep_does_not_count_after_it(self):
         bus, calls = self.slow_lock()

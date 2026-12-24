@@ -15,6 +15,8 @@ IDLE_MS = 120_000
 LOCK_WAIT_S = 10  # an unknown lock holds up the lighting for this long, and listening until there is an answer
 LONGEST_PAUSE_S = 60  # between questions to a service that does not answer
 MISSING = Gio.DBusError.SERVICE_UNKNOWN, Gio.DBusError.NAME_HAS_NO_OWNER
+SILENT = ((Gio.io_error_quark(), Gio.IOErrorEnum.TIMED_OUT), (Gio.dbus_error_quark(), Gio.DBusError.NO_REPLY),
+          (Gio.dbus_error_quark(), Gio.DBusError.TIMEOUT), (Gio.dbus_error_quark(), Gio.DBusError.TIMED_OUT))
 
 
 class Session:
@@ -84,10 +86,13 @@ class Session:
                        failed=partial(failed, pause))
 
         def failed(pause, error):
-            # A lock service that is gone does not unlock the screen, but a desktop may have none.
-            if self._said[lock] != "locked" and any(error.matches(Gio.dbus_error_quark(), code) for code in MISSING):
+            # A lock service that is gone does not unlock the screen, but a desktop may have none. Another desktop's
+            # may be installed too, and only fail.
+            missing = any(error.matches(Gio.dbus_error_quark(), code) for code in MISSING)
+            silent = any(error.matches(*code) for code in SILENT)
+            if missing and self._said[lock] != "locked" or not self._said[lock] and not silent and self._answers():
                 self._lock_known(lock, "absent")
-            elif self._said[lock] or not self._answers():
+            else:
                 self._retry(lock, ask, pause, error)
         ask()
 
@@ -103,9 +108,9 @@ class Session:
     def _report_lock(self):
         """Condition "locked" is for all animations, "unsure" for those that listen."""
         answers = self._answers()
-        # Another desktop's lock service may be installed too, and never say anything. Then it does not matter.
-        doubts = [self._said[lock] for lock in self._unsure if self._said[lock] or not answers]
-        self._on_condition("locked", "locked" in answers or self._wait_timer > 0 and ("locked" in doubts or None in doubts))
+        doubts = [self._said[lock] for lock in self._unsure]
+        self._on_condition("locked", "locked" in answers
+                           or self._wait_timer > 0 and ("locked" in doubts or None in doubts))
         self._on_condition("unsure", bool(doubts))
 
     def _answers(self) -> list[str]:
