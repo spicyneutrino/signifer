@@ -23,7 +23,7 @@ class Laptop:
         self.queue = []  # [profile, seconds left, done]
         self.tuned, self.profile, self.cooling_available = tuned, MODES.get(tuned), True
         self.firmware = FIRMWARE[tuned]
-        self.holds, self.lasting_profile = False, None
+        self.ready, self.holds, self.lasting_profile = True, False, None
         self.heat = lambda laptop: temperature
         self.history, self.requests = [], []  # (time, tuned)
         self.saved, self.announced = remembered, 0
@@ -118,6 +118,20 @@ class CoolingTest(unittest.TestCase):
         return laptop
 
     # Levels
+
+    def test_a_mode_chosen_before_the_first_answer_of_the_power_service_stays(self):
+        laptop, asked = Laptop("balanced"), []
+        laptop.ready, laptop.profile = False, None
+        laptop.set_profile = lambda mode, done: asked.append((mode, done))
+        cooling = laptop.new_service()
+        cooling.choose("performance", lambda error: self.assertIsNone(error))
+        laptop.ready = True
+        laptop.name_mode("balanced")  # what it was before
+        laptop.tuned = TUNED["performance"]
+        laptop.name_mode("performance")
+        asked[0][1](None)
+        self.assertEqual([mode for mode, _ in asked], ["performance"])
+        self.assertEqual(cooling.base, "performance")
 
     def test_warm_needs_20_seconds(self):
         laptop = self.laptop(temperature=85)

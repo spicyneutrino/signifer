@@ -155,6 +155,8 @@ class Cooling:
         tuned = self._power.tuned
         if not self._started or tuned is None:
             return
+        if self._power.profile is None and not self._power.ready and tuned not in COOLING:
+            return  # the first mode it names is no new choice
         self._ready = True
         self._seen = self._power.profile, tuned
         if self._switching or self._choice:
