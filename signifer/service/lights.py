@@ -60,9 +60,9 @@ class Lights:
     def set(self, lighting: Lighting) -> None:
         """The new choice. It waits while something covers it. Raises HardwareError and keeps the old one."""
         cover = self._cover(lighting)
-        if cover is None or self._unsent and not isinstance(cover, Off):
+        if cover is None:
             self._show(lighting)
-            self._unsent = cover is not None
+            self._unsent = False
         else:
             self._check(lighting)
             if cover != self._covered or self._unsent:

@@ -286,10 +286,21 @@ class LightsTest(unittest.TestCase):
         self.assertEqual((self.lights.error, self.lights.paused), ("unplugged", ["idle"]))
         self.keyboard.broken = False
         self.shown()
-        self.lights.set(BLUE)  # nothing covers it, so it shows at once
+        self.lights.set(BLUE)  # any change is another try
         self.lights.set_alert(ALERT)
+        self.assertEqual((self.shown(), self.lights.error), ([ALERT], None))
+
+    def test_choice_made_after_a_refused_alert_shows_the_alert_first(self):
+        self.lights.set(BLUE)
         self.lights.set_alert(ALERT)
-        self.assertEqual((self.shown(), self.lights.error), ([BLUE, ALERT], None))
+        self.keyboard.broken = True
+        self.lights.set_alert(HOT)
+        self.keyboard.broken = False
+        self.shown()
+        self.lights.set(GREEN)
+        self.assertEqual((self.shown(), self.lights.lighting, self.lights.error), ([HOT], GREEN, None))
+        self.lights.set_alert(None)
+        self.assertEqual(self.shown(), [GREEN])
 
     def test_alert_does_not_stay_when_the_choice_is_refused_after_it(self):
         self.lights.set(BLUE)
