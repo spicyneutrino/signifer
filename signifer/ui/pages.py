@@ -1,7 +1,7 @@
 """Battery, Power, and the pieces every page is built from."""
 import time
 
-from gi.repository import Adw, Gtk, Pango
+from gi.repository import Adw, GLib, Gtk, Pango
 
 from ..model import SCRIPTS
 from .chart import History
@@ -217,7 +217,7 @@ class Choice(Adw.ComboRow):
     """A list of labels, each standing for a value."""
 
     def __init__(self, title, chosen):
-        super().__init__(title=title)
+        super().__init__(title=title, use_markup=False)
         self._options = []
         self.connect("notify::selected", lambda *_: chosen(self.value))
 
@@ -268,7 +268,7 @@ class TwoColumnPage(Page):
 
 class BatteryPage(TwoColumnPage):
     def __init__(self, window):
-        self._limit = Adw.SwitchRow(title="Limit Charging")
+        self._limit = Adw.SwitchRow(title="Limit Charging", use_markup=False)
         self._limit.connect("notify::active", lambda row, _: window.set_charge_limit(row.get_active()))
         self._full_once = Adw.SwitchRow(title="Charge to Full Once",
                                         subtitle="Turns itself off when the battery is full or you unplug")
@@ -371,7 +371,7 @@ class PerformancePage(TwoColumnPage):
         self._modes_group.set_sensitive(not unavailable)
         self._modes_group.set_description(
             "Unavailable" if unavailable else "Another TuneD profile is active" if not state["profile"] else
-            set_by(state, "profile"))
+            GLib.markup_escape_text(set_by(state, "profile") or ""))
         for profile, check in self._modes.items():
             check.set_active(profile == state["profile"])
             check.get_ancestor(Adw.ActionRow).set_sensitive(profile in state["profiles"])

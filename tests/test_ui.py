@@ -512,6 +512,16 @@ if os.environ.get(INSIDE):
             self.wait_for(lambda: places()[0].get_x() == places()[1].get_x())
             self.assertGreater(places()[1].get_y(), modes.get_y())
 
+        def test_scene_name_with_markup_is_shown_as_it_is(self):
+            self.service.controller.set_scenes([{
+                "id": "a", "name": "Work & <Play>", "profile": "performance", "refresh_hz": 60, "charge_limit": False,
+                "lighting": {"kind": "off"}}])
+            self.set_rules({"trigger": "battery", "scene": "a"})
+            for page, places in ("performance", 2), ("battery", 1), ("keyboard", 1):
+                self.open(page)
+                self.wait_for(lambda: sum("Set by Work & <Play>, because" in label.get_text()
+                                          for label in self.widgets(Gtk.Label) if label.get_mapped()) == places)
+
         def test_mode_in_use_says_why_it_differs(self):
             self.assertEqual(mode_reason(self.window.state), "")
             self.service.controller.set_cooling(True)

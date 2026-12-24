@@ -147,8 +147,8 @@ class WithService(CliTest):
 
 
 class WithoutService(CliTest):
-    def test_report_says_the_service_is_not_running(self):
-        self.assertTrue(self.ok("report").endswith("Background service: not running\n"))
+    def test_report_says_the_service_is_not_reachable(self):
+        self.assertTrue(self.ok("report").endswith("Background service: not reachable\n"))
 
     def test_service_not_running(self):
         for args in (["status"], ["scene", "work"], ["mode", "balanced"], ["light", "off"], ["cooling", "off"]):

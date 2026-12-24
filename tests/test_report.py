@@ -47,7 +47,7 @@ class ReportTest(unittest.TestCase):
         text = report(None, self.root)
         self.assertIn("Laptop: unknown unknown (unknown)", text)
         self.assertIn("USB lighting parts: none", text)
-        self.assertTrue(text.endswith("Background service: not running"))
+        self.assertTrue(text.endswith("Background service: not reachable"))
 
 
 if __name__ == "__main__":

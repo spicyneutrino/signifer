@@ -45,7 +45,7 @@ def report(state: dict | None, root: Path = Path("/")) -> str:
         f"Firmware switches: {_list(name for name in SWITCHES if advanced[name] is not None)}",
     ]
     if state is None:
-        return "\n".join([*lines, "Background service: not running"])
+        return "\n".join([*lines, "Background service: not reachable"])
     reading, cooling = state["reading"], state["cooling"]
     return "\n".join([
         *lines,

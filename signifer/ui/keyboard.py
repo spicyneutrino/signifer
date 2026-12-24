@@ -297,7 +297,7 @@ class KeyboardPage(Page):
         for child in (self._preview, self._colors, self._caption):
             top.append(child)
 
-        self._on = Adw.SwitchRow(title="Backlight")
+        self._on = Adw.SwitchRow(title="Backlight", use_markup=False)
         self._on.connect("notify::active", lambda row, _: window.set_lighting(
             self._last if row.get_active() else {"kind": "off"}))
         self._one_color = Adw.SwitchRow(title="Use One Color", active=True)
