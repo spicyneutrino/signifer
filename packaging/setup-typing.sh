@@ -11,6 +11,7 @@ source=$(dirname "$(realpath "$0")")/typing
 apply_rules() {
     udevadm control --reload
     udevadm trigger --action=change --subsystem-match=hidraw
+    udevadm trigger --action=change --subsystem-match=usb --attr-match=idVendor=048d
     udevadm settle
 }
 
@@ -28,14 +29,23 @@ add_reader() {
     echo "Lighting that follows your typing is ready."
 }
 
-# c992 has keys too. On c994 they are on the first interface, and the other one only sets the lighting.
+# Whether the rule did not work for a device that it names.
 still_readable() {
-    local device
+    local device path ids='c9(55|63|65|73|75|83|84|85|92|93|94|95)'
     for device in /sys/class/hidraw/*; do
-        case $(realpath "$device") in
-            *:048D:C992.*/hidraw/* | *:1.0/*:048D:C994.*/hidraw/*)
-                (( (8#$(stat -c %a "/dev/${device##*/}") & 8#044) == 0 )) || return 0 ;;
-        esac
+        path=$(realpath "$device")
+        # The second one of c994 has no keys, only the lighting.
+        if [[ -e $device && ${path,,} =~ :048d:$ids\. && ! ${path,,} =~ :1\.[^0]/.*:c994\. ]] &&
+            (( 8#$(stat -c %a "/dev/${device##*/}") & 8#044 )); then
+            return 0
+        fi
+    done
+    # Reading the keys from the USB device takes the right to write.
+    for device in /sys/bus/usb/devices/*; do
+        if grep -qsx 048d "$device/idVendor" && grep -qsxE "$ids" "$device/idProduct" &&
+            (( 8#$(stat -c %a "/dev/$(sed -n 's/^DEVNAME=//p' "$device/uevent")") & 8#022 )); then
+            return 0
+        fi
     done
     return 1
 }

@@ -94,15 +94,15 @@ class KeyboardTest(unittest.TestCase):
     def test_rules_never_let_programs_read_the_keyboard(self):
         for rule in RULES:
             self.assertNotIn('TAG+="uaccess"', rule.read_text())
-            self.assertLessEqual(set(re.findall(r'MODE="(\d+)"', rule.read_text())), {"0600", "0622"})
+            self.assertLessEqual(set(re.findall(r'MODE="(\d+)"', rule.read_text())), {"0600", "0622", "0644"})
 
     def test_private_rule_works_with_older_systemd_and_other_rules(self):
-        rules = [line for line in RULES[1].read_text().splitlines() if not line.startswith("#")]
+        rules = [line for line in RULES[1].read_text().splitlines() if line.startswith("SUBSYSTEM")]
         self.assertIn('IMPORT{builtin}="usb_id"', rules[0])  # systemd 257 does not, and then no other line matches
         for rule in rules[1:]:
             self.assertIn("ENV{ID_VENDOR_ID}", rule)
             mode = re.search(r'MODE="(\d+)"', rule)[1]
-            self.assertIn(f'RUN+="/usr/bin/chmod {mode} $devnode"', rule)  # after systemd has let the user in
+            self.assertIn(f'RUN="/usr/bin/chmod {mode} $devnode"', rule)  # in place of systemd letting the user in
 
     def test_other_devices_of_the_same_maker_are_left_alone(self):
         self.add("hidraw0", hid_id="0003:0000048D:0000C992")

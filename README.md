@@ -274,7 +274,7 @@ models the keys may be on a device it does not cover:
 sudo packaging/setup-typing.sh --private
 ```
 
-`--shared` undoes that, and `--remove` removes the reader.
+Programs that also read from this keyboard, such as OpenRGB, may no longer be able to control its lighting then. `--shared` undoes that, and `--remove` removes the reader.
 
 ### If power modes stop changing
 
