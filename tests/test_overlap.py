@@ -165,6 +165,54 @@ class OverlapTest(ControllerCase):
         c.power_changed()
         self.assertEqual(asked, ["balanced", "balanced"])
 
+    def test_ending_max_power_waits_for_the_firmware_and_is_tried_again_by_itself(self):
+        c, asked, answers = self.started(), [], ["busy", None]
+        self.read(on_ac=False, firmware_profile=None)
+        self.power.set_profile = lambda profile, done: (asked.append(profile), done(answers.pop(0)))
+        c.set_condition("battery", True)
+        self.assertTrue(c._timer)
+        self.read(on_ac=False, firmware_profile="custom")
+        c.tick()
+        c.tick()  # not again so soon
+        self.assertEqual(asked, ["balanced"])
+        with patch("signifer.service.controller.time.monotonic", lambda: time.time() + 1e9):
+            c.tick()
+            c.tick()
+        self.assertEqual((asked, c._timer), (["balanced"] * 2, 0))
+
+    def test_ending_max_power_stops_when_the_charger_is_back(self):
+        c, asked = self.started(), []
+        self.read(on_ac=False, firmware_profile="max-power")
+        self.power.set_profile = lambda profile, done: (asked.append(profile), done("busy"))
+        c.set_condition("battery", True)
+        c.set_condition("battery", False)
+        with patch("signifer.service.controller.time.monotonic", lambda: time.time() + 1e9):
+            c.tick()
+        self.assertEqual((asked, c._timer), (["balanced"], 0))
+
+    def test_charger_is_followed_without_upower(self):
+        c = self.started()
+        c.set_rules([{"trigger": "ac", "scene": "gaming"}])
+        c.set_charge_full_once(True, self.assertIsNone)
+        self.read(on_ac=True, battery_pct=70, charging=True)
+        self.power.errors["battery"] = "gone"
+        c.power_changed()
+        c.tick()
+        self.assertEqual(c.state()["active_rule"], "ac")
+        self.read(on_ac=False, battery_pct=70)
+        c.tick()
+        self.assertEqual((c.state()["active_rule"], self.power.charge_limit), (None, True))
+        self.read(on_ac=None)
+        c.tick()
+        self.read(on_ac=True)
+        c.tick()
+        self.assertEqual(c.state()["active_rule"], "ac")
+        c.set_rules([])
+        self.assertTrue(c._timer)  # animations and Max Power depend on it too
+        del self.power.errors["battery"]
+        c.power_changed()
+        self.assertFalse(c._timer)
+
     def test_restore_waits_for_an_undo_that_then_fails(self):
         c, answers = self.started(), []
         c.set_rules([{"trigger": "game", "scene": "travel"}])

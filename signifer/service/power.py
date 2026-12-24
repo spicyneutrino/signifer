@@ -71,6 +71,9 @@ class Power:
         self._bus.signal_subscribe(TUNED[0], TUNED[2], "profile_changed", TUNED[1], None,
                                    Gio.DBusSignalFlags.NONE, self._tuned_changed)
         # Read now, and again whenever a service restarts.
+        for signal, handler in (("DeviceAdded", lambda path: self._read_battery(path)), ("DeviceRemoved", self._battery_removed)):
+            self._bus.signal_subscribe(UPOWER[0], UPOWER[2], signal, UPOWER[1], None, Gio.DBusSignalFlags.NONE,
+                                       lambda *args, handler=handler: handler(*args[5].unpack()))
         for service, read, lost in ((PPD, self._read_profile, self._ppd_lost),
                                     (TUNED, self._read_tuned, self._tuned_lost),
                                     (UPOWER, self._find_battery, self._upower_lost)):
@@ -113,9 +116,11 @@ class Power:
             return done("This battery does not support a charge limit")
 
         def finish(_reply, error):
-            if not error:
-                self._read_battery(self._battery)
-            done(error and "The charge limit could not be changed")
+            if error:
+                return done("The charge limit could not be changed")
+            if not self._battery:
+                return done("The battery is no longer available")
+            self._read_battery(self._battery, lambda: done(None))
         self._call((UPOWER[0], self._battery, DEVICE), "EnableChargeThreshold",
                    GLib.Variant("(b)", (enabled,)), finish)
 
@@ -282,6 +287,7 @@ class Power:
             if error:
                 return self._upower_lost()
             self.errors.pop("battery", None)
+            self._changed()
             waiting = len(reply[0])
             if not waiting:
                 self._known.add("battery")
@@ -306,6 +312,12 @@ class Power:
                 self._changed()
             then()
         self._call((UPOWER[0], path, PROPERTIES), "GetAll", GLib.Variant("(s)", (DEVICE,)), finish)
+
+    def _battery_removed(self, path):
+        if path == self._battery:
+            self._battery = self.charge_limit = None
+            self._changed()
+            self._find_battery()  # there may be another one
 
     def _upower_changed(self, *args):
         if args[2] == self._battery and "ChargeThresholdEnabled" in args[5].unpack()[1]:

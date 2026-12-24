@@ -103,7 +103,7 @@ class PowerTest(unittest.TestCase):
     def add_upower(self, *devices, refuse=False, history=()):
         """devices are (type, power_supply, supported, enabled)."""
         self.asked = []
-        paths = [f"/device{n}" for n in range(len(devices))]
+        self.paths = paths = [f"/device{n}" for n in range(len(devices))]
         serve(self.services, "/org/freedesktop/UPower", UPOWER_XML, {},
               lambda _name, _args, call: call.return_value(GLib.Variant("(ao)", (paths,))))
         for path, (kind, supply, supported, enabled) in zip(paths, devices):
@@ -412,6 +412,26 @@ class PowerTest(unittest.TestCase):
         wait_for(self, lambda: self.power.charge_limit is False)
         self.assertIsNone(self.do(self.power.set_charge_limit, True))
         wait_for(self, lambda: self.power.charge_limit is True)
+
+    def upower_signal(self, name, path):
+        self.services.emit_signal(None, "/org/freedesktop/UPower", "org.freedesktop.UPower", name,
+                                  GLib.Variant("(o)", (path,)))
+
+    def test_battery_that_comes_late_and_goes(self):
+        self.add_upower((2, True, True, True))
+        found, self.paths[:] = list(self.paths), []
+        self.power.start()
+        wait_for(self, lambda: self.power.ready)
+        self.assertIsNone(self.power.charge_limit)
+        self.paths[:] = found
+        self.upower_signal("DeviceAdded", found[0])
+        wait_for(self, lambda: self.power.charge_limit)
+        self.assertIsNone(self.do(self.power.set_charge_limit, False))
+        self.assertIs(self.power.charge_limit, False)  # already read back
+        self.paths.clear()
+        self.upower_signal("DeviceRemoved", found[0])
+        wait_for(self, lambda: self.power.charge_limit is None)
+        self.assertTrue(self.do(self.power.set_charge_limit, True))
 
     def test_unsupported_battery(self):
         self.add_upower((1, True, False, False), (2, True, False, True))

@@ -23,6 +23,7 @@ Done = Callable[[str | None], None]  # receives an error message, or None on suc
 TICK_S = 5
 GPU_USERS_S = 10  # finding them takes about 40 ms, so not at every look
 GAME_S = 2  # without a new picture, a game is over
+MODE_RETRY_S = 60
 NOT_SAVED = "Nothing was changed, because your own settings could not be saved to give them back later"
 
 
@@ -64,6 +65,7 @@ class Controller:
         self._timer = 0
         self._chosen: object = None  # the mode and limits the user picked last; an older pick must not replace them
         self._mode_due = False  # an advanced mode may have to end, because the charger is gone
+        self._mode_retry_at = 0.0
         self._started = False
         self._gpu_users, self._gpu_looked = [], float("-inf")
 
@@ -265,6 +267,7 @@ class Controller:
         def finish(error):
             self._cooling.held_off = False
             self._mode_due = True  # the charger may have gone while the password was asked
+            self._run_timer()
             if not error and "mode" in data and self._chosen != chosen and (newer := self._current().profile):
                 return self._change("profile", newer, lambda error: done(error or NEWER))
             self._end_unplugged_mode()
@@ -473,6 +476,7 @@ class Controller:
     def power_changed(self) -> None:
         self._cooling.power_changed()
         self._end_unplugged_mode()
+        self._run_timer()
         self._changed()
 
     def games_changed(self) -> None:
@@ -503,7 +507,12 @@ class Controller:
         self._changed()
 
     def tick(self) -> bool:
-        """Every 5 s, only while a rule, an alert or a full charge needs it."""
+        """Every 5 s, only while something in _run_timer needs it."""
+        on_ac = self._sensors.read().on_ac
+        if self._charger_unwatched and on_ac is not None and self._on_battery in (None, on_ac):
+            self.set_condition("battery", not on_ac)
+        if time.monotonic() >= self._mode_retry_at:
+            self._end_unplugged_mode()
         self._automation.notice(self._settled())
         self._evaluate()
         return GLib.SOURCE_CONTINUE
@@ -538,15 +547,24 @@ class Controller:
 
     def _on_ac(self, reading) -> bool | None:
         # UPower's signal can come before /sys shows the change, or after.
-        return reading.on_ac if self._on_battery is None else not self._on_battery
+        return reading.on_ac if self._on_battery is None or self._charger_unwatched else not self._on_battery
+
+    @property
+    def _charger_unwatched(self) -> bool:
+        """UPower is gone, so nothing tells us when the charger comes or goes."""
+        return "battery" in self._power.errors
 
     def _end_unplugged_mode(self):
         """Max Power and Custom are only for the charger. Waits until the user's own mode is known."""
         if self._mode_due and self._on_battery and self._cooling.base:
-            self._mode_due = False
-            if self._sensors.read().firmware_profile in MODES:
+            firmware = self._sensors.read().firmware_profile
+            # Other laptops may never name a mode, and have none of these.
+            self._mode_due = firmware is None and self._advanced.state()["supported"]
+            if firmware in MODES:
                 def finish(error):
-                    self._mode_due = bool(error)  # tried again when something changes
+                    self._mode_due = bool(error)
+                    self._mode_retry_at = time.monotonic() + MODE_RETRY_S
+                    self._run_timer()
                 self._change("profile", self._cooling.base, finish)
 
     def _end_full_charge(self):
@@ -621,7 +639,8 @@ class Controller:
     def _run_timer(self):
         settings = self._settings
         # A held scene without rules still has to be undone once.
-        needed = bool(settings.rules or settings.alerts or settings.charge_full_once or settings.held)
+        needed = bool(settings.rules or settings.alerts or settings.charge_full_once or settings.held
+                      or self._on_battery and self._mode_due or self._charger_unwatched)
         if needed and not self._timer:
             self._timer = GLib.timeout_add_seconds(TICK_S, self.tick)
         elif not needed and self._timer:
