@@ -824,7 +824,7 @@ if os.environ.get(INSIDE):
             self.open("keyboard")
             self.assertEqual(self.row("Backlight").get_subtitle(), reason)
             self.open("battery")  # Travel leaves the charge limit alone
-            self.assertIn("Stops before full", self.row("Limit Charging").get_subtitle())
+            self.assertIn("Stops at 80%", self.row("Limit Charging").get_subtitle())
             self.open("performance")
             self.mode("Performance").set_active(True)
             self.wait_for(lambda: not self.window._pages["performance"][0]._modes_group.get_description())
@@ -1521,21 +1521,22 @@ if os.environ.get(INSIDE):
             reading = {"charging": True, "on_ac": True, "battery_wh": 36.0, "battery_pct": 50}
             recent = {"charging": True, "watts": 36.0, "minutes": 5}
 
-            def text(limited, **values):
-                return time_left({**reading, **values}, recent, limited)
-            title, detail, value = text(True)
+            def text(target, **values):
+                return time_left({**reading, **values}, recent, target)
+            self.assertIsNone(text(None))
+            title, detail, value = text(80)
             self.assertEqual((title, value), ("Time until the charge limit", "About 35 min"))
             self.assertNotIn("slows down", detail)
-            title, detail, value = text(False)
+            title, detail, value = text(100)
             self.assertEqual((title, value), ("Time until full", "About 1 h 0 min"))
             self.assertIn("slows down", detail)
-            self.assertEqual(text(True, battery_pct=79, battery_wh=57.0)[2], "Less than 5 min")
-            for limited, values in ((True, {"battery_pct": 80}), (True, {"battery_pct": 93}), (False, {"battery_pct": 100}),
-                                    (False, {"battery_pct": 0, "battery_wh": 0.0}), (False, {"battery_pct": None}),
-                                    (False, {"battery_wh": None}), (False, {"charging": False}),
-                                    (False, {"charging": False, "on_ac": False}), (False, {"charging": None})):
-                self.assertIsNone(text(limited, **values), values)
-            self.assertIsNone(time_left(reading, None, False))
+            self.assertEqual(text(80, battery_pct=79, battery_wh=57.0)[2], "Less than 5 min")
+            for target, values in ((80, {"battery_pct": 80}), (80, {"battery_pct": 93}), (100, {"battery_pct": 100}),
+                                   (100, {"battery_pct": 0, "battery_wh": 0.0}), (100, {"battery_pct": None}),
+                                   (100, {"battery_wh": None}), (100, {"charging": False}),
+                                   (100, {"charging": False, "on_ac": False}), (100, {"charging": None})):
+                self.assertIsNone(text(target, **values), values)
+            self.assertIsNone(time_left(reading, None, 100))
 
         def test_sleep_report_shows_the_newest_first(self):
             self.service.history = {**NO_HISTORY, "sleeps": [

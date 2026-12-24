@@ -58,6 +58,14 @@ class ControllerCase(unittest.TestCase):
 
 
 class ControllerTest(ControllerCase):
+    def test_where_charging_stops_is_known_only_from_upower_or_on_one_model(self):
+        self.assertEqual(self.make().state()["charge_limit_pct"], 80)
+        self.power.charge_limit_pct = 60
+        self.assertEqual(self.make().state()["charge_limit_pct"], 60)
+        self.power.charge_limit_pct = None
+        self.advanced.values["supported"] = False
+        self.assertIsNone(self.make().state()["charge_limit_pct"])
+
     def test_first_start_leaves_keyboard_alone(self):
         self.make().reapply()
         self.assertEqual(self.player.shown, [])

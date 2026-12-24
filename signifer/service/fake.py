@@ -18,6 +18,7 @@ class FakePower:
     def __init__(self, changed=lambda: None):
         self._changed = changed
         self.profile, self.charge_limit, self.errors = "balanced", True, {}
+        self.charge_limit_pct = None
         self.profiles = ["power-saver", "balanced", "performance"]
         self.tuned, self.cooling_available = "balanced", True
         self.ready, self.lasting_profile, self.holds = True, None, False

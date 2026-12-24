@@ -46,6 +46,8 @@ class Controller:
         self._saved: str | None = None  # what the file holds
         self._unsaved = False  # the last try to save failed
         self._unreadable = isinstance(problem, OSError)  # the file stays as it is, and nothing is saved
+        # What UPower cannot say. On this one model it is known from use.
+        self._usual_limit_pct = 80 if self._advanced.state()["supported"] else None
         self._damaged = problem is not None  # the file must be kept under another name before a save replaces it
         self._kept: Path | None = None
         if self._unreadable:
@@ -135,6 +137,7 @@ class Controller:
             "profile": self._cooling.base,
             "profiles": self._power.profiles,
             "charge_limit": self._charge_limit(),
+            "charge_limit_pct": self._power.charge_limit_pct or self._usual_limit_pct,
             "charge_full_once": settings.charge_full_once,
             "refresh_hz": self._display.refresh_hz,
             "refresh_rates": self._display.rates,
