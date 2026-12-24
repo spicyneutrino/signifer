@@ -323,16 +323,17 @@ class Power:
             self.errors.pop("battery", None)
             if self._battery not in reply[0]:
                 self._battery = self.charge_limit = None
-            self._changed()
             waiting = len(reply[0])
             if not waiting:
                 self._known.add("battery")
+            self._changed()
 
             def read():
                 nonlocal waiting
                 waiting -= 1
                 if not waiting:
                     self._known.add("battery")
+                    self._changed()
             for path in reply[0]:
                 self._read_battery(path, read)
         self._call(UPOWER, "EnumerateDevices", None, finish)

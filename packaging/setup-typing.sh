@@ -70,6 +70,11 @@ case "${1-}" in
         echo "Those that already had it open can, until you restart the laptop." ;;
     --shared)
         rm -f /etc/udev/rules.d/93-signifer-private-keyboard.rules
+        # As a device starts out. Without another rule for it, udev would leave what the removed one set.
+        for device in /sys/class/hidraw/*; do
+            path=$(realpath "$device")
+            [[ ! -e $device || ! ${path,,} =~ :048d: ]] || chmod 0600 "/dev/${device##*/}"
+        done
         apply_rules
         echo "The built-in keyboard is open to other programs again, if your system allows it." ;;
     --remove)

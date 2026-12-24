@@ -235,6 +235,17 @@ class PowerTest(unittest.TestCase):
         wait_for(self, lambda: self.power.ready)
         self.assertIs(self.power.charge_limit, True)
 
+    def test_tells_when_it_is_ready(self):
+        self.add_upower((2, True, True, True), (5, False, False, False))
+        for paths in (["/device0"], ["/device1"], []):
+            with self.subTest(paths=paths):
+                power, told = Power(self.power._bus, lambda: told.append(power.ready)), []
+                power._known = {"power", "tuned"}  # UPower answers last
+                self.paths[:] = paths
+                power._find_battery()
+                wait_for(self, lambda: power.ready)
+                self.assertTrue(told[-1])
+
     def test_ready_without_a_battery(self):
         self.add_upower()
         self.power.start()

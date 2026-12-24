@@ -231,7 +231,7 @@ class Cooling:
 
     def _use(self, profile):
         """The user chose this mode, so stop cooling and forget the waits."""
-        self._want, self._level = profile, None
+        self._want, self._level, self._after_hold = profile, None, None
         self._wait, self._stepped_down = FIRST_WAIT_S, False
         self._since.clear()
         if self._remembered:

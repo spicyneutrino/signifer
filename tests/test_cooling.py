@@ -306,6 +306,19 @@ class CoolingTest(unittest.TestCase):
         laptop.run(20)
         self.assertTrue(laptop.cooling.state()["paused"])
 
+    def test_mode_from_before_a_hold_pauses_cooling_when_picked_later(self):
+        laptop = self.at(None)
+        laptop.holds, laptop.lasting_profile = True, "performance"
+        laptop.pick("power-saver")
+        laptop.run(20)
+        laptop.holds, laptop.lasting_profile = False, None
+        laptop.pick("balanced")  # with Fn+Q, which ends the hold
+        laptop.run(700)
+        self.assertFalse(laptop.cooling.state()["paused"])
+        laptop.pick("performance")
+        laptop.run(20)
+        self.assertTrue(laptop.cooling.state()["paused"])
+
     def test_picking_elsewhere_while_a_switch_is_pending(self):
         laptop = self.laptop(temperature=88)
         laptop.delay = 10
