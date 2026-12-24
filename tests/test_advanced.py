@@ -84,6 +84,17 @@ class HelperTest(Files):
         for path in ("var/lib/signifer", "var/lib/signifer/original.json"):
             self.assertEqual((self.root / path).stat().st_mode & 0o022, 0, path)
 
+    def test_a_link_left_in_a_folder_that_was_open_is_not_followed(self):
+        folder = self.root / "var/lib/signifer"
+        folder.mkdir(parents=True)
+        folder.chmod(0o777)
+        self.write("victim", "important")
+        (folder / "original.new").symlink_to(self.root / "victim")
+        self.run_helper("fn_lock=0")
+        self.assertEqual(self.read("victim"), "important")
+        self.assertEqual(folder.stat().st_mode & 0o777, 0o755)
+        self.assertEqual(self.read("var/lib/signifer/original.json"), '{"fn_lock": "1"}')
+
     def test_anything_unexpected_is_refused_before_any_write(self):
         before = self.everything()
         for arguments in ((), ("reset", "x"), ("mode=turbo",), ("mode=max-power", "ppt_pl1_spl=60"), ("mode",),
