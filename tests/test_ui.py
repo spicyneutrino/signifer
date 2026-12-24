@@ -835,7 +835,8 @@ if os.environ.get(INSIDE):
             state = self.service.controller.state
             self.service.controller.state = lambda: {k: v for k, v in state().items() if k not in ("held", "dark_when_away")}
             self.set_rules({"trigger": "battery", "scene": "travel"})
-            self.wait_for(lambda: self.sees("Travel is on because"))
+            self.open("automation")
+            self.wait_for(lambda: self.sees("Active now"))
             self.open("performance")
             self.mode("Performance").set_active(True)
             self.wait_for(lambda: self.service.power.profile == "performance")
@@ -1133,6 +1134,15 @@ if os.environ.get(INSIDE):
             self.press("Save")
             self.wait_for(lambda: self.sees("Night from 22:00 to 07:00"))
             spin(300)
+            self.edit("Time of day")
+            hour = next(self.widgets(Gtk.SpinButton, self.in_dialog("To")))
+            hour.set_text("22")
+            save = next(b for b in self.widgets(Gtk.Button, self.dialog()) if b.get_label() == "_Save")
+            self.assertFalse(save.get_sensitive())
+            hour.set_text("23")
+            self.assertTrue(save.get_sensitive())  # also before Enter or Tab
+            self.press("Save")
+            self.wait_for(lambda: self.sees("Night from 22:00 to 23:00"))
             self.assertEqual(self.rules()["battery_below"].percent, 35)
             self.edit("Time of day")
             self.in_dialog("Scene").set_selected(0)
@@ -1159,6 +1169,12 @@ if os.environ.get(INSIDE):
             self.set_rules()
             self.open("home")
             self.wait_for(lambda: not self.sees("Travel is on because"))
+
+        def test_scene_chosen_over_a_rule_ends_what_home_says_about_the_rule(self):
+            self.set_rules({"trigger": "battery", "scene": "night"})
+            self.wait_for(lambda: self.sees("Night is on because"))
+            self.service.controller.apply_scene("gaming", self.assertIsNone)
+            self.wait_for(lambda: not self.sees("Night is on because"))
 
         def test_rule_with_a_deleted_scene_is_explained(self):
             self.set_rules({"trigger": "battery", "scene": "gone"})

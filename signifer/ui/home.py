@@ -160,6 +160,8 @@ class HomePage(Page):
         self._insight_group.set_visible(bool(shown))
 
         rule, scene = active_scene(state)
+        if not state["held"]:  # the user has changed all that it set
+            scene = None
         if scene:
             self._rule.set_title(f"{scene['name']} is on because {WHEN[rule['trigger']].format(**rule)}")
             self._rule.set_subtitle("Your own settings come back afterwards")
