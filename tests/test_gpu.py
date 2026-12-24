@@ -70,6 +70,11 @@ class GpuUsersTest(unittest.TestCase):
         (self.root / "proc/3/comm").unlink()
         self.assertEqual(self.users(), ["zed"])
 
+    def test_names_that_are_not_utf_8(self):
+        self.run_process(1, "zed", "/dev/nvidia0")
+        (self.root / "proc/1/cgroup").write_bytes(b"0::/user.slice/caf\xe9.scope\n")
+        self.assertEqual(self.users(), ["zed"])
+
     def test_no_gpu_and_no_processes(self):
         with tempfile.TemporaryDirectory() as empty:
             self.assertEqual(gpu.gpu_users(Path(empty)), [])

@@ -1,7 +1,15 @@
 # Stops ordinary programs from reading raw key presses of the built-in Legion keyboard.
 # Runs after Bluefin's 92-viia.rules, which opens every raw device. Game controllers and other
 # keyboards stay as they are. The second device also sets the lighting, so programs may still write to it.
-SUBSYSTEM=="hidraw", ENV{ID_VENDOR_ID}=="048d", ENV{ID_MODEL_ID}=="c992", MODE="0600", TAG-="uaccess"
-SUBSYSTEM=="hidraw", ENV{ID_VENDOR_ID}=="048d", ENV{ID_MODEL_ID}=="c994", ENV{ID_USB_INTERFACE_NUM}=="00", MODE="0622", TAG-="uaccess"
+# What an earlier rule tagged, as OpenRGB's do, systemd still opens for the user after all rules. RUN= cancels that, and
+# the chmod ends what it gave before.
+ACTION=="remove", GOTO="signifer_private_end"
+# systemd before 258, as in Debian 13, does not look up the names used below for these devices.
+SUBSYSTEM=="hidraw", SUBSYSTEMS=="usb", ATTRS{idVendor}=="048d", ENV{ID_BUS}=="", IMPORT{builtin}="usb_id"
+SUBSYSTEM=="hidraw", ENV{ID_VENDOR_ID}=="048d", ENV{ID_MODEL_ID}=="c992", MODE="0600", TAG-="uaccess", RUN="/usr/bin/chmod 0600 $devnode"
+SUBSYSTEM=="hidraw", ENV{ID_VENDOR_ID}=="048d", ENV{ID_MODEL_ID}=="c994", ENV{ID_USB_INTERFACE_NUM}=="00", MODE="0622", TAG-="uaccess", RUN="/usr/bin/chmod 0622 $devnode"
 # Only c994 has been looked at. On the others any device may carry the keys, so none of them can be read.
-SUBSYSTEM=="hidraw", ENV{ID_VENDOR_ID}=="048d", ENV{ID_MODEL_ID}=="c955|c963|c965|c973|c975|c983|c984|c985|c993|c995", MODE="0622", TAG-="uaccess"
+SUBSYSTEM=="hidraw", ENV{ID_VENDOR_ID}=="048d", ENV{ID_MODEL_ID}=="c955|c963|c965|c973|c975|c983|c984|c985|c993|c995", MODE="0622", TAG-="uaccess", RUN="/usr/bin/chmod 0622 $devnode"
+# The same keyboards as USB devices, from which a program that may write to them could read the keys too.
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ENV{ID_VENDOR_ID}=="048d", ENV{ID_MODEL_ID}=="c955|c963|c965|c973|c975|c983|c984|c985|c992|c993|c994|c995", MODE="0644", TAG-="uaccess", RUN="/usr/bin/chmod 0644 $devnode"
+LABEL="signifer_private_end"

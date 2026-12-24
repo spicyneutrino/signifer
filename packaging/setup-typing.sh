@@ -11,6 +11,7 @@ source=$(dirname "$(realpath "$0")")/typing
 apply_rules() {
     udevadm control --reload
     udevadm trigger --action=change --subsystem-match=hidraw
+    udevadm trigger --action=change --subsystem-match=usb --attr-match=idVendor=048d
     udevadm settle
 }
 
@@ -28,12 +29,38 @@ add_reader() {
     echo "Lighting that follows your typing is ready."
 }
 
+# Whether the rule did not work for a device that it names.
+still_readable() {
+    local device path ids='c9(55|63|65|73|75|83|84|85|92|93|94|95)'
+    for device in /sys/class/hidraw/*; do
+        path=$(realpath "$device")
+        # The second one of c994 has no keys, only the lighting.
+        if [[ -e $device && ${path,,} =~ :048d:$ids\. && ! ${path,,} =~ :1\.[^0]/.*:c994\. ]] &&
+            (( 8#$(stat -c %a "/dev/${device##*/}") & 8#044 )); then
+            return 0
+        fi
+    done
+    # Reading the keys from the USB device takes the right to write.
+    for device in /sys/bus/usb/devices/*; do
+        if grep -qsx 048d "$device/idVendor" && grep -qsxE "$ids" "$device/idProduct" &&
+            (( 8#$(stat -c %a "/dev/$(sed -n 's/^DEVNAME=//p' "$device/uevent")") & 8#022 )); then
+            return 0
+        fi
+    done
+    return 1
+}
+
 case "${1-}" in
     "") add_reader ;;
     --private)
         add_reader
         install -D -m 644 "$source/93-signifer-private-keyboard.rules" -t /etc/udev/rules.d
         apply_rules
+        if still_readable; then
+            echo "Other programs can still read the built-in keyboard. Another rule in /etc/udev/rules.d or" >&2
+            echo "/usr/lib/udev/rules.d may open it again." >&2
+            exit 1
+        fi
         if grep -qs '^HID_ID=0003:0000048D:0000C994$' /sys/class/hidraw/*/device/uevent; then
             echo "Other programs can no longer read key presses of the built-in keyboard."
         else
@@ -43,6 +70,11 @@ case "${1-}" in
         echo "Those that already had it open can, until you restart the laptop." ;;
     --shared)
         rm -f /etc/udev/rules.d/93-signifer-private-keyboard.rules
+        # As a device starts out. Without another rule for it, udev would leave what the removed one set.
+        for device in /sys/class/hidraw/*; do
+            path=$(realpath "$device")
+            [[ ! -e $device || ! ${path,,} =~ :048d: ]] || chmod 0600 "/dev/${device##*/}"
+        done
         apply_rules
         echo "The built-in keyboard is open to other programs again, if your system allows it." ;;
     --remove)

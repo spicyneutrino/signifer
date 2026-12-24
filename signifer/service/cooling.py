@@ -155,6 +155,8 @@ class Cooling:
         tuned = self._power.tuned
         if not self._started or tuned is None:
             return
+        if self._power.profile is None and not self._power.ready and tuned not in COOLING:
+            return  # the first mode it names is no new choice
         self._ready = True
         self._seen = self._power.profile, tuned
         if self._switching or self._choice:
@@ -229,7 +231,7 @@ class Cooling:
 
     def _use(self, profile):
         """The user chose this mode, so stop cooling and forget the waits."""
-        self._want, self._level = profile, None
+        self._want, self._level, self._after_hold = profile, None, None
         self._wait, self._stepped_down = FIRST_WAIT_S, False
         self._since.clear()
         if self._remembered:

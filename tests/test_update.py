@@ -596,6 +596,20 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(list(out.iterdir()), [])
 
 
+class KnownTest(unittest.TestCase):
+    def test_a_damaged_list_counts_as_none(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(update, "APP", Path(folder)):
+            (Path(folder) / ".updates").mkdir()
+            good = {"version": NEW, "notes": "News", "signed": True}
+            for found, expected in ((good, [good]), ({}, []), (1, []), ({"version": NEW}, []), (good | {"version": "x"}, []),
+                                    (good | {"version": 1}, []), (good | {"notes": 1}, []), (good | {"signed": None}, [])):
+                update.state_file("found.json").write_text(json.dumps([found]))
+                self.assertEqual(update.known(), expected, found)
+            for text in ("null", "1", "{", '"text"', '{"a": 1}'):
+                update.state_file("found.json").write_text(text)
+                self.assertEqual(update.known(), [], text)
+
+
 class OutdatedTest(unittest.TestCase):
     def test_helpers_that_differ_are_named(self):
         with tempfile.TemporaryDirectory() as folder:

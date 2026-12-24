@@ -69,6 +69,16 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.2.1" date="2026-12-24">
+      <url>https://github.com/spicyneutrino/signifer/releases/tag/v0.2.1</url>
+      <description>
+        <ul>
+          <li>A rule no longer ends Max Power or your own limits when it starts</li>
+          <li>Says when another program sets the power mode for a while</li>
+          <li>Gives your own power mode, charge limit and lighting back in more rare cases</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-24">
       <url>https://github.com/spicyneutrino/signifer/releases/tag/v0.2.0</url>
       <description>

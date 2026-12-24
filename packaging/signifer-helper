@@ -172,15 +172,18 @@ class Laptop:
             if isinstance(saved, dict) else {}
 
     def _remember(self, name):
+        self._found.parent.mkdir(parents=True, exist_ok=True)
+        self._found.parent.chmod(0o755)  # up to 0.2.0 it could be open to others, who may have left a link in it
         saved = self._originals()
         if name not in saved:
-            self._found.parent.mkdir(parents=True, exist_ok=True)
             new = self._found.with_suffix(".new")
+            new.unlink(missing_ok=True)
             new.write_text(json.dumps(saved | {name: self._switch(name).read_text().strip()}))
             os.replace(new, self._found)
 
 
 def main() -> int:
+    os.umask(0o022)  # pkexec keeps the caller's, which could let others write to what root makes here
     try:
         Laptop().run(sys.argv[1:])
     except Refused as error:

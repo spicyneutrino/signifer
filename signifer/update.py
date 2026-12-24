@@ -100,10 +100,11 @@ def checks_daily() -> bool:
 def known() -> list[dict]:
     """Newer versions the last check found, newest first: {"version", "notes", "signed": has the files to update}."""
     try:
-        found = json.loads(state_file("found.json").read_text())
-    except (OSError, ValueError):
+        return [release for release in json.loads(state_file("found.json").read_text())
+                if numbers(release["version"]) > numbers(installed())
+                and type(release["notes"]) is str and type(release["signed"]) is bool]
+    except (OSError, ValueError, KeyError, TypeError):  # damaged, and the next check replaces it
         return []
-    return [release for release in found if numbers(release["version"]) > numbers(installed())]
 
 
 def offered(releases: list[dict]) -> str | None:

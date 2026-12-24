@@ -1,6 +1,6 @@
 # An archive cannot hold its own checksum. A copy of this file for the AUR needs one: updpkgsums
 pkgname=signifer
-pkgver=0.2.0
+pkgver=0.2.1
 pkgrel=1
 pkgdesc='Controls for Lenovo Legion laptops'
 arch=(any)

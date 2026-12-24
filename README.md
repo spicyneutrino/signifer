@@ -274,7 +274,7 @@ models the keys may be on a device it does not cover:
 sudo packaging/setup-typing.sh --private
 ```
 
-`--shared` undoes that, and `--remove` removes the reader.
+Programs that also read from this keyboard, such as OpenRGB, may no longer be able to control its lighting then. `--shared` undoes that, and `--remove` removes the reader.
 
 ### If power modes stop changing
 
@@ -340,7 +340,7 @@ If something goes wrong, read the log with `journalctl --user -u signifer`.
 sudo dnf install rpm-build rpmdevtools
 sudo dnf builddep packaging/signifer.spec
 rpmdev-setuptree
-git archive --prefix=signifer-0.2.0/ -o ~/rpmbuild/SOURCES/signifer-0.2.0.tar.gz HEAD
+git archive --prefix=signifer-0.2.1/ -o ~/rpmbuild/SOURCES/signifer-0.2.1.tar.gz HEAD
 rpmbuild -ba packaging/signifer.spec
 ```
 

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from gi.repository import GLib
 
-from ..model import (AUTO, PROFILES, Animated, Builtin, HardwareError, Off, Scene, balance_from_dict, lighting_from_dict,
+from ..model import (AUTO, NOT_TEXT, PROFILES, Animated, Builtin, HardwareError, Off, Scene, balance_from_dict, lighting_from_dict,
                      lighting_to_dict, scene_to_dict)
 from . import animations as gallery
 from . import config
@@ -56,6 +56,8 @@ class Controller:
             # Saved now, because they may hold what still has to be given back.
             self.errors["config"] = f"Settings were damaged: {problem}. " + (
                 f"The old ones are now in {self._kept}" if self._write() else self.errors["config"])
+        if problem:  # it can quote the file
+            self.errors["config"] = NOT_TEXT.sub("\N{REPLACEMENT CHARACTER}", self.errors["config"])
         self._animations = animations | {a.id: gallery.own(a) for a in settings.animations}  # shared with Lights
         self._player = player
         player.set_balance(settings.balance)
@@ -312,8 +314,11 @@ class Controller:
         if any(name not in limits or not limits[name]["min"] <= value <= limits[name]["max"]
                for name, value in data.get("limits", {}).items()):
             return done("This laptop does not offer those CPU and GPU limits")
+        was_advanced = self._sensors.read().firmware_profile in MODES
 
         def finish(error):
+            if "mode" in data and self._sensors.read().firmware_profile in MODES:
+                self._was_advanced = True  # Fn+Q may end it before the next look
             self._cooling.held_off = False
             self._look_at_mode()  # the charger may have gone while the password was asked
             self._run_timer()
@@ -323,8 +328,9 @@ class Controller:
                 self.errors.pop("rules", None)  # a mode that could not be given back now waits for the end of this one
             self._end_unplugged_mode()
             if not error and data == {"reset": True} and self._cooling.base:
-                # The helper leaves Balanced behind. The user's own mode needs no password.
-                return self._change("profile", self._own_mode(), done)
+                # The helper leaves Balanced behind. The mode from before, also that of a rule, needs no password.
+                before = self._own_mode() if was_advanced else self._current().profile or self._cooling.base
+                return self._change("profile", before, done)
             self._changed()
             done(error)
 

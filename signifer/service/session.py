@@ -1,5 +1,6 @@
 """Watches for battery power, screen lock, inactivity, sleep and waking."""
 import logging
+import os
 from collections.abc import Callable
 from functools import partial
 
@@ -28,6 +29,8 @@ class Session:
         self._idle_watch = self._active_watch = None
         # What each lock service said last: "locked" or "unlocked". "absent" when there is none, None before we know.
         self._said: dict[tuple, str | None] = {LOCK: None, KDE_LOCK: None}
+        desktop = os.environ.get("XDG_CURRENT_DESKTOP", "").split(":")
+        self._own_locks = {lock for name, lock in (("GNOME", LOCK), ("KDE", KDE_LOCK)) if name in desktop}
         self._unsure: set[tuple] = set()  # those for which that may be out of date
         self._asleep = False  # from just before the laptop sleeps until it woke up
         self._wait_timer = 0
@@ -93,11 +96,11 @@ class Session:
                        failed=partial(failed, pause))
 
         def failed(pause, error):
-            # A lock service that is gone does not tell whether the screen is locked, but a desktop may have none.
-            # Another desktop's may be installed too, and only fail.
+            # A lock service that is gone does not tell whether the screen is locked, but a desktop other than GNOME
+            # and KDE may have none. Another desktop's may be installed too, and only fail.
             missing = any(error.matches(Gio.dbus_error_quark(), code) for code in MISSING)
             silent = any(error.matches(*code) for code in SILENT)
-            if missing and self._said[lock] in (None, "absent") or not self._said[lock] and not silent and self._answers():
+            if missing and self._said[lock] in (None, "absent") and lock not in self._own_locks or not self._said[lock] and not silent and self._answers():
                 self._lock_known(lock, "absent")
             else:
                 self._retry(lock, ask, pause, error)

@@ -1,6 +1,7 @@
 """The helper that runs as root, and the service side that starts it. Never touches the real /sys."""
 import importlib.machinery
 import importlib.util
+import os
 import sys
 import tempfile
 import unittest
@@ -74,6 +75,25 @@ class HelperTest(Files):
 
     def run_helper(self, *arguments):
         Kernel(self.root).run(list(arguments))
+
+    def test_others_cannot_write_to_what_it_makes_whatever_the_callers_umask(self):
+        self.addCleanup(os.umask, os.umask(0))
+        with mock.patch.object(helper, "Laptop", lambda: Kernel(self.root)), \
+                mock.patch.object(sys, "argv", ["signifer-helper", "fn_lock=0"]):
+            self.assertEqual(helper.main(), 0)
+        for path in ("var/lib/signifer", "var/lib/signifer/original.json"):
+            self.assertEqual((self.root / path).stat().st_mode & 0o022, 0, path)
+
+    def test_a_link_left_in_a_folder_that_was_open_is_not_followed(self):
+        folder = self.root / "var/lib/signifer"
+        folder.mkdir(parents=True)
+        folder.chmod(0o777)
+        self.write("victim", "important")
+        (folder / "original.new").symlink_to(self.root / "victim")
+        self.run_helper("fn_lock=0")
+        self.assertEqual(self.read("victim"), "important")
+        self.assertEqual(folder.stat().st_mode & 0o777, 0o755)
+        self.assertEqual(self.read("var/lib/signifer/original.json"), '{"fn_lock": "1"}')
 
     def test_anything_unexpected_is_refused_before_any_write(self):
         before = self.everything()

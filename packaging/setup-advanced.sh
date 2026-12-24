@@ -8,6 +8,8 @@ target=/usr/local/libexec/signifer-helper
 case "${1-}" in
     "")
         install -D -o root -g root -m 755 "$(dirname "$(realpath "$0")")/signifer-helper" "$target"
+        # Up to 0.2.0 the helper could leave this open to other accounts.
+        [[ ! -d /var/lib/signifer ]] || chmod -R go-w /var/lib/signifer
         echo "Advanced settings are ready. Each change asks for your password." ;;
     --remove)
         if [[ -x $target ]]; then

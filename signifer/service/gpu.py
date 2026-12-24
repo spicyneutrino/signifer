@@ -38,7 +38,7 @@ def _name(process: Path) -> str | None:
     name = (process / "comm").read_text(errors="replace").strip()
     if name in DESKTOP:
         return None
-    if unit := APP_UNIT.search((process / "cgroup").read_text()):
+    if unit := APP_UNIT.search((process / "cgroup").read_text(errors="replace")):
         return app_name(unit[1].replace(r"\x2d", "-")) or name
     return name
 
