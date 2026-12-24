@@ -35,7 +35,9 @@ class Laptop:
         self.cooling.set_enabled(enabled)
         return self.cooling
 
-    def save(self, base): self.saved = base
+    def save(self, base):
+        self.saved = base
+        return True
     def announce(self): self.announced += 1
 
     def read(self):

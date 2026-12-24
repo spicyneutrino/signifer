@@ -1,7 +1,6 @@
 """Connects the user's choices, the automation and the hardware. Knows nothing about D-Bus or /sys."""
 import time
 from collections.abc import Callable
-from contextlib import suppress
 from dataclasses import asdict, replace
 from datetime import datetime
 from pathlib import Path
@@ -25,6 +24,7 @@ TICK_S = 5
 GPU_USERS_S = 10  # finding them takes about 40 ms, so not at every look
 GAME_S = 2  # without a new picture, a game is over
 DISPLAY_S = 60  # how long rules wait for the screen's refresh rate at startup
+NOT_SAVED = "Nothing was changed, because your own settings could not be saved to give them back later"
 
 
 class Controller:
@@ -36,19 +36,20 @@ class Controller:
         self._has_keyboard = has_keyboard
         self._path, self._changed = settings_path, changed
         self.errors: dict[str, str] = {}
+        problem = None
         try:
             settings = config.load(settings_path)
-        except ValueError as error:
-            settings = getattr(error, "settings", config.Settings())
-            kept = config.set_aside(settings_path)
-            self.errors["config"] = f"Settings were damaged and are now in {kept}: {error}"
-        except OSError as error:
-            settings = config.Settings()
-            self.errors["config"] = f"Settings could not be read: {error}"
-            with suppress(OSError):  # or the next save would replace them
-                self.errors["config"] += f". They are now in {config.set_aside(settings_path)}"
+        except (OSError, ValueError) as error:
+            settings, problem = getattr(error, "settings", config.Settings()), error
         self._settings = settings
         self._saved: str | None = None  # what the file holds
+        self._unsaved = False  # the last try to save failed
+        self._damaged = problem is not None  # the file must be kept under another name before a save replaces it
+        if problem:
+            what = "were damaged" if isinstance(problem, ValueError) else "could not be read"
+            # Saved now, because they may hold what still has to be given back.
+            self.errors["config"] = f"Settings {what}: {problem}. " + (
+                f"The old ones are now in {self._kept}" if self._write() else self.errors["config"])
         self._animations = animations | {a.id: gallery.own(a) for a in settings.animations}  # shared with Lights
         self._player = player
         player.set_balance(settings.balance)
@@ -241,7 +242,10 @@ class Controller:
         self._limit_due = False
         if enabled:  # saved first, so the limit comes back even after a crash
             self._settings.charge_full_once = True
-            self._save()
+            if not self._save():
+                self._settings.charge_full_once = False
+                self._save()
+                return done(NOT_SAVED)
         self._power.set_charge_limit(not enabled, finish)
 
     # Settings that need a password
@@ -610,17 +614,28 @@ class Controller:
             GLib.source_remove(self._timer)
             self._timer = 0
 
-    def _remember_base(self, base):
+    def _remember_base(self, base) -> bool:
         self._settings.cooling_base = base
-        self._save()
+        return self._save()
 
-    def _save(self) -> None:
+    def _save(self) -> bool:
+        """Whether the settings are on disk. Give nothing a temporary value without that."""
+        self._write()
+        self._changed()
+        return not self._unsaved
+
+    def _write(self) -> bool:
         text = config.dump(self._settings)
+        self._unsaved = False
         if text != self._saved:
             try:
+                if self._damaged and self._path.exists():
+                    self._kept = config.set_aside(self._path)
+                    self._damaged = False
                 config.save(self._path, text)
                 self._saved = text
                 self.errors.pop("config", None)
             except OSError as error:
+                self._unsaved = True
                 self.errors["config"] = f"Settings could not be saved: {error}"
-        self._changed()
+        return not self._unsaved

@@ -165,6 +165,26 @@ class OverlapTest(ControllerCase):
         c.power_changed()
         self.assertEqual(asked, ["balanced", "balanced"])
 
+    def test_names_that_cannot_be_shown_are_refused_and_old_ones_repaired(self):
+        c = self.started()
+        for name in ("a\ud800", "a\0"):
+            with self.subTest(name), self.assertRaises(ValueError):
+                c.set_scenes([{"id": "a", "name": name}])
+            self.path.parent.mkdir(exist_ok=True)
+            self.path.write_text(json.dumps({"scenes": [{"id": "a", "name": name}], "charge_full_once": True}))
+            state = self.make().state()
+            self.assertEqual((state["scenes"][0]["name"], state["errors"]), ("a\ufffd", {}))
+        c.set_scenes([{"id": "a", "name": "👨‍👩‍👧 é"}])
+
+    def test_impossible_sleep_reports_are_dropped(self):
+        good = {"start": 1798000000, "end": 1798020000, "asleep_s": 20000, "lost_pct": 1.5, "watts": 0.4}
+        bad = [good | change for change in ({"start": float("nan")}, {"end": float("inf")}, {"end": 1e18}, {"start": -1},
+                                            {"watts": -1}, {"lost_pct": 101}, {"watts": True})]
+        self.path.parent.mkdir()
+        self.path.write_text(json.dumps({"sleeps": [*bad, 5, *({**good, "asleep_s": n} for n in range(20))]}))
+        c = self.make()
+        self.assertEqual(([sleep["asleep_s"] for sleep in c.sleeps], c.state()["errors"]), (list(range(6, 20)), {}))
+
     def test_one_damaged_setting_does_not_leave_the_charge_limit_off(self):
         self.started().set_charge_full_once(True, self.assertIsNone)
         self.path.write_text(json.dumps(json.loads(self.path.read_text()) | {"alerts": ["nonsense"]}))
@@ -172,6 +192,58 @@ class OverlapTest(ControllerCase):
         self.assertIn("config", c.state()["errors"])
         c.set_condition("battery", True)
         self.assertTrue(self.power.charge_limit)
+
+    def test_recovered_settings_are_saved_at_once(self):
+        self.started().set_charge_full_once(True, self.assertIsNone)
+        self.path.write_text(json.dumps(json.loads(self.path.read_text()) | {"alerts": ["nonsense"]}))
+        self.make()
+        c = self.started()  # stopped before anything else was saved
+        c.set_condition("battery", True)
+        self.assertTrue(self.power.charge_limit)
+
+    def test_damaged_settings_stay_until_a_copy_is_safe(self):
+        self.path.parent.mkdir()
+        text = '{"charge_full_once": true, "alerts": 1}'
+        self.path.write_text(text)
+        with patch("pathlib.Path.hardlink_to", side_effect=PermissionError(13, "no")):
+            c = self.started()
+            self.assertTrue(c.state()["charge_full_once"])
+            c.set_lighting(RED)
+            self.assertEqual(self.path.read_text(), text)
+            self.assertIn("config", c.state()["errors"])
+        c.set_lighting(AURORA)
+        self.assertEqual(self.path.with_name("config.json.bad").read_text(), text)
+        self.assertTrue(json.loads(self.path.read_text())["charge_full_once"])
+        self.assertNotIn("config", c.state()["errors"])
+
+    def full_disk(self):
+        return patch("signifer.service.config.save", side_effect=OSError(28, "No space left on device"))
+
+    def test_full_charge_does_not_start_without_a_record(self):
+        c, answers = self.started(), []
+        with self.full_disk():
+            c.set_charge_full_once(True, answers.append)
+        self.assertIn("could not be saved", answers[0])
+        self.assertEqual((self.power.charge_limit, c.state()["charge_full_once"]), (True, False))
+        c.set_charge_full_once(True, self.assertIsNone)
+        self.assertFalse(self.power.charge_limit)
+
+    def test_cooling_waits_for_a_record(self):
+        self.power.profile = self.power.tuned = "performance"
+        c, now = self.started(), [0.0]
+        c.set_cooling(True)
+        self.addCleanup(c.set_cooling, False)
+        c._cooling._clock = lambda: now[0]
+        self.read(cpu_c=90, firmware_profile="performance")
+        with self.full_disk():
+            for now[0] in range(0, 60, 5):
+                c._cooling.tick()
+            self.assertEqual(self.power.tuned, "performance")
+            self.assertIn("could not be saved", c.state()["cooling"]["problem"])
+        for now[0] in range(60, 180, 5):
+            c._cooling.tick()
+        self.assertEqual(self.power.tuned, "signifer-warm")
+        self.assertIsNone(c.state()["cooling"]["problem"])
 
     @unittest.skipIf(os.geteuid() == 0, "root can read everything")
     def test_settings_that_cannot_be_read_are_kept(self):

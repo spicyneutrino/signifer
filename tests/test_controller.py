@@ -109,13 +109,15 @@ class ControllerTest(ControllerCase):
 
     def test_damaged_settings_do_not_stop_the_service(self):
         self.path.parent.mkdir()
-        for text in ("{", "[]", '{"lighting": {"kind": "x"}}', '{"pause_on_battery": 3}'):
+        for number, text in enumerate(("{", "[]", '{"lighting": {"kind": "x"}}', '{"pause_on_battery": 3}'), 1):
             with self.subTest(text):
                 self.path.write_text(text)
                 controller = self.make()
-                self.assertIn("config", controller.state()["errors"])
+                kept = self.path.with_name(f"config.json.bad{number if number > 1 else ''}")
+                self.assertIn(str(kept), controller.state()["errors"]["config"])
                 controller.set_lighting(RED)
-                self.assertEqual(self.path.with_name("config.json.bad").read_text(), text)
+                self.assertEqual(kept.read_text(), text)
+        self.assertEqual(self.path.with_name("config.json.bad").read_text(), "{")
 
     def test_settings_from_a_newer_version_survive(self):
         self.path.parent.mkdir()

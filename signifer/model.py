@@ -13,6 +13,7 @@ ColorPair = tuple[Color, Color]  # the background, and what moves across it
 MY_COLORS = ((0, 0, 90), (255, 120, 0))  # what My Ripple starts with
 SCRIPTS = "/usr/share/signifer" if __file__.startswith("/usr/") else "~/.local/share/signifer"  # setup-*.sh
 AUTO = "ripple-auto"  # the animation that keeps the four colors it was chosen on
+NOT_TEXT = re.compile("[\0\ud800-\udfff]")  # JSON can hold these, but GTK cannot show them
 
 
 class HardwareError(Exception):
@@ -46,6 +47,13 @@ def _check_colors(colors, count=4):
 def _check_brightness(value):
     if type(value) not in (int, float) or value not in BRIGHTNESS:
         raise ValueError(f"brightness must be one of {BRIGHTNESS}")
+
+
+def _check_name(name, what):
+    if not isinstance(name, str) or not name.strip() or len(name) > 40:
+        raise ValueError(f"{what} needs a name of at most 40 characters")
+    if NOT_TEXT.search(name):
+        raise ValueError("a name has characters that cannot be shown")
 
 
 @dataclass(frozen=True)
@@ -154,8 +162,7 @@ class OwnAnimation:
     def __post_init__(self):
         if not isinstance(self.id, str) or not re.fullmatch(r"my-[a-z0-9-]{1,40}", self.id):
             raise ValueError("an animation id starts with my- and uses lowercase letters, numbers and dashes")
-        if not isinstance(self.name, str) or not self.name.strip() or len(self.name) > 40:
-            raise ValueError("an animation needs a name of at most 40 characters")
+        _check_name(self.name, "an animation")
         if not 1 <= len(self.frames) <= MAX_FRAMES:
             raise ValueError(f"an animation needs 1 to {MAX_FRAMES} frames")
 
@@ -200,8 +207,7 @@ class Scene:
     def __post_init__(self):
         if not isinstance(self.id, str) or not re.fullmatch(r"[a-z0-9-]{1,40}", self.id):
             raise ValueError("a scene id uses lowercase letters, numbers and dashes")
-        if not isinstance(self.name, str) or not self.name.strip() or len(self.name) > 40:
-            raise ValueError("a scene needs a name of at most 40 characters")
+        _check_name(self.name, "a scene")
         if self.profile is not None and self.profile not in PROFILES:
             raise ValueError(f"unknown power mode {self.profile!r}")
         if self.refresh_hz is not None and (type(self.refresh_hz) is not int or not 1 <= self.refresh_hz <= 1000):
