@@ -117,15 +117,16 @@ battery and cooling of Lenovo Legion laptops.
    https://raw.githubusercontent.com/spicyneutrino/signifer/main/README.md
    https://raw.githubusercontent.com/spicyneutrino/signifer/main/docs/guide.md
 2. Check /etc/os-release, /sys/class/dmi/id/product_name and whether Signifer is
-   already installed. If my system is too old, stop and tell me. Do not upgrade
-   Python or system libraries. If Signifer is installed, or the laptop is not an
-   83DG and so untested, tell me and ask before you go on.
+   already installed. If my system is too old, stop and tell me, and do not try to
+   get around that. If Signifer is installed, or the laptop is not an 83DG and so
+   untested, tell me and ask before you go on.
 3. Use the method the README gives for my system. On an image-based system, use
    packaging/install.sh from the latest release, without sudo, in a folder I can
    keep. Do not layer the package.
-4. Before every sudo command, show it, say what it does, and wait for my yes. Never
-   ask for my password in the chat. If you cannot run sudo, ask me to run the
-   command in my own terminal.
+4. Before every sudo command, even a harmless test, show it, say what it does, and
+   wait for my yes. Small updates that the package brings along are fine. Never ask
+   for my password in the chat. If you cannot run sudo, ask me to run the command
+   in my own terminal.
 5. Do not run setup-cooling.sh, setup-advanced.sh or setup-typing.sh. They are
    optional. Only tell me what they add.
 6. If you installed a package, start the service as the README says. Then run
