@@ -1,0 +1,25 @@
+# An archive cannot hold its own checksum. A copy of this file for the AUR needs one: updpkgsums
+pkgname=signifer
+pkgver=0.1.2
+pkgrel=1
+pkgdesc='Controls for Lenovo Legion laptops'
+arch=(any)
+url=https://github.com/spicyneutrino/signifer
+license=('GPL-3.0-only AND MIT')
+depends=(bash python python-gobject gtk4 libadwaita librsvg hicolor-icon-theme)
+optdepends=('pipewire-audio: lighting that follows music'
+            'tuned: Smart Cooling')
+install=$pkgname.install
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=(SKIP)
+
+# Not in package(), because install.sh refuses fakeroot.
+build() {
+    "$pkgname-$pkgver/packaging/stage.sh" "$srcdir/stage"
+    python -I -m compileall -q -s "$srcdir/stage" -p / "$srcdir/stage/usr/share/signifer"
+}
+
+package() {
+    cp -a stage/. "$pkgdir/"
+    install -Dm644 "$pkgname-$pkgver/THIRD-PARTY-NOTICES" -t "$pkgdir/usr/share/licenses/$pkgname"
+}

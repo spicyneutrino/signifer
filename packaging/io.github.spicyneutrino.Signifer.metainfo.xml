@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.spicyneutrino.Signifer</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only AND MIT</project_license>
+  <name>Signifer</name>
+  <summary>Control keyboard lighting, power and battery on Legion laptops</summary>
+  <developer id="io.github.spicyneutrino">
+    <name>spicyneutrino</name>
+  </developer>
+  <description>
+    <p>Signifer sets up Lenovo Legion laptops from one window. A small background service keeps animations, cooling and rules working after you close it.</p>
+    <ul>
+      <li>Light the four keyboard zones with effects, animations or your own colors</li>
+      <li>Switch the power mode and the refresh rate</li>
+      <li>Limit charging to look after the battery</li>
+      <li>Save settings as scenes, and let rules apply them when you plug in, start a game or reach a time of day</li>
+      <li>See the temperature, the fan speed, the battery’s health and what drained it</li>
+    </ul>
+    <p>It is made for and tested on one laptop, the Legion 5 16IRX9 with machine type 83DG. On other Legion, LOQ and IdeaPad Gaming laptops it shows what it finds and says what is missing.</p>
+    <p>This is an independent project. It is not made, supported or endorsed by Lenovo.</p>
+  </description>
+  <launchable type="desktop-id">io.github.spicyneutrino.Signifer.desktop</launchable>
+  <icon type="stock">io.github.spicyneutrino.Signifer</icon>
+  <categories>
+    <category>Settings</category>
+    <category>HardwareSettings</category>
+  </categories>
+  <url type="homepage">https://github.com/spicyneutrino/signifer</url>
+  <url type="bugtracker">https://github.com/spicyneutrino/signifer/issues</url>
+  <url type="help">https://github.com/spicyneutrino/signifer#readme</url>
+  <url type="vcs-browser">https://github.com/spicyneutrino/signifer</url>
+  <url type="contribute">https://github.com/spicyneutrino/signifer/blob/main/CONTRIBUTING.md</url>
+  <branding>
+    <color type="primary" scheme_preference="light">#f7ccd0</color>
+    <color type="primary" scheme_preference="dark">#5c1420</color>
+  </branding>
+  <content_rating type="oars-1.1"/>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+    <modalias>dmi:*:svnLENOVO:pn83DG:*</modalias>
+    <modalias>usb:v048DpC994*</modalias>
+  </supports>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Scenes, and what the laptop is doing now</caption>
+      <image>https://raw.githubusercontent.com/spicyneutrino/signifer/main/assets/screenshots/home.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Keyboard lighting with a live preview</caption>
+      <image>https://raw.githubusercontent.com/spicyneutrino/signifer/main/assets/screenshots/keyboard.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Power mode, refresh rate and Smart Cooling</caption>
+      <image>https://raw.githubusercontent.com/spicyneutrino/signifer/main/assets/screenshots/power.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Charge limit, battery health and the last day</caption>
+      <image>https://raw.githubusercontent.com/spicyneutrino/signifer/main/assets/screenshots/battery.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Scenes and the rules that apply them</caption>
+      <image>https://raw.githubusercontent.com/spicyneutrino/signifer/main/assets/screenshots/scenes.png</image>
+    </screenshot>
+  </screenshots>
+  <releases>
+    <release version="0.1.2" date="2026-12-24">
+      <url>https://github.com/spicyneutrino/signifer/releases/tag/v0.1.2</url>
+      <description>
+        <ul>
+          <li>Shows what controls each setting, such as a scene or a rule</li>
+          <li>Adds a compatibility report to share, without your user name or serial numbers</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.1.1" date="2026-12-24">
+      <url>https://github.com/spicyneutrino/signifer/releases/tag/v0.1.1</url>
+      <description>
+        <ul>
+          <li>Has a new logo</li>
+          <li>Puts all your CPU and GPU limits back when a change fails halfway</li>
+          <li>Holds back anything that would make the keyboard flash more than three times in a second</li>
+          <li>Pauses Temperature and Battery Gauge while the laptop is idle</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.1.0" date="2026-12-24">
+      <url>https://github.com/spicyneutrino/signifer/releases/tag/v0.1.0</url>
+      <description>
+        <p>The first release, with keyboard lighting, power modes, battery and cooling.</p>
+      </description>
+    </release>
+  </releases>
+</component>
