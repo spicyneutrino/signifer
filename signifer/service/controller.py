@@ -72,7 +72,7 @@ class Controller:
         self._timer = 0
         self._chosen: object = None  # the mode and limits the user picked last; an older pick must not replace them
         self._mode_due = False  # an advanced mode may have to end, because the charger is gone
-        self._mode_retry_at = 0.0
+        self._mode_retry_at, self._mode_pause = 0.0, RETRY_S
         self._started = self._removing = False
         self._gpu_users, self._gpu_looked = [], float("-inf")
 
@@ -305,7 +305,7 @@ class Controller:
 
         def finish(error):
             self._cooling.held_off = False
-            self._mode_due, self._mode_retry_at = True, 0.0  # the charger may have gone while the password was asked
+            self._look_at_mode()  # the charger may have gone while the password was asked
             self._run_timer()
             if not error and "mode" in data and self._chosen != chosen and (newer := self._current().profile):
                 return self._change("profile", newer, lambda error: done(error or NEWER))
@@ -534,7 +534,7 @@ class Controller:
                 self._cooling.power_source_changed()
             if active and not self._on_battery:
                 self._limit_due = self._settings.charge_full_once
-                self._mode_due, self._mode_retry_at = True, 0.0
+                self._look_at_mode()
             self._on_battery = active
             self._end_unplugged_mode()
             self._evaluate()
@@ -598,6 +598,9 @@ class Controller:
         """UPower is gone, so nothing tells us when the charger comes or goes."""
         return "battery" in self._power.errors
 
+    def _look_at_mode(self):
+        self._mode_due, self._mode_retry_at, self._mode_pause = True, 0.0, RETRY_S
+
     def _end_unplugged_mode(self):
         """Max Power and Custom are only for the charger. Waits until the user's own mode is known."""
         if self._mode_due and self._on_battery and self._cooling.base:
@@ -606,7 +609,8 @@ class Controller:
                 # Other laptops may never name a mode, and have none of these.
                 self._mode_due = firmware is None and self._advanced.state()["supported"]
             elif not self._cooling.coming and time.monotonic() >= self._mode_retry_at:
-                self._mode_retry_at = time.monotonic() + RETRY_S
+                self._mode_retry_at = time.monotonic() + self._mode_pause
+                self._mode_pause *= 2  # TuneD crashes after about 85 switches
                 self._change("profile", self._cooling.base, lambda _error: None)
 
     def _end_full_charge(self):

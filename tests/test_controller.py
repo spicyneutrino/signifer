@@ -1,5 +1,6 @@
 import json
 import tempfile
+import time
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -693,6 +694,15 @@ class ControllerTest(ControllerCase):
         c.power_changed()
         c.power_changed()
         self.assertEqual(asked, ["balanced"])
+
+    def test_max_power_that_stays_is_ended_less_and_less_often(self):
+        c = self.started()
+        asked = self.watch_modes("max-power")
+        begin = time.monotonic()
+        with patch("signifer.service.controller.time.monotonic", lambda: begin + now):
+            for now in range(0, 24 * 3600, 5):
+                c.set_condition("battery", True)
+        self.assertEqual(asked, ["balanced"] * 11)  # after 0, 1, 3, 7 and so on minutes
 
     def test_game_rule_keeps_max_power(self):
         self.power.profile = self.power.tuned = "performance"
