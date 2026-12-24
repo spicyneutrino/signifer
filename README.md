@@ -82,11 +82,25 @@ unpack it. In that folder, as your normal user:
 packaging/install.sh
 ```
 
-Then open **Signifer** from the app grid. Run the same command again to upgrade.
+Then open **Signifer** from the app grid. To upgrade, use [Updates](#updates) in the main menu, or run the same command in
+the folder of a newer version.
 Files go in `~/.local/share` and `~/.local/bin`, and the service starts each time you log in.
 
 The release also has an RPM for Fedora 45. It is not signed, and has been tried only in a container, not on a laptop
 or with `rpm-ostree`. Read [the notes about it](#building-an-rpm) first.
+
+### Updates
+
+**Updates** in the main menu checks for a new version when you press **Check for Updates**, shows what changed, and
+installs it with one button. Two switches there make it check once a day, and install new versions by itself. Both
+start off, and until you use one of them or the button, Signifer never connects to the internet.
+
+- This works for a copy made with `packaging/install.sh`. Your package manager updates a copy from a package.
+- An update is installed only if it has a valid signature from Signifer's maker for exactly that version. Checking it
+  needs `ssh-keygen`, from the package `openssh` on Fedora and Arch and `openssh-client` on Ubuntu and Debian. The text
+  about what changed comes from GitHub and is not signed.
+- The parts you set up with `sudo` are never updated for you. When one is out of date, Home shows the command.
+- [Privacy and access](#privacy-and-access) says what GitHub learns.
 
 ### Keyboard shortcuts and scripts
 
@@ -272,13 +286,40 @@ rpmbuild -ba packaging/signifer.spec
 - Opening the window starts the service. To start it at each login, run `systemctl --user enable --now signifer`.
   Undo that with `disable` before you remove the package, because `rpm-ostree` does not.
 
+### Making a release
+
+Installed copies update only from releases with a signed `signifer-X.Y.Z.tar.gz`. The key that signs them is not in this
+repository. Its public half is `KEY` in [update.py](signifer/update.py).
+
+1. Set the new version in `signifer/__init__.py`, in `packaging/signifer.spec`, and in the commands above. Merge that.
+2. In an up-to-date and clean checkout of `main`, make and sign the two files. This also checks them as an installed
+   copy would:
+
+   ```sh
+   packaging/release.sh /path/to/private-key /tmp
+   ```
+
+3. Write what changed in a file, for people to read in the window. It shows plain text, lists and bold words. Then
+   publish both files together with the release:
+
+   ```sh
+   gh release create vX.Y.Z --target "$(git rev-parse HEAD)" --title "Signifer X.Y.Z" --notes-file notes.md \
+       /tmp/signifer-X.Y.Z.tar.gz /tmp/signifer-X.Y.Z.tar.gz.sig
+   ```
+
+Drafts and pre-releases are not offered. Without both files, the window shows the version but cannot install it.
+
 ## Privacy and access
 
-Signifer has no accounts, tracking or update checks, and makes no internet connections.
+Signifer has no accounts or tracking. It connects to the internet only for [updates](#updates): when you press **Check for
+Updates** or **Update**, and once a day if you turn on automatic checks. It then asks GitHub (`api.github.com`,
+`github.com` and the servers GitHub sends downloads from) for the list of releases, and for the new version when it
+installs one. GitHub sees your IP address and that the program is Signifer. Nothing about you or your laptop is sent, not
+even the installed version. A copy from a package never connects.
 
 - **What runs:** the window and the background service run as you, not as root. Advanced settings use a small root
   helper that runs once for each change, after your password.
-- **What it stores:** your settings, scenes, rules and animations, and when your last 14 longer sleeps on battery began
+- **What it stores:** the result of the last update check, in `~/.local/share/signifer`. Also your settings, scenes, rules and animations, and when your last 14 longer sleeps on battery began
   and ended. They are in `~/.config/signifer`, in a file only your account can read. `packaging/uninstall.sh --purge`
   deletes them.
 - **What it looks at:** hardware readings, and whether the screen is locked or you are away. With a game rule, it looks

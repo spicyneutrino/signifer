@@ -1,0 +1,203 @@
+"""New versions: the Updates dialog, and what Home says about them."""
+import re
+import sys
+import time
+
+from gi.repository import Adw, Gio, GLib, Gtk, Pango
+
+from .. import __version__, update
+from .pages import Page, group, match_rows, setup_row
+
+UPDATER = [sys.executable, "-m", "signifer.update"]
+PRIVACY = ("Checking asks GitHub which versions there are. GitHub sees your IP address, but nothing about you or "
+           "your laptop is sent. An update is installed only if it is signed by Signifer’s maker.")
+
+
+def plain(notes: str) -> str:
+    """Release notes come from the internet, so they are only ever shown as text. This leaves out the Markdown signs."""
+    text = "".join(c for c in notes if c == "\n" or c.isprintable())
+    text = re.sub(r"\[([^\[\]\n]*)\]\([^()\n]*\)", r"\1", text)
+    text = re.sub(r"^#+ +", "", text, flags=re.MULTILINE)
+    text = re.sub(r"^( *)[-*] +", r"\1• ", text, flags=re.MULTILINE)
+    return re.sub(r"\*\*|`", "", text).strip()
+
+
+class Updates:
+    """What is known about new versions. Only start() connects to the internet, in a process of its own."""
+
+    def __init__(self):
+        self.busy, self.problem = None, None  # busy is the command that is running
+        self.listeners = []
+        self.look()
+
+    def look(self):
+        """At files only."""
+        self.installed, self.releases, self.outdated = update.installed(), update.known(), update.outdated()
+        self.offer = update.offered(self.releases)
+        self.daily, self.unattended = update.checks_daily(), update.state_file("install").exists()
+        try:
+            self.checked = update.state_file("found.json").stat().st_mtime
+        except OSError:
+            self.checked = None
+        for listener in list(self.listeners):
+            listener()
+
+    def start(self, *command: str):
+        self._run(command[0], [*UPDATER, *command])
+
+    def set_daily(self, on: bool):
+        if not on:
+            update.state_file("install").unlink(missing_ok=True)
+        self._run("timer", ["systemctl", "--user", "enable" if on else "disable", "--now", update.TIMER])
+
+    def set_unattended(self, on: bool):
+        flag = update.state_file("install")
+        if on:
+            flag.parent.mkdir(exist_ok=True)
+            flag.touch()
+        else:
+            flag.unlink(missing_ok=True)
+        self.look()
+
+    def _run(self, name, command):
+        def done(process, result):
+            _, _, error = process.communicate_utf8_finish(result)
+            self.busy = None
+            if not process.get_successful():
+                self.problem = (error.strip().splitlines() or ["The updater stopped"])[-1]
+            self.look()
+        self.busy, self.problem = name, None
+        try:
+            Gio.Subprocess.new(command, Gio.SubprocessFlags.STDERR_PIPE).communicate_utf8_async(None, None, done)
+        except GLib.Error as error:
+            self.busy, self.problem = None, error.message
+        self.look()
+
+
+class UpdateCard(Adw.PreferencesGroup):
+    """Hidden unless there is something to do."""
+
+    def __init__(self, window):
+        super().__init__()
+        self._window, self._updates, self._setup = window, window.updates, {}
+        self._new = self._row("software-update-available-symbolic", "See What’s New", window.show_updates)
+        self._restart = self._row("view-refresh-symbolic", "Restart", window.restart)
+        self._restart.set_subtitle("This window still runs the version from before")
+        self._updates.listeners.append(self._show)
+        self._show()
+
+    def _row(self, icon, label, act):
+        row = Adw.ActionRow(use_markup=False)
+        row.add_prefix(Gtk.Image(icon_name=icon, css_classes=["accent"]))
+        button = Gtk.Button(label=label, valign=Gtk.Align.CENTER)
+        button.connect("clicked", lambda _: act())
+        row.add_suffix(button)
+        self.add(row)
+        return row
+
+    def _show(self):
+        updates = self._updates
+        self._new.set_visible(bool(updates.releases))
+        if updates.releases:
+            self._new.set_title(f"Signifer {updates.offer or updates.releases[0]['version']} is available")
+        self._restart.set_visible(updates.installed != __version__)
+        self._restart.set_title(f"Signifer {updates.installed} is installed")
+        match_rows(self._setup, updates.outdated, self._add_setup, self.remove)
+        self.set_visible(bool(updates.releases or updates.outdated or self._restart.get_visible()))
+
+    def _add_setup(self, item):
+        name, command = item
+        row = setup_row(self._window, command, f"{name} is out of date. To update it, run this in a terminal")
+        self.add(row)
+        return row
+
+
+class UpdateDialog(Adw.Dialog):
+    def __init__(self, window):
+        super().__init__(title="Updates", content_width=520, content_height=640)
+        self._updates, self._showing, self._notes = window.updates, False, {}
+        updates, refusal = self._updates, update.refusal()
+
+        self._message = Adw.Banner(use_markup=False)
+        self._status = Adw.ActionRow(use_markup=False)
+        self._spinner = Adw.Spinner()
+        self._status.add_suffix(self._spinner)
+        self._install = Adw.ButtonRow()
+        self._install.connect("activated", lambda _: updates.start("install", updates.offer))
+        self._restart = Adw.ButtonRow(title="Restart Signifer")
+        self._restart.connect("activated", lambda _: window.restart())
+        for button in (self._install, self._restart):
+            button.add_css_class("suggested-action")
+        self._check = Adw.ButtonRow(title="Check for Updates")
+        self._check.connect("activated", lambda _: updates.start("check"))
+        self._news = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24)
+
+        self._daily = Adw.SwitchRow(title="Check Automatically", subtitle="Once a day")
+        self._daily.connect("notify::active", self._chosen, updates.set_daily)
+        self._unattended = Adw.SwitchRow(title="Install Automatically", subtitle="Restarts the background service")
+        self._unattended.connect("notify::active", self._chosen, updates.set_unattended)
+        automatic = group(self._daily, self._unattended, title="Automatic Updates", description=PRIVACY)
+
+        self._refusal = refusal
+        for part in (self._check, automatic):
+            part.set_visible(not refusal)
+        view = Adw.ToolbarView(content=Page(
+            group(self._status, self._install, self._restart, self._check), self._news, automatic))
+        view.add_top_bar(Adw.HeaderBar())
+        view.add_top_bar(self._message)
+        self.set_child(view)
+        updates.listeners.append(self._show)
+        self.connect("closed", lambda _: updates.listeners.remove(self._show))
+        updates.look()
+
+    def _chosen(self, row, _, send):
+        if not self._showing:
+            send(row.get_active())
+
+    def _show(self):
+        updates, newer = self._updates, self._updates.installed != __version__
+        self._showing = True
+        self._message.set_title(updates.problem or "")
+        self._message.set_revealed(bool(updates.problem))
+        self._status.set_title(f"Signifer {updates.installed}" + (" is installed" if newer else ""))
+        self._status.set_subtitle(self._explain(newer))
+        self._spinner.set_visible(updates.busy in ("check", "install"))
+        self._install.set_title(f"Update to {updates.offer}")
+        self._install.set_visible(bool(updates.offer) and not self._refusal)
+        self._restart.set_visible(newer)
+        if updates.busy != "timer":  # until systemctl is done, the switch shows what was chosen
+            self._daily.set_active(updates.daily)
+        self._unattended.set_active(updates.daily and updates.unattended)
+        for part in (self._install, self._restart, self._check, self._daily, self._unattended):
+            part.set_sensitive(not updates.busy)
+        self._unattended.set_sensitive(updates.daily and not updates.busy)
+        notes = {release["version"]: release["notes"] for release in updates.releases}
+        match_rows(self._notes, list(notes.items()), self._add_notes, self._news.remove)
+        self._news.set_visible(bool(notes))
+        self._showing = False
+
+    def _explain(self, newer):
+        updates = self._updates
+        if updates.busy == "check":
+            return "Asking GitHub for new versions"
+        if updates.busy == "install":
+            return "Updating. You can close this and keep using Signifer"
+        if self._refusal:
+            return self._refusal
+        if updates.releases and not updates.offer:
+            return f"{updates.releases[0]['version']} has no signed download, so install it by hand"
+        if newer:
+            return "Restart Signifer to use it"
+        if not updates.checked:
+            return "Not checked for updates yet"
+        when = time.strftime("%-d %b, %H:%M", time.localtime(updates.checked))
+        return f"Checked {when}" if updates.releases else f"The newest version. Checked {when}"
+
+    def _add_notes(self, release):
+        version, notes = release
+        label = Gtk.Label(label=plain(notes) or "No description", xalign=0, wrap=True,
+                          wrap_mode=Pango.WrapMode.WORD_CHAR, margin_top=12, margin_bottom=12, margin_start=12,
+                          margin_end=12)
+        part = group(Adw.PreferencesRow(child=label, activatable=False, focusable=False), title=f"New in {version}")
+        self._news.append(part)
+        return part

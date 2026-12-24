@@ -66,6 +66,29 @@ LimitCORE=0
 WantedBy=graphical-session.target
 UNIT
 
+# The window turns this timer on when the user wants automatic checks.
+cat > "$staging/signifer-update.service" <<UNIT
+[Unit]
+Description=Check for a new version of Signifer
+
+[Service]
+Type=oneshot
+Environment="PYTHONPATH=$path" PYTHONSAFEPATH=1
+ExecStart=/usr/bin/python3 -m signifer.update auto
+UNIT
+cat > "$staging/signifer-update.timer" <<UNIT
+[Unit]
+Description=Check for a new version of Signifer once a day
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+
 # Desktop entry: quoted arguments escape \ " \` and \$ with a backslash, then every
 # backslash is doubled again because the value is itself an escaped string.
 path=${app//\\/\\\\\\\\}
@@ -101,18 +124,13 @@ PYTHONPATH=$(printf %q "$app") PYTHONSAFEPATH=1 exec /usr/bin/python3 -m signife
 COMMAND
 chmod 755 "$staging/command"
 
-# Swapping whole folders drops modules deleted since the last version.
-if [[ -e $app/signifer ]]; then
-    mv --exchange -T "$staging/signifer" "$app/signifer"
-else
-    mv -T "$staging/signifer" "$app/signifer"
-fi
+sync -f "$staging"  # a power failure must not leave a new version with empty files
 rm -rf "$app/tuned" "$app/typing" "$extension"
 mv "$staging/tuned" "$staging/typing" "$app/"
 mv -T "$staging/shell-extension" "$extension"
 mv -f "$staging/setup-cooling.sh" "$staging/setup-advanced.sh" "$staging/setup-typing.sh" "$staging/signifer-helper" "$app/"
 mv -f "$staging/io.github.spicyneutrino.Signifer.svg" "$icons/scalable/apps/"
-mv -f "$staging/signifer.service" "$data/systemd/user/"
+mv -f "$staging"/signifer{,-update}.service "$staging/signifer-update.timer" "$data/systemd/user/"
 mv -f "$staging/io.github.spicyneutrino.Signifer.Service.service" "$data/dbus-1/services/"
 mv -f "$staging/io.github.spicyneutrino.Signifer.desktop" "$data/applications/"
 if [[ ! -e $command && ! -L $command ]] ||
@@ -120,6 +138,13 @@ if [[ ! -e $command && ! -L $command ]] ||
     mv -fT "$staging/command" "$command"
 else
     echo "The signifer command was not installed, because another file is already at $command" >&2
+fi
+# Last, because it has the version number: after an interruption the update is offered again.
+# Swapping whole folders drops modules deleted since the last version.
+if [[ -e $app/signifer ]]; then
+    mv --exchange -T "$staging/signifer" "$app/signifer"
+else
+    mv -T "$staging/signifer" "$app/signifer"
 fi
 touch "$icons"  # GTK ignores an icon cache older than this folder.
 echo "Installed in $app"

@@ -32,6 +32,7 @@ Coding agents also have to follow [AGENTS.md](AGENTS.md). Some rules are there t
 - Lighting must never flash more than three times a second. The tests check each animation and game, and the player
   holds back anything that would add a fourth flash.
 - Never add a power limit or a keyboard message that you have not tried on that model.
-- The app makes no internet connections, and stores only what it needs.
+- The app connects to the internet only to [update itself](README.md#updates), and only after the user chooses that. It
+  sends nothing about the user or the laptop, and stores only what it needs.
 
 Your contribution is under the project's license, [GPL-3.0-only](LICENSE).

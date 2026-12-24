@@ -11,6 +11,7 @@ import time
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest import mock
 
 INSIDE = "SIGNIFER_TEST_SESSION"
 ROOT = Path(__file__).parent.parent
@@ -52,7 +53,7 @@ if os.environ.get(INSIDE):
 
     from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
-    from signifer import bus
+    from signifer import __version__, bus, update
     from signifer.model import MAX_FRAMES, HardwareError, Reading
     from signifer.service.controller import Controller
     from signifer.service.animations import ANIMATIONS
@@ -65,6 +66,7 @@ if os.environ.get(INSIDE):
     from signifer.ui.home import Heat, SceneCard, insights
     from signifer.ui.keyboard import look, rgba
     from signifer.ui.pages import cooling_status, mode_reason, sleep_texts, time_left
+    from signifer.ui.updates import plain
     from signifer.ui.window import Window
 
     RED = {"kind": "builtin", "effect": "breath", "colors": [[255, 0, 0]] * 4, "speed": 1, "brightness": 2}
@@ -498,6 +500,120 @@ if os.environ.get(INSIDE):
             self.wait_for(self.dialog)
             self.press_keys("win.page", GLib.Variant("s", "home"))
             self.assertEqual(self.window.views.get_visible_child_name(), "automation")
+
+        def updatable(self, check="", install="") -> Path:
+            """A copy that can update itself, with shell commands in place of the updater. Returns its folder."""
+            folder = tempfile.TemporaryDirectory()
+            self.addCleanup(folder.cleanup)
+            app_folder = Path(folder.name) / "signifer"
+            for file in ("signifer/signifer/__init__.py", "systemd/user/signifer.service", "signifer/.updates/log"):
+                (Path(folder.name) / file).parent.mkdir(parents=True, exist_ok=True)
+                (Path(folder.name) / file).write_text("")
+            self.set_version(app_folder, __version__)
+            script = f'cd "{app_folder}/.updates"; echo "$@" >> log; case $1 in check) {check or ":"};; install) {install or ":"};; esac'
+            for patch in (mock.patch.object(update, "APP", app_folder),
+                          mock.patch("signifer.ui.updates.UPDATER", ["sh", "-c", script, "updater"])):
+                patch.start()
+                self.addCleanup(patch.stop)
+            return app_folder
+
+        def set_version(self, app_folder, version):
+            (app_folder / "signifer/__init__.py").write_text(f'__version__ = "{version}"\n')
+
+        def button_row(self, title):
+            return next((r for r in self.widgets(Adw.ButtonRow) if r.get_title() == title), None)
+
+        def test_update_is_found_read_installed_and_started(self):
+            found = json.dumps([{"version": "99.1.0", "notes": "- **Faster** <b>&\u202e", "signed": True},
+                                {"version": "99.0.0", "notes": "Older news", "signed": True}])
+            folder = self.updatable(check=f"echo '{found}' > found.json", install="""printf '__version__ = "%s"\\n' $2 > ../signifer/__init__.py""")
+            log = folder / ".updates/log"
+            self.window.show_updates()
+            self.wait_for(lambda: self.sees("Not checked for updates yet"))
+            self.assertTrue(self.sees("GitHub sees your IP address"))
+            self.assertFalse(self.row("Check Automatically").get_active() or self.row("Install Automatically").get_active())
+            spin(300)
+            self.assertEqual(log.read_text(), "")  # nothing connects before the user asks
+            self.button_row("Check for Updates").emit("activated")
+            self.wait_for(lambda: self.sees("• Faster <b>&"))
+            self.assertTrue(self.sees("New in 99.0.0") and self.sees("Older news"))
+            self.button_row("Update to 99.1.0").emit("activated")
+            self.wait_for(lambda: self.button_row("Restart Signifer"))
+            self.assertEqual(log.read_text(), "check\ninstall 99.1.0\n")
+            self.assertIsNone(self.button_row("Update to 99.1.0"))
+            self.window.get_visible_dialog().close()
+            self.wait_for(lambda: self.sees("Signifer 99.1.0 is installed") and not self.window.get_visible_dialog())
+            self.addCleanup(setattr, app, "restarting", False)
+            self.button("Restart").emit("clicked")
+            self.wait_for(lambda: not self.window.get_mapped())
+            self.assertTrue(app.restarting)
+
+        def test_home_tells_what_the_timer_found_or_installed(self):
+            folder = self.updatable()
+            self.assertFalse(self.sees("is available"))
+            (folder / ".updates/found.json").write_text(json.dumps([{"version": "99.0.0", "notes": "", "signed": False}]))
+            self.window._looked = 0
+            self.wait_for(lambda: self.sees("Signifer 99.0.0 is available"))
+            self.button("See What’s New").emit("clicked")
+            self.wait_for(lambda: self.sees("has no signed download, so install it by hand"))
+            self.assertFalse([r for r in self.widgets(Adw.ButtonRow) if r.get_title().startswith("Update to")])
+            self.set_version(folder, "99.0.0")
+            self.window._looked = 0
+            self.wait_for(lambda: self.button_row("Restart Signifer"))
+
+        def test_failed_update_is_explained(self):
+            self.updatable(check="echo 'warning' >&2; echo 'No <network> & no luck' >&2; exit 1")
+            self.window.show_updates()
+            self.wait_for(lambda: self.button_row("Check for Updates"))
+            self.button_row("Check for Updates").emit("activated")
+            self.assertFalse(self.button_row("Check for Updates").get_sensitive())
+            self.wait_for(lambda: self.sees("No <network> & no luck"))
+            self.assertTrue(self.button_row("Check for Updates").get_sensitive())
+
+        def test_automatic_updates_are_a_choice(self):
+            folder = self.updatable()
+            wants = Path(GLib.get_user_config_dir()) / "systemd/user/timers.target.wants"
+            wants.mkdir(parents=True, exist_ok=True)
+            self.addCleanup((wants / update.TIMER).unlink, missing_ok=True)
+            fake = folder / "bin/systemctl"
+            fake.parent.mkdir()
+            fake.write_text(f'#!/bin/sh\ncase $2 in enable) touch "{wants}/$4";; disable) rm "{wants}/$4";; esac\n')
+            fake.chmod(0o755)
+            path = mock.patch.dict(os.environ, PATH=f"{fake.parent}:{os.environ['PATH']}")
+            path.start()
+            self.addCleanup(path.stop)
+            self.window.show_updates()
+            self.wait_for(lambda: self.sees("Install Automatically"))
+            daily, unattended = self.row("Check Automatically"), self.row("Install Automatically")
+            self.assertFalse(unattended.get_sensitive())
+            daily.set_active(True)
+            self.wait_for(unattended.get_sensitive)
+            self.assertTrue(daily.get_active() and not unattended.get_active())
+            unattended.set_active(True)
+            self.assertTrue((folder / ".updates/install").exists())
+            daily.set_active(False)
+            self.wait_for(daily.get_sensitive)
+            self.assertFalse(daily.get_active() or unattended.get_active() or (folder / ".updates/install").exists())
+            fake.write_text("#!/bin/sh\necho 'No systemd here' >&2\nexit 1\n")
+            daily.set_active(True)
+            self.wait_for(lambda: self.sees("No systemd here"))
+            self.assertFalse(daily.get_active())
+
+        def test_package_leaves_updates_to_the_system(self):
+            with mock.patch.object(update, "APP", Path("/usr/share/signifer")):
+                self.window.show_updates()
+                self.wait_for(lambda: self.sees("Your system’s package manager updates this copy"))
+                self.assertIsNone(self.button_row("Check for Updates"))
+                self.assertFalse(self.sees("Check Automatically"))
+
+        def test_outdated_helper_shows_its_command(self):
+            command = "sudo ~/.local/share/signifer/setup-advanced.sh"
+            self.assertFalse(self.sees(command))
+            with mock.patch.object(update, "outdated", lambda: [("The advanced settings helper", command)]):
+                self.window.updates.look()
+            self.assertTrue(self.sees("The advanced settings helper is out of date") and self.sees(command))
+            self.window.updates.look()
+            self.assertFalse(self.sees(command))
 
         def test_columns_go_below_each_other_in_a_narrow_window(self):
             self.open("performance")
@@ -1354,6 +1470,11 @@ if os.environ.get(INSIDE):
             self.assertEqual(segments([[0, 1], [1800, 2], [3601, 3]]), [[[0, 1], [1800, 2]], [[3601, 3]]])
             self.assertEqual(segments([]), [])
             self.assertEqual(len(segments([[0, 80], [36000, 79.5], [72000, 60]], steady=1.5)), 2)
+
+        def test_release_notes_are_plain_text(self):
+            self.assertEqual(plain("## New\r\n- **Logo:** see [this](https://example.org) `now`\n  * more\x00\u202e\n"),
+                             "New\n• Logo: see this now\n  • more")
+            self.assertLess(len(plain("[" * 10_000)), 10_001)
 
         def test_scene_ids_are_unique_and_valid(self):
             state = {"scenes": [{"id": "night"}, {"id": "night-2"}], "rules": [{"scene": "gone"}]}

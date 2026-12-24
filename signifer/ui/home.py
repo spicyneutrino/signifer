@@ -6,6 +6,7 @@ from gi.repository import Adw, Gtk, Pango
 from .automation import animation_names, matches, possible, summary
 from .pages import (ADVANCED, WHEN, Page, ValueCard, active_scene, battery_status, firmware_mode, group, match_rows,
                     mode_name, readings, show)
+from .updates import UpdateCard
 
 MOST_INSIGHTS = 2
 SMOOTH_HZ = 60  # lower rates save little and look rough
@@ -130,7 +131,7 @@ class HomePage(Page):
         self._cpu = ValueCard("CPU temperature", "power-profile-performance-symbolic")
         self._fan = ValueCard("Fan", "weather-windy-symbolic")
         self._gpu = ValueCard("NVIDIA graphics", "video-display-symbolic")
-        super().__init__(self._insight_group, self._rule_group, self._scenes_group,
+        super().__init__(UpdateCard(window), self._insight_group, self._rule_group, self._scenes_group,
                          readings(self._battery, self._power, self._cpu, self._fan, self._gpu, title="Now"))
 
     def update(self, state):

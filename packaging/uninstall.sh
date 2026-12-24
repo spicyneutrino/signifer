@@ -32,9 +32,14 @@ if $systemd && [[ -e $unit ]]; then
     fi
     systemctl --user disable --now signifer.service
 fi
-rm -rf "$app/signifer" "$app/tuned" "$app/typing" "$app/.staging" \
+if $systemd && [[ -e $data/systemd/user/signifer-update.timer ]]; then
+    systemctl --user disable --now signifer-update.timer
+    systemctl --user stop signifer-update.service
+fi
+rm -rf "$app/signifer" "$app/tuned" "$app/typing" "$app/.staging" "$app/.updates" \
     "$data/gnome-shell/extensions/signifer@spicyneutrino.github.io"
-rm -f "$unit" "$app"/{setup-cooling.sh,setup-advanced.sh,setup-typing.sh,signifer-helper} \
+rm -f "$unit" "$data"/systemd/user/signifer-update.{service,timer} \
+    "$data/systemd/timers/stamp-signifer-update.timer" "$app"/{setup-cooling.sh,setup-advanced.sh,setup-typing.sh,signifer-helper} \
     "$data/dbus-1/services/io.github.spicyneutrino.Signifer.Service.service" \
     "$data/applications/io.github.spicyneutrino.Signifer.desktop" \
     "$data/icons/hicolor/scalable/apps/io.github.spicyneutrino.Signifer.svg"
