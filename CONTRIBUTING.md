@@ -28,7 +28,8 @@ A pull request that follows all this can still be closed.
 [Development](README.md#development) explains how to run the tests and how to try the app with simulated hardware.
 Some rules are there to keep people and laptops safe:
 
-- Lighting must never flash more than three times a second. The tests check this.
+- Lighting must never flash more than three times a second. The tests check each animation and game, and the player
+  holds back anything that would add a fourth flash.
 - Never add a power limit or a keyboard message that you have not tried on that model.
 - The app makes no internet connections, and stores only what it needs.
 

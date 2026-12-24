@@ -18,7 +18,7 @@ class Animation:
     render: Callable[[float], Colors]
     start: Callable[[], None] = lambda: None  # called when it begins to run
     stop: Callable[[], None] = lambda: None  # called when it no longer runs
-    live: bool = False  # follows something other than time, so it keeps going while you are away
+    live: bool = False  # keeps going while you are away
     still: Colors | None = None  # shown while paused, instead of the last colors
     recolor: Callable[[ColorPair | Colors], "Animation"] | None = None  # the same with the colors in Animated
     # Given a change for single colors, the same render with each color changed before they mix.

@@ -1,5 +1,6 @@
 """Shows one lighting at a time and runs animations on the GLib main loop."""
 import time
+from collections import deque
 from collections.abc import Callable
 from dataclasses import replace
 
@@ -8,6 +9,43 @@ from gi.repository import GLib
 from ..model import Balance, Builtin, Colors, HardwareError
 from .animations import Animation
 from .keyboard import AS_IS, encode, matched
+
+
+MOST_CHANGES = 6  # in a second; a flash is a change up and one down
+CHANGE = 25.5  # of 255
+RETRY_MS = 50
+
+
+class Flashes:
+    """Refuses a picture that would add a fourth flash to the last second, whoever asks for it.
+
+    The animations and games keep to that by themselves. This is for what comes one after the other,
+    and for other programs."""
+
+    def __init__(self):
+        self._channels = [(0, None, None, deque(maxlen=MOST_CHANGES)) for _ in range(12)]  # direction, low, high, when
+
+    def allow(self, message: bytes, now: float) -> bool:
+        channels = []
+        for (direction, low, high, changes), value in zip(self._channels, message[5:17]):
+            value *= message[4] / 2  # the brightness of the keyboard itself
+            low, high = (value, value) if low is None else (min(low, value), max(high, value))
+            turned = 0
+            if direction != 1 and value - low >= CHANGE:
+                turned = 1
+            elif direction != -1 and high - value >= CHANGE:
+                turned = -1
+            if turned:
+                if len(changes) == MOST_CHANGES and now - changes[0] < 1:
+                    return False
+                direction, low, high = turned, value, value
+            channels.append((direction, low, high, turned))
+        for n, (direction, low, high, turned) in enumerate(channels):
+            changes = self._channels[n][3]
+            if turned:
+                changes.append(now)
+            self._channels[n] = direction, low, high, changes
+        return True
 
 
 class Player:
@@ -23,12 +61,14 @@ class Player:
         self._balance = AS_IS
         self._shown: Builtin | None = None  # what the keyboard last accepted, before the balance
         self._mixed: Callable[[float], Colors] | None = None  # the animation, mixed from balanced colors
+        self._flashes = Flashes()
+        self._late = 0  # the timer of a picture that waits, because it would flash too often now
         self.colors: Colors | None = None  # now on the keyboard; None when it runs an effect by itself
 
     def show(self, lighting: Builtin) -> None:
         # Send before stopping, so a refused change leaves the current animation running.
         message = encode(lighting, self._balance)
-        self._send(message)
+        self._put(message)
         self._last, self._shown = message, lighting
         self.colors = lighting.colors if lighting.effect == "static" else None
         self._stop()
@@ -41,8 +81,27 @@ class Player:
         if self._shown and self._timer is None:  # otherwise the next picture has it
             message = encode(self._shown, balance)
             if message != self._last:
-                self._send(message)
+                self._put(message)
                 self._last = message
+
+    def _put(self, message: bytes) -> None:
+        """Send it now, or once it no longer flashes too often. The newest picture wins."""
+        allowed = self._flashes.allow(message, time.monotonic())
+        if allowed:
+            self._send(message)
+        if self._late:
+            GLib.source_remove(self._late)
+        self._late = 0 if allowed else GLib.timeout_add(RETRY_MS, self._retry, message)
+
+    def _retry(self, message: bytes) -> bool:
+        if not self._flashes.allow(message, time.monotonic()):
+            return GLib.SOURCE_CONTINUE
+        self._late = 0
+        try:
+            self._send(message)
+        except HardwareError as error:
+            self._on_error(str(error))
+        return GLib.SOURCE_REMOVE
 
     def _mix(self) -> None:
         # Balancing the finished picture could add flashes, because a mix changes hue faster than its colors do.
@@ -94,7 +153,7 @@ class Player:
             frame = Builtin("static", colors(), brightness=self._brightness)
             message = encode(replace(frame, colors=balanced())) if balanced else encode(frame, self._balance)
             if message != self._last:
-                self._send(message)
+                self._put(message)
         except HardwareError as error:
             self._stop()
             self._animation = None

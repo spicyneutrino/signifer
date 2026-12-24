@@ -7,6 +7,7 @@ import time
 import unittest
 from array import array
 from pathlib import Path
+from unittest import mock
 
 from gi.repository import GLib
 
@@ -306,6 +307,15 @@ class MusicTest(unittest.TestCase):
         self.assertEqual(lights.paused, [])
         lights.set_condition("locked", True)
         self.assertEqual(lights.paused, ["locked"])
+
+    def test_the_others_pause_while_you_are_away(self):
+        sensors = mock.Mock(read=lambda: Reading(cpu_c=60, battery_pct=50))
+        for animation in (temperature(sensors), battery(sensors)):
+            with self.subTest(animation.id):
+                lights = Lights(Player([].append, self.fail), {animation.id: animation})
+                lights.set(Animated(animation.id))
+                lights.set_condition("idle", True)
+                self.assertEqual(lights.paused, ["idle"])
 
     def test_dead_recorder_shows_an_error_until_chosen_again(self):
         lights = self.lights(self.music("play(5)"))

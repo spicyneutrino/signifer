@@ -89,6 +89,25 @@ class PlayerTest(unittest.TestCase):
         self.player.set_balance(Balance(warmth=1))
         self.assertEqual(self.sent, [encode(RED)])
 
+    def test_nothing_flashes_more_than_three_times_a_second_whoever_asks(self):
+        for value in (0, 255) * 10:  # another program, ten times a second
+            self.player.show(Builtin("static", color(value)))
+            self.now += .1
+        self.assertEqual(self.reds()[:7], [0, 255, 0, 255, 0, 255, 0])
+        self.assertLess(len(self.sent), 17)
+        self.player.show(RED)
+        waiting = len(self.sent)
+        self.now += 1
+        self.run_loop(80)
+        self.assertEqual((self.reds()[-1], len(self.sent) - waiting <= 1), (255, True))  # the newest still arrives
+
+    def test_a_late_picture_the_keyboard_refuses_is_reported(self):
+        for value in (0, 255) * 4:
+            self.player.show(Builtin("static", color(value)))
+        self.broken, self.now = True, self.now + 1
+        self.run_loop(80)
+        self.assertEqual(self.errors, ["The keyboard is gone."])
+
     def test_unchanged_frames_are_not_sent(self):
         self.player.play(COUNTER, 2)
         self.run_loop()

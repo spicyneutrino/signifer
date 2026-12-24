@@ -111,12 +111,14 @@ class HelperTest(Files):
         laptop, working = Kernel(self.root), helper.Laptop._write
 
         def fail(self, limits):
-            working(self, {"ppt_pl1_spl": limits["ppt_pl1_spl"]})
-            raise OSError(16, "busy")
+            working(self, {name: value for name, value in limits.items() if name != "ppt_pl2_sppt"})
+            if "ppt_pl2_sppt" in limits:
+                raise OSError(16, "busy")
         laptop._write = fail.__get__(laptop)
         with self.assertRaises(OSError):
             laptop.run(["mode=custom", "ppt_pl1_spl=90"])
         self.assertEqual(self.read(self.profile), "performance")
+        self.assertEqual([self.read(self.limit(name)) for name in LIMITS], [str(LIMITS[name][0]) for name in LIMITS])
 
     def test_reset_restores_what_was_there_before(self):
         self.run_helper("mode=custom", "ppt_pl1_spl=90", "gpu_temp=80")

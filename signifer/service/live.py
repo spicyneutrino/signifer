@@ -49,7 +49,7 @@ def temperature(sensors, clock=time.monotonic) -> Animation:
         heat = 0 if shown is None else (shown - COLD_C) / (HOT_C - COLD_C)
         return (tuple(round(255 * c) for c in colorsys.hsv_to_rgb((1 - heat) * 2 / 3, 1, 1)),) * 4
 
-    return Animation("temperature", "Temperature", 10, render, live=True)
+    return Animation("temperature", "Temperature", 10, render)
 
 
 def battery(sensors, clock=time.monotonic) -> Animation:
@@ -67,7 +67,7 @@ def battery(sensors, clock=time.monotonic) -> Animation:
         color = [255 * c for c in colorsys.hsv_to_rgb(min(full, 3) / 9, 1, 1)]  # red when empty, green from 75%
         glow = .15 + .15 * math.sin(now * 2) if reading.charging else 0
         return colors([c * max(min(full - z, 1), glow if z <= full < z + 1 else 0) for c in color] for z in range(4))
-    return Animation("battery", "Battery Gauge", 10, render, live=True)
+    return Animation("battery", "Battery Gauge", 10, render)
 
 
 def music(clock=time.monotonic, command=RECORD) -> Animation:

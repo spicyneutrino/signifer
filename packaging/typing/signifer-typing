@@ -40,13 +40,16 @@ def follow(listener: socket.socket, root: Path = Path("/"), clock=time.monotonic
     """Returns when the last listener hangs up or a keyboard goes away."""
     listener.setblocking(False)
     files = [os.open(path, os.O_RDONLY | os.O_NONBLOCK) for path in keyboards(root)]
+    if not files:  # hang up on the app, or systemd would start this again and again for it
+        listener.accept()[0].close()
+        return
     poll, clients = select.poll(), {}
     for fd in (listener.fileno(), *files):
         poll.register(fd, select.POLLIN)
     # One limit for everyone, and silence at first, so connecting again or twice reveals nothing more.
     recent, sent = deque(maxlen=SPEEDS[-1]), clock()
     try:
-        while files:
+        while True:
             for fd, what in poll.poll():
                 if fd == listener.fileno():
                     client = listener.accept()[0]
