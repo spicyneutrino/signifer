@@ -11,6 +11,7 @@ These parts matter most:
 - `packaging/signifer-helper`, which runs as root after your password
 - `packaging/typing`, which reads the keyboard for lighting that follows typing
 - the `setup-*.sh` scripts, which install both
+- `signifer/update.py`, which downloads and installs new versions
 
 Other programs in your own account can control Signifer and read its settings. That is known, and
 [explained in the README](README.md#privacy-and-access).

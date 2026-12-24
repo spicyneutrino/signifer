@@ -24,6 +24,11 @@ app=$data/signifer
 unit=$data/systemd/user/signifer.service
 command=$HOME/.local/bin/signifer
 
+# Shared with install.sh and the updater, which looks again whether this copy exists once it has the lock.
+mkdir -p "$data"
+exec {lock}<"$data"
+flock -w 180 "$lock" || { echo "uninstall.sh: an installation or update is still running" >&2; exit 1; }
+
 # Whether the settings say what to give back. Also if they cannot be read, because then they may.
 owed() {
     ! /usr/bin/python3 -I - "$config/signifer/config.json" 2>/dev/null <<'EOP'
@@ -47,12 +52,17 @@ if $systemd && [[ -e $unit ]]; then
     fi
     systemctl --user disable --now signifer.service
 fi
+if $systemd && [[ -e $data/systemd/user/signifer-update.timer ]]; then
+    systemctl --user disable --now signifer-update.timer
+    systemctl --user stop signifer-update.service
+fi
 if owed; then
     restored=false
 fi
-rm -rf "$app/signifer" "$app/tuned" "$app/typing" "$app/.staging" \
+rm -rf "$app/signifer" "$app/tuned" "$app/typing" "$app/.staging" "$app/.updates" \
     "$data/gnome-shell/extensions/signifer@spicyneutrino.github.io"
-rm -f "$unit" "$app"/{setup-cooling.sh,setup-advanced.sh,setup-typing.sh,signifer-helper} \
+rm -f "$unit" "$data"/systemd/user/signifer-update.{service,timer} \
+    "$data/systemd/timers/stamp-signifer-update.timer" "$app"/{setup-cooling.sh,setup-advanced.sh,setup-typing.sh,signifer-helper} \
     "$data/dbus-1/services/io.github.spicyneutrino.Signifer.Service.service" \
     "$data/applications/io.github.spicyneutrino.Signifer.desktop" \
     "$data/metainfo/io.github.spicyneutrino.Signifer.metainfo.xml" \

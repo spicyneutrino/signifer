@@ -11,9 +11,11 @@ from .home import HomePage
 from .keyboard import KeyboardPage
 from .pages import BatteryPage, PerformancePage, TwoColumnPage
 from .play import GAMES
+from .updates import UpdateDialog, Updates
 
 REFRESH_SECONDS = 2
 HISTORY_SECONDS = 60
+LOOK_SECONDS = 60
 SETTLE_MS = 250
 SHORTCUTS_DIALOG = hasattr(Adw, "ShortcutsDialog")  # new in libadwaita 1.8
 WEBSITE = "https://github.com/spicyneutrino/signifer"
@@ -48,7 +50,7 @@ class Window(Adw.ApplicationWindow):
         self._style_signal = style.connect("notify::high-contrast", self._contrast_changed)
         self._contrast_changed(style)
         for name, act in (("close-top", self._close_top), ("page", self._go_to_page), ("play", self._play),
-                          ("shortcuts", self._show_shortcuts), ("about", self._show_about)):
+                          ("shortcuts", self._show_shortcuts), ("updates", self.show_updates), ("about", self._show_about)):
             action = Gio.SimpleAction.new(name, GLib.VariantType("s") if name in ("page", "play") else None)
             action.connect("activate", act)
             self.add_action(action)
@@ -62,6 +64,8 @@ class Window(Adw.ApplicationWindow):
         self._fetching = self._fetch_again = False
         self._timer = 0
         self._history_timer = 0
+        self.updates = Updates()
+        self._looked = GLib.get_monotonic_time()
 
         self._pages = {
             "home": (HomePage(self), "Home", "user-home-symbolic"),
@@ -98,6 +102,7 @@ class Window(Adw.ApplicationWindow):
         menu.append_submenu("_Play", games)
         if SHORTCUTS_DIALOG:
             menu.append("_Keyboard Shortcuts", "win.shortcuts")
+        menu.append("_Updates", "win.updates")
         menu.append("_About Signifer", "win.about")
         self._header.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", tooltip_text="Main Menu", primary=True,
                                              menu_model=menu))
@@ -171,6 +176,16 @@ class Window(Adw.ApplicationWindow):
             dialog.add(section)
         dialog.present(self)
 
+    def show_updates(self, *_):
+        if not self.get_visible_dialog():
+            UpdateDialog(self).present(self)
+
+    def restart(self):
+        self.get_application().restarting = True
+        for dialog in self.get_dialogs():
+            dialog.force_close()
+        self.close()
+
     def _show_about(self, *_):
         if not self.get_visible_dialog():
             ready = self._stack.get_visible_child_name() == "ready"
@@ -205,6 +220,9 @@ class Window(Adw.ApplicationWindow):
             self.state = state
             self._render()
             self._show("ready")
+            if GLib.get_monotonic_time() - self._looked > LOOK_SECONDS * 1_000_000:
+                self._looked = GLib.get_monotonic_time()
+                self.updates.look()  # the timer may have found or installed a new version
         self._client.get_state(done)
         return GLib.SOURCE_CONTINUE
 

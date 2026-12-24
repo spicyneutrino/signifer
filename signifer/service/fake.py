@@ -95,6 +95,8 @@ class FakeGames:
 
 
 class FakeAdvanced:
+    busy = False
+
     def __init__(self):
         self.values = {"supported": True, "available": True, "mode": None,
                        "fast_charging": False, "fn_lock": True, "usb_charging": True,

@@ -19,7 +19,7 @@ jobs:
         run: >
           dnf -y install --setopt=minrate=500k --setopt=timeout=10
           --setopt=install_weak_deps=False python3-gobject gobject-introspection gtk4 libadwaita
-          dbus-daemon systemd util-linux
+          dbus-daemon systemd util-linux openssh openssl git-core
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

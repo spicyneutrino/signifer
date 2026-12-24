@@ -202,8 +202,10 @@ class AdvancedTest(Files):
         """Runs a stand-in for pkexec and the helper, and returns the error."""
         service, result = advanced.Advanced(self.root, ("/usr/bin/bash", "-c", script, "bash")), []
         service.change(data, result.append)
+        self.assertTrue(service.busy)
         while not result:
             GLib.MainContext.default().iteration(True)
+        self.assertFalse(service.busy)
         return result[0]
 
     def test_state(self):
