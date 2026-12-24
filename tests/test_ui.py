@@ -22,7 +22,7 @@ BUS_CONFIG = """<busconfig><type>session</type><listen>unix:tmpdir=/tmp</listen>
 </busconfig>"""
 
 
-PARTS = 4  # sessions that share the tests and run at the same time
+PARTS = min(os.process_cpu_count(), 8)  # sessions that share the tests and run at the same time
 
 
 @unittest.skipIf(os.environ.get(INSIDE), "already inside the private session")
