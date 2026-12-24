@@ -278,6 +278,20 @@ class CoolingTest(unittest.TestCase):
         self.assertEqual((len(results), laptop.tuned), (1, "balanced"))
         self.assertIn("still changing", results[0])
 
+    def test_a_mode_held_for_a_while_does_not_pause_cooling(self):
+        laptop = self.at(None)
+        laptop.holds, laptop.lasting_profile = True, "performance"  # GNOME's low battery saver
+        laptop.pick("power-saver")
+        laptop.run(20)
+        self.assertFalse(laptop.cooling.state()["paused"])
+        laptop.holds, laptop.lasting_profile = False, None
+        laptop.pick("performance")
+        laptop.run(20)
+        self.assertEqual((laptop.cooling.state()["paused"], laptop.cooling.base), (False, "performance"))
+        laptop.pick("balanced")  # with Fn+Q
+        laptop.run(20)
+        self.assertTrue(laptop.cooling.state()["paused"])
+
     def test_picking_elsewhere_while_a_switch_is_pending(self):
         laptop = self.laptop(temperature=88)
         laptop.delay = 10
