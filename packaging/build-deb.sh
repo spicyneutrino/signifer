@@ -25,7 +25,7 @@ cat > "$root/DEBIAN/control" <<CONTROL
 Package: signifer
 Version: $version
 Architecture: all
-Maintainer: spicyneutrino <107169289+spicyneutrino@users.noreply.github.com>
+Maintainer: spicyneutrino <spicyneutrino.dev@proton.me>
 Installed-Size: $(du -sk --exclude=DEBIAN "$root" | cut -f1)
 Depends: python3 (>= 3.13), python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1 (>= 1.7), librsvg2-common, hicolor-icon-theme, dbus-user-session, udev
 Recommends: pipewire-bin
