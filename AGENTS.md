@@ -46,7 +46,7 @@ whether the command and scenes need it too.
 ## Check your work
 
 ```sh
-/usr/bin/python3 -m unittest                      # everything, about 4 minutes
+/usr/bin/python3 -m unittest                      # everything, about 3 minutes
 /usr/bin/python3 -m unittest tests.test_cooling   # one file
 ```
 
