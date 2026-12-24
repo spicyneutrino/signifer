@@ -299,8 +299,8 @@ repository. Its public half is `KEY` in [update.py](signifer/update.py).
    packaging/release.sh /path/to/private-key /tmp
    ```
 
-3. Write what changed in a file, for people to read in the window. It shows plain text, lists and bold words. Then
-   publish both files together with the release:
+3. Write what changed in a file. The window shows it as plain text, without the signs for headings, bold and links.
+   Then publish both files together with the release:
 
    ```sh
    gh release create vX.Y.Z --target "$(git rev-parse HEAD)" --title "Signifer X.Y.Z" --notes-file notes.md \
@@ -319,9 +319,9 @@ even the installed version. A copy from a package never connects.
 
 - **What runs:** the window and the background service run as you, not as root. Advanced settings use a small root
   helper that runs once for each change, after your password.
-- **What it stores:** the result of the last update check, in `~/.local/share/signifer`. Also your settings, scenes, rules and animations, and when your last 14 longer sleeps on battery began
+- **What it stores:** your settings, scenes, rules and animations, and when your last 14 longer sleeps on battery began
   and ended. They are in `~/.config/signifer`, in a file only your account can read. `packaging/uninstall.sh --purge`
-  deletes them.
+  deletes them. The result of the last update check is in `~/.local/share/signifer`, until you uninstall.
 - **What it looks at:** hardware readings, and whether the screen is locked or you are away. With a game rule, it looks
   for running Steam games. While the NVIDIA GPU is awake, it can list your apps that have it open. It saves neither.
 - **Music** lighting listens to what the laptop plays, not the microphone, and saves nothing.
