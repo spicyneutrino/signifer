@@ -64,7 +64,7 @@ if os.environ.get(INSIDE):
     from signifer.ui.games import ZONE_KEYS
     from signifer.ui.home import Heat, SceneCard, insights
     from signifer.ui.keyboard import look, rgba
-    from signifer.ui.pages import cooling_status, sleep_texts, time_left
+    from signifer.ui.pages import cooling_status, mode_reason, sleep_texts, time_left
     from signifer.ui.window import Window
 
     RED = {"kind": "builtin", "effect": "breath", "colors": [[255, 0, 0]] * 4, "speed": 1, "brightness": 2}
@@ -512,6 +512,24 @@ if os.environ.get(INSIDE):
             self.wait_for(lambda: places()[0].get_x() == places()[1].get_x())
             self.assertGreater(places()[1].get_y(), modes.get_y())
 
+        def test_mode_in_use_says_why_it_differs(self):
+            self.assertEqual(mode_reason(self.window.state), "")
+            self.service.controller.set_cooling(True)
+            self.service.power.tuned = "signifer-hot"
+            self.service.changed()
+            self.open("performance")
+            self.wait_for(lambda: "Smart Cooling" in self.row("Mode in use").get_subtitle())
+            state = self.window.state
+            self.assertIn("Advanced Settings", mode_reason({
+                "cooling": {"level": None}, "reading": {**state["reading"], "firmware_profile": "max-power"}}))
+
+        def test_about_has_the_report(self):
+            self.press_keys("win.about")
+            self.wait_for(self.window.get_visible_dialog)
+            about = self.window.get_visible_dialog()
+            self.assertIn("Keyboard Signifer can light: found", about.get_debug_info())
+            about.force_close()
+
         def test_main_menu_items_open_their_dialogs(self):
             for action in ("win.about", "win.shortcuts")[:1 + hasattr(Adw, "ShortcutsDialog")]:
                 self.press_keys(action)
@@ -755,6 +773,18 @@ if os.environ.get(INSIDE):
         def test_active_rule_is_explained(self):
             self.set_rules({"trigger": "battery", "scene": "travel"})
             self.wait_for(lambda: self.sees("Travel is on because the laptop is on battery"))
+            reason = "Set by Travel, because the laptop is on battery"
+            self.open("performance")
+            self.assertEqual(self.window._pages["performance"][0]._modes_group.get_description(), reason)
+            self.assertEqual(self.row("Refresh rate").get_subtitle(), reason)
+            self.open("keyboard")
+            self.assertEqual(self.row("Backlight").get_subtitle(), reason)
+            self.open("battery")  # Travel leaves the charge limit alone
+            self.assertIn("Stops before full", self.row("Limit Charging").get_subtitle())
+            self.open("performance")
+            self.mode("Performance").set_active(True)
+            self.wait_for(lambda: not self.window._pages["performance"][0]._modes_group.get_description())
+            self.assertEqual(self.row("Refresh rate").get_subtitle(), reason)
             self.open("automation")
             self.assertTrue(self.sees("Active now"))
             self.set_rules()

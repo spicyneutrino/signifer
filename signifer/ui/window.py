@@ -1,7 +1,9 @@
 """The window: keeps its pages in step with the service, and sends the user's choices."""
 from gi.repository import Adw, Gio, GLib, Gtk
 
+from .. import __version__
 from ..bus import APP_ID, Client
+from ..report import report
 from .advanced import AdvancedDialog
 from .animations import AnimationDialog
 from .automation import AutomationPage
@@ -148,10 +150,15 @@ class Window(Adw.ApplicationWindow):
 
     def _show_about(self, *_):
         if not self.get_visible_dialog():
-            Adw.AboutDialog(application_name="Signifer", application_icon=APP_ID, developer_name="spicyneutrino",
-                            comments="Controls for Lenovo Legion laptops. Not made, supported or endorsed by Lenovo.",
-                            website=WEBSITE, issue_url=f"{WEBSITE}/issues/new?template=problem.yml",
-                            copyright="© 2026 spicyneutrino", license_type=Gtk.License.GPL_3_0_ONLY).present(self)
+            ready = self._stack.get_visible_child_name() == "ready"
+            about = Adw.AboutDialog(
+                application_name="Signifer", application_icon=APP_ID, developer_name="spicyneutrino", version=__version__,
+                comments="Controls for Lenovo Legion laptops. Not made, supported or endorsed by Lenovo.",
+                website=WEBSITE, issue_url=f"{WEBSITE}/issues/new?template=problem.yml",
+                copyright="© 2026 spicyneutrino", license_type=Gtk.License.GPL_3_0_ONLY,
+                debug_info=report(self.state if ready else None), debug_info_filename="signifer-report.txt")
+            about.add_link("Tell Us How Your Laptop Works", f"{WEBSITE}/issues/new?template=laptop.yml")
+            about.present(self)
 
     # Showing what the service reports
 
@@ -323,7 +330,8 @@ class Window(Adw.ApplicationWindow):
         if self._updating:
             return
         self._generation += 1
-        self.state = {**self.state, "lighting": lighting, "paused": []}
+        self._choose("lighting", lighting)
+        self.state["paused"] = []
         if lighting["kind"] != "off":
             self.state["last_lit"] = lighting
         self._render()
@@ -342,10 +350,14 @@ class Window(Adw.ApplicationWindow):
             GLib.source_remove(self._settling)
             self._send_lighting()
 
+    def _choose(self, name, value):
+        """The user's own choice, so a rule no longer holds it."""
+        self.state = {**self.state, name: value, "held": [other for other in self.state["held"] if other != name]}
+
     def _send_value(self, name, method, value):
         """Remember the choice, because another one can draw the window again before the service has finished."""
         if not self._updating:
-            self.state = {**self.state, name: value}
+            self._choose(name, value)
             self._send(method, value)
 
     def _send_list(self, name, method, value, finished=None):

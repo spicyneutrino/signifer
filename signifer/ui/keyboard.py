@@ -3,7 +3,7 @@ from gi.repository import Adw, Gdk, GLib, Graphene, Gsk, Gtk, Pango
 
 from ..model import BRIGHTNESS, MY_COLORS
 from .games import KEYS, UNITS, start, zone as zone_of
-from .pages import Page, add_button, group, match_rows
+from .pages import Page, add_button, group, match_rows, set_by
 from .previews import preview
 
 MINE = "ripple-own"  # the animation with the user's own two colors
@@ -348,7 +348,7 @@ class KeyboardPage(Page):
         self._animations_group = group(self._animations, title="Animations", header_suffix=new)
         self._live = self._gallery()
 
-        self._match = Adw.ExpanderRow(title="Match Screen Colors", show_enable_switch=True, subtitle=(
+        self._match = Adw.ExpanderRow(title="Keyboard Color Calibration", show_enable_switch=True, subtitle=(
             "The keyboard’s blue light is weak, so white looks yellow without this"))
         self._match.connect("notify::enable-expansion", self._balance_chosen)
         self._balance, self._showing_white, self._loading = {}, 0, False
@@ -406,7 +406,7 @@ class KeyboardPage(Page):
             self._one_color.set_active(False)
 
         self._on.set_active(kind != "off")
-        self._on.set_subtitle("" if state["lighting"] else "Not set by this app yet")
+        self._on.set_subtitle((set_by(state, "lighting") or "") if state["lighting"] else "Not set by this app yet")
         self._one_color.set_visible(effect in COLORED)
         self._colors.set_visible(effect in COLORED)
         self._speed_row.set_visible(kind == "builtin" and effect != "static")

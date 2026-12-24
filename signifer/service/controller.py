@@ -127,6 +127,7 @@ class Controller:
             "scenes": [scene_to_dict(self._with_rate(scene)) for scene in settings.scenes],
             "rules": [asdict(rule) for rule in settings.rules],
             "active_rule": self._active_rule,
+            "held": self._automation.holds() if self._active_rule else [],
             "alerts": list(settings.alerts),
             "gpu_users": self._gpu_users_now(reading.gpu_awake),
             "errors": errors,

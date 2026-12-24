@@ -40,6 +40,13 @@ class Automation:
             self._refresh_again(scene)
         return winner and winner.trigger
 
+    def holds(self) -> list[str]:
+        """The names of the values that are still as the rule set them."""
+        if not self.held:
+            return []
+        applied, now = self.held[0], self._current()
+        return [name for name in _VALUES if None is not getattr(applied, name) == getattr(now, name)]
+
     def claim(self, **values) -> None:
         """The user chose these values, so they stay when the rule ends."""
         if self.held:

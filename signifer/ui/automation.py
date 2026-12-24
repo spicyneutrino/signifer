@@ -16,9 +16,6 @@ RULES = {"game": ("A game is running", "Steam games, and games that use GameMode
          "time": ("Time of day", "Can run past midnight"),
          "battery": ("On battery", "While the charger is unplugged"),
          "ac": ("Plugged in", "While the charger is connected")}
-WHEN = {"game": "a game is running", "battery_below": "the battery went below {percent}%",
-        "time": "it is between {start} and {end}", "battery": "the laptop is on battery",
-        "ac": "the charger is connected"}
 LIMITS = {"ppt_pl1_spl": "CPU {} W", "ppt_pl2_sppt": "CPU bursts {} W", "cpu_temp": "CPU {} °C",
           "gpu_nv_ctgp": "GPU {} W", "gpu_temp": "GPU {} °C"}
 ALERTS = {"low_battery": ("Low Battery", "Breathing red from 15%, until above 20% or plugged in"),
@@ -68,12 +65,6 @@ def matches(scene: dict, state: dict) -> bool:
     if lighting and lighting.get("id") == AUTO and "colors" not in lighting and state["lighting"]:
         state = state | {"lighting": {k: v for k, v in state["lighting"].items() if k != "colors"}}
     return bool(named) and all(scene[name] == state[name] for name in named)
-
-
-def active_scene(state: dict) -> tuple[dict | None, dict | None]:
-    """The active rule and its scene."""
-    rule = next((r for r in state["rules"] if r["trigger"] == state["active_rule"]), None)
-    return rule, rule and next((s for s in state["scenes"] if s["id"] == rule["scene"]), None)
 
 
 def new_id(name: str, state: dict) -> str:

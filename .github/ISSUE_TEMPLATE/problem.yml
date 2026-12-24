@@ -1,5 +1,5 @@
 name: Report a problem
-description: Something does not work, or you tried Signifer on another laptop
+description: Something does not work
 labels: [bug]
 body:
   - type: markdown

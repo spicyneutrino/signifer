@@ -117,6 +117,18 @@ class AutomationTest(unittest.TestCase):
         self.assertIsNone(self.see(GAME, scenes=[], game=True))
         self.has()
 
+    def test_holds_what_the_rule_set_until_the_user_changes_it(self):
+        self.assertEqual(self.automation.holds(), [])
+        self.see(LOW, battery_pct=10)
+        self.assertEqual(self.automation.holds(), ["profile"])  # Quiet names nothing else
+        self.see(GAME, LOW, battery_pct=10, game=True)
+        self.assertEqual(self.automation.holds(), ["profile", "refresh_hz", "lighting"])
+        self.automation.claim(profile="performance")  # the same value, but now the user's own
+        self.laptop.values["refresh_hz"] = 60  # changed in GNOME's settings
+        self.assertEqual(self.automation.holds(), ["lighting"])
+        self.see(GAME, LOW)
+        self.assertEqual(self.automation.holds(), [])
+
     def test_deleting_the_active_scene_returns_the_users_values(self):
         self.see(GAME, game=True)
         self.assertIsNone(self.see(GAME, scenes=[TRAVEL], game=True))

@@ -26,10 +26,10 @@ one has only four lights, so each shows a mix of what is on its keys. **Light Ch
 press any key in the part that lights up before the light fades. Your lighting comes back when you close the game. If you never
 chose one in Signifer, the keyboard turns plain white, because the app cannot read what it showed before.
 
-The keyboard's blue light is weak, so plain white looks yellow and orange leans to yellow. **Match Screen Colors**
-corrects that, and is on from the start. White is then less bright. No two keyboards are quite alike, so you can
-adjust it. It cannot change the colors of Color Cycle and the two waves, because the keyboard makes those itself.
-The first values come from [Keyboard Konf](https://github.com/addVICEdev/Keyboard-Konf), found by eye on another 83DG.
+The keyboard's blue light is weak, so plain white looks yellow and orange leans to yellow. **Keyboard Color
+Calibration** corrects that, and is on from the start. White is then less bright. No two keyboards are quite alike,
+so you can adjust it. It cannot change the colors of Color Cycle and the two waves, because the keyboard makes those
+itself. The first values come from [Keyboard Konf](https://github.com/addVICEdev/Keyboard-Konf), found by eye on another 83DG.
 
 Animations pause while the laptop is on battery, idle or locked. You can turn off the battery pause, and Music keeps
 going while the laptop is idle.
@@ -49,7 +49,7 @@ cat /sys/class/dmi/id/product_name
 ```
 
 On other Legion, LOQ and IdeaPad Gaming laptops the app shows what it finds and says what is missing. Nobody has
-tried it on one yet, so [reports are welcome](https://github.com/spicyneutrino/signifer/issues/new?template=problem.yml).
+tried it on one yet, so [reports are welcome](https://github.com/spicyneutrino/signifer/issues/new?template=laptop.yml).
 
 | Part | What it needs |
 |---|---|
@@ -101,6 +101,7 @@ signifer scene gaming       # apply one, by its id or name
 signifer mode performance   # or balanced, or power-saver
 signifer light toggle       # or on, or off
 signifer cooling on         # or off
+signifer report             # what this laptop has and what Signifer found, to share
 ```
 
 For example, to switch the keyboard light with a key: open **Settings > Keyboard > View and Customize

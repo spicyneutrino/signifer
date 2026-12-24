@@ -1,0 +1,30 @@
+name: Tell us how your laptop works
+description: You tried Signifer on a laptop, and want to say what works and what does not
+title: "Laptop: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. "Everything works" is as useful as a problem. Reports are public, so please leave out serial
+        numbers, email addresses and anything else about you.
+  - type: textarea
+    id: report
+    attributes:
+      label: Compatibility report
+      description: |
+        In the app: **Main Menu > About Signifer > Troubleshooting > Debugging Information**, then copy the text.
+        Or run `signifer report` in a terminal. It has no names or serial numbers in it.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: works
+    attributes:
+      label: What works?
+      description: Only what you tried and saw. For example, the keyboard changed color, or the battery stopped at 80%.
+    validations:
+      required: true
+  - type: textarea
+    id: broken
+    attributes:
+      label: What does not work, or looks wrong?
