@@ -228,7 +228,8 @@ sudo packaging/setup-advanced.sh
 
 Each change asks for your password. The helper accepts only these settings, and only values the laptop
 allows. Max Power and your own limits need the charger, and end when you unplug or choose a normal power
-mode. **Reset Everything Here** in the window puts all of them back.
+mode. A rule leaves them on, and sets only the rest of its scene.
+**Reset Everything Here** in the window puts all of them back.
 
 A scene can include your CPU and GPU limits. Set them in Advanced Settings, then edit the scene and turn on
 **Use My CPU and GPU Limits**. When you pick the scene, it asks for your password, unless those limits are already

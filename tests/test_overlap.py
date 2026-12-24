@@ -188,6 +188,96 @@ class OverlapTest(ControllerCase):
         self.game(False)
         self.assertEqual(self.advanced.values["mode"], "max-power")
 
+    def with_max_power(self, rules=(GAMING,)):
+        """Max Power over the user's own Balanced. Another mode ends it, as on the laptop."""
+        c = self.started()
+        c.set_rules(list(rules))
+        c.set_advanced({"mode": "max-power"}, self.assertIsNone)
+        self.read(firmware_profile="max-power")
+        self.asked, real = [], self.power.set_profile
+
+        def set_profile(profile, done):
+            self.asked.append(profile)
+            self.read(on_ac=self.sensors.read().on_ac, firmware_profile={"power-saver": "low-power"}.get(profile, profile))
+            real(profile, done)
+        self.power.set_profile = set_profile
+        return c
+
+    def unplug(self, c, on_battery=True):
+        self.read(on_ac=not on_battery, firmware_profile=self.sensors.read().firmware_profile)
+        c.set_condition("battery", on_battery)
+
+    def test_rule_leaves_max_power_and_sets_the_rest(self):
+        for restart in (False, True):
+            with self.subTest(restart=restart):
+                self.setUp()
+                c = self.with_max_power()
+                c.set_lighting(RED)
+                self.game(True)
+                self.assertEqual(c.state()["lighting"], AURORA)
+                self.assertNotIn("profile", c.state()["held"])
+                if restart:
+                    c = self.started()
+                    self.assertEqual(c.state()["active_rule"], "game")
+                self.game(False)
+                c.tick()
+                self.assertEqual(lighting_from_dict(c.state()["lighting"]), lighting_from_dict(RED))
+                self.assertEqual((self.asked, json.loads(self.path.read_text())["held"]), ([], None))
+                self.unplug(c)
+                self.assertEqual(self.asked, ["balanced"])
+
+    def test_unplugging_during_a_game_ends_max_power(self):
+        c = self.with_max_power()
+        self.game(True)
+        self.unplug(c)
+        c.tick()
+        self.game(False)
+        c.tick()
+        self.assertEqual(self.asked, ["balanced"])
+
+    def test_battery_rule_replaces_max_power(self):
+        c = self.with_max_power([{"trigger": "battery", "scene": "travel"}])
+        self.unplug(c)
+        self.assertEqual((self.power.profile, "profile" in c.state()["held"]), ("power-saver", True))
+        self.unplug(c, False)
+        self.assertEqual(self.power.profile, "balanced")
+
+    def test_mode_picked_after_max_power_lets_the_rule_set_its_own(self):
+        c = self.with_max_power()
+        slow = Slow(self.power, "set_profile")
+        c.set_profile("power-saver", self.assertIsNone)
+        self.game(True)
+        slow.finish()
+        self.assertEqual(self.power.profile, "performance")
+        self.game(False)
+        slow.finish()
+        self.assertEqual(self.power.profile, "power-saver")
+
+    def test_users_mode_is_remembered_when_a_rule_leaves_max_power(self):
+        c = self.started()
+        c.set_rules([{"trigger": "ac", "scene": "gaming"}, {"trigger": "game", "scene": "travel"}])
+        self.assertEqual(self.power.profile, "performance")
+        c.set_advanced({"mode": "max-power"}, self.assertIsNone)
+        self.read(firmware_profile="max-power")
+        self.game(True)
+        c.set_advanced({"mode": "custom", "limits": {}}, self.assertIsNone)
+        self.read(firmware_profile="custom")
+        self.unplug(c)
+        self.assertEqual(self.power.profile, "balanced")
+
+    def test_scene_picked_by_hand_ends_max_power_during_a_rule(self):
+        c = self.with_max_power()
+        self.game(True)
+        c.apply_scene("gaming", self.assertIsNone)
+        self.assertEqual(self.asked, ["performance"])
+
+    def test_restore_during_a_rule_leaves_max_power(self):
+        c = self.with_max_power()
+        c.set_lighting(RED)
+        self.game(True)
+        c.restore(self.assertIsNone)
+        self.assertEqual((self.asked, lighting_from_dict(c.state()["lighting"])), ([], lighting_from_dict(RED)))
+
     def test_users_own_mode_returns_when_max_power_from_a_rule_ends(self):
         for ends in ("before", "after", "with the charger"):
             with self.subTest(ends):

@@ -23,6 +23,8 @@ PATH = "/io/github/spicyneutrino/Signifer/Service"
 #   "scenes": [{scene}], "rules": [{rule}], "active_rule": trigger|null,
 #   "held": ["profile"|"refresh_hz"|"lighting"|"charge_limit"; what the active rule set, and gives back when it ends],
 #     without a value that anyone has changed since, even if it is set back; missing from a service older than 0.1.2,
+#   "mode_holder": str|null, the program that holds "profile" for a while through power-profiles-daemon;
+#     missing from 0.2.0 and older,
 #   "charge_limit_pct": int|null, where charging stops with the limit on; null also from a service older than 0.2.0,
 #   "limited_scenes": [ids of the scenes whose own CPU and GPU limits are in use],
 #     missing from a service older than 0.2.0,

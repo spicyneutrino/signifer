@@ -142,6 +142,7 @@ class Controller:
             "reading": asdict(reading),
             "profile": self._cooling.base,
             "profiles": self._power.profiles,
+            "mode_holder": self._power.holder,
             "charge_limit": self._charge_limit(),
             "charge_limit_pct": self._power.charge_limit_pct or self._usual_limit_pct,
             "charge_full_once": settings.charge_full_once,
@@ -443,7 +444,7 @@ class Controller:
             if value is None:
                 continue
             waiting += 1
-            in_place = (self._has_mode(value, by_user) or by_user and scene.limits and self._has_limits(scene.limits)
+            in_place = (self._has_mode(value) or by_user and scene.limits and self._has_limits(scene.limits)
                         ) if name == "profile" else value == getattr(now, name)
             if in_place:
                 wrap(name, value, finish)(None)
@@ -462,13 +463,11 @@ class Controller:
             self._save()
         finish(problem)
 
-    def _has_mode(self, profile: str, by_user: bool) -> bool:
+    def _has_mode(self, profile: str) -> bool:
         if coming := self._pending.get("profile") or self._cooling.coming:
             return coming == profile
         # A missed Fn+Q leaves the firmware in another mode. Cooling does so on purpose.
         firmware = self._sensors.read().firmware_profile
-        if firmware in MODES and not by_user:
-            firmware = None  # a game that starts must not end the Max Power it was turned on for
         return self._cooling.base == profile and (
             firmware is None or FIRMWARE.get(firmware) == profile or bool(self._cooling.state()["level"]))
 
@@ -586,9 +585,14 @@ class Controller:
         before = self._active_rule, self._lights.error
         # Automation compares these with what is set, so they need the same colors and rate.
         # A rule takes the colors from the user's own lighting, not from what another rule shows.
-        # It leaves out the limits, because they need a password.
+        # It leaves out the limits, because they need a password, and the mode while Max Power or Custom is on,
+        # because only a password brings those back.
         own = self._automation.held and self._automation.held[1].lighting
-        scenes = [replace(self._with_rate(scene), lighting=self._with_colors(scene.lighting, own), limits=None)
+        without = {"limits": None}
+        if (reading.firmware_profile in MODES and self._on_ac(reading) is not False
+                and not (self._pending.get("profile") or self._cooling.coming)):
+            without["profile"] = None
+        scenes = [replace(self._with_rate(scene), lighting=self._with_colors(scene.lighting, own), **without)
                   for scene in self._settings.scenes]
         if not self._cooling.held_off:  # a rule that ends must not replace the mode that waits for a password
             self._active_rule = self._automation.update(self._settings.rules, scenes, {

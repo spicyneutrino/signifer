@@ -7,6 +7,7 @@ from pathlib import Path
 from gi.repository import Gio, GLib
 
 from ..model import PROFILES
+from .gpu import app_name
 
 PPD = ("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles", "net.hadess.PowerProfiles")
 TUNED = ("com.redhat.tuned", "/Tuned", "com.redhat.tuned.control")
@@ -49,6 +50,7 @@ class Power:
         self.errors: dict[str, str] = {}
         self._base = base
         self.holds = False  # another program, such as GNOME's low battery saver, holds a mode for a while
+        self.holder: str | None = None  # its name
         self._known: set[str] = set()  # services that have answered, or are not there
 
     @property
@@ -269,7 +271,7 @@ class Power:
                 self._ppd_lost()
             else:
                 self._known.add("power")
-                self.holds = bool(reply[0].get("ActiveProfileHolds"))
+                self._set_holds(reply[0].get("ActiveProfileHolds"))
                 self._set_profiles(reply[0])
                 self._set_profile(reply[0]["ActiveProfile"])
             then()
@@ -278,10 +280,19 @@ class Power:
     def _ppd_changed(self, *args):
         changed = args[5].unpack()[1]
         if "ActiveProfileHolds" in changed:
-            self.holds = bool(changed["ActiveProfileHolds"])
+            self._set_holds(changed["ActiveProfileHolds"])
+            self._changed()
         self._set_profiles(changed)
         if "ActiveProfile" in changed:
             self._set_profile(changed["ActiveProfile"])
+
+    def _set_holds(self, holds):
+        self.holds, self.holder = bool(holds), None
+        if holds:
+            # With several, Power Saver is the one in use.
+            app_id = min(holds, key=lambda hold: hold.get("Profile") != "power-saver").get("ApplicationId", "")
+            self.holder = ("GNOME" if app_id.startswith("org.gnome.SettingsDaemon.")
+                           else app_name(app_id) or app_id or "another program")
 
     def _set_profiles(self, properties):
         if "Profiles" in properties:
@@ -291,7 +302,7 @@ class Power:
 
     def _ppd_lost(self):
         self._known.add("power")
-        self.holds = False
+        self._set_holds(None)
         self.profile = None
         self.errors["power"] = "The power mode service is not available"
         self._changed()
