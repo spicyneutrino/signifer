@@ -11,13 +11,13 @@ def frames(animation, seconds=SECONDS):
 
 
 def most_flashes_in_a_second(colors, fps):
-    """A flash is a rise and a fall of at least 10% of full scale, in any channel of any zone or of
-    the whole keyboard. Stricter than WCAG 2.3.1, which counts only luminance and saturated red."""
+    """A flash is a rise and a fall of at least 10% of full scale, in red, green, blue or all three
+    together, of any zone or of the whole keyboard. Stricter than WCAG 2.3.1, which counts only luminance and saturated red."""
     worst = 0
     zones = [[frame[z] for frame in colors] for z in range(4)]
     zones.append([[sum(c) / 4 for c in zip(*frame)] for frame in colors])
     for zone in zones:
-        for values in zip(*zone):
+        for values in (*zip(*zone), [sum(color) / 3 for color in zone]):
             changes, direction, low, high = [], 0, values[0], values[0]
             for n, value in enumerate(values):
                 low, high = min(low, value), max(high, value)
