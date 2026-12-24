@@ -346,7 +346,7 @@ If something goes wrong, read the log with `journalctl --user -u signifer`.
 sudo dnf install rpm-build rpmdevtools
 sudo dnf builddep packaging/signifer.spec
 rpmdev-setuptree
-git archive --prefix=signifer-0.3.0/ -o ~/rpmbuild/SOURCES/signifer-0.3.0.tar.gz HEAD
+git archive --prefix=signifer-0.3.1/ -o ~/rpmbuild/SOURCES/signifer-0.3.1.tar.gz HEAD
 rpmbuild -ba packaging/signifer.spec
 ```
 

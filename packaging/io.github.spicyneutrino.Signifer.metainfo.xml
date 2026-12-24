@@ -69,6 +69,15 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.3.1" date="2026-12-24">
+      <url>https://github.com/spicyneutrino/signifer/releases/tag/v0.3.1</url>
+      <description>
+        <ul>
+          <li>Animations turn off on battery, instead of freezing on one color</li>
+          <li>Can play them on battery just this once, until you plug in</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.3.0" date="2026-12-24">
       <url>https://github.com/spicyneutrino/signifer/releases/tag/v0.3.0</url>
       <description>

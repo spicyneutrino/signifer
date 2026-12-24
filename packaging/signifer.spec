@@ -1,6 +1,6 @@
 # The generated files come from install.sh, so their text is in one place. It refuses root, so build as a normal user.
 Name:           signifer
-Version:        0.3.0
+Version:        0.3.1
 Release:        1%{?dist}
 Summary:        Controls for Lenovo Legion laptops
 License:        GPL-3.0-only AND MIT
@@ -88,6 +88,9 @@ udevadm control --reload && udevadm trigger --subsystem-match=hidraw || :
 %{_prefix}/lib/tuned/profiles/signifer-*/
 
 %changelog
+* Thu Dec 24 2026 spicyneutrino <spicyneutrino.dev@proton.me> - 0.3.1-1
+- Animations turn off on battery instead of freezing, and can play there once
+
 * Thu Dec 24 2026 spicyneutrino <107169289+spicyneutrino@users.noreply.github.com> - 0.3.0-1
 - Update from Home with one button, and no crash without an accessibility bus
 
