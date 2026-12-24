@@ -270,6 +270,9 @@ class Swatch(Moving):
             snapshot.append_linear_gradient(area, Graphene.Point().init(0, 0),
                                             Graphene.Point().init(0, height), [clear, dark])
         snapshot.pop()
+        edge = self.get_color()  # or white would not show on a light page, nor black on a dark one
+        edge.alpha *= 0.25
+        snapshot.append_border(rounded(area, 8), [1] * 4, [edge] * 4)
 
 
 class KeyboardPage(Page):
