@@ -37,7 +37,7 @@ class Lights:
 
     def _cover(self, lighting: Lighting | None) -> Builtin | Off | None:
         away = self._conditions & {"idle", "locked"}
-        if isinstance(lighting, Animated) and lighting.id in self._animations and self._animations[lighting.id].live:
+        if not self._game and isinstance(lighting, Animated) and lighting.id in self._animations and self._animations[lighting.id].live:
             away.discard("idle")
         if self._alert or not (self._dark_when_away and away):
             return self._alert or self._game

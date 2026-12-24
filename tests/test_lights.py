@@ -2,7 +2,7 @@ import time
 import unittest
 
 from signifer.model import Animated, Builtin, HardwareError, Off
-from signifer.service.animations import ANIMATIONS
+from signifer.service.animations import ANIMATIONS, Animation
 from signifer.service.fake import FakePlayer
 from signifer.service.lights import Lights
 
@@ -195,6 +195,17 @@ class LightsTest(unittest.TestCase):
         self.lights.set_alert(ALERT)
         self.lights.set_alert(None)
         self.assertEqual(self.shown(), [DARK, ALERT, DARK])
+
+    def test_a_game_goes_dark_when_the_user_leaves_even_if_music_was_chosen(self):
+        music = Animation("music", "Music", 30, lambda _seconds: BLUE.colors, live=True)
+        self.lights = Lights(self.keyboard, {"music": music}, dark_when_away=True)
+        self.lights.set(Animated("music"))
+        self.lights.set_condition("idle", True)
+        self.shown()
+        self.lights.set_game(GREEN)
+        self.assertEqual(self.shown(), [DARK])
+        self.lights.set_game(None)
+        self.assertEqual(self.shown(), [("music", 2)])
 
     def test_a_keyboard_nobody_chose_for_is_left_alone_while_away(self):
         self.away(None)
