@@ -257,7 +257,8 @@ class Cooling:
                     self._note(None)
                     if self._failure == NOT_RESTORED:
                         self._failure = None
-                self._released(None)
+                # Without TuneD, a mode that is still to be restored stays where it is.
+                self._released(NOT_RESTORED if self._remembered and tuned is None else None)
             elif done or self._clock() >= self._retry_at:
                 self._switch(target, done)
         self._run_timer()

@@ -23,8 +23,10 @@ Done = Callable[[str | None], None]  # receives an error message, or None on suc
 TICK_S = 5
 GPU_USERS_S = 10  # finding them takes about 40 ms, so not at every look
 GAME_S = 2  # without a new picture, a game is over
+READY_S = 10  # how long giving everything back waits for the hardware to be known
 MODE_RETRY_S = 60
 NOT_SAVED = "Nothing was changed, because your own settings could not be saved to give them back later"
+NOT_GIVEN_BACK = "Some settings cannot be changed now, so they were not given back"
 
 
 class Controller:
@@ -66,7 +68,7 @@ class Controller:
         self._chosen: object = None  # the mode and limits the user picked last; an older pick must not replace them
         self._mode_due = False  # an advanced mode may have to end, because the charger is gone
         self._mode_retry_at = 0.0
-        self._started = False
+        self._started = self._removing = False
         self._gpu_users, self._gpu_looked = [], float("-inf")
 
     # Life cycle
@@ -87,7 +89,19 @@ class Controller:
         """Give back everything a rule, a full charge or cooling changed, before the app is removed.
 
         Rules then stay inactive until the service starts again."""
-        self._started = False
+        self._removing = True
+        give_up_at = time.monotonic() + READY_S
+
+        def wait():  # the call itself may have started the service
+            rate = self._automation.held and self._automation.held[0].refresh_hz
+            if time.monotonic() < give_up_at and not (self._power.ready and (self._display.ready or not rate)):
+                return GLib.SOURCE_CONTINUE
+            self._give_back(done)
+            return GLib.SOURCE_REMOVE
+        if wait():
+            GLib.timeout_add(200, wait)
+
+    def _give_back(self, done):
         problems, waiting = [], 1
 
         def finish(error):
@@ -97,6 +111,8 @@ class Controller:
                 problems.append(error)
             if not waiting:
                 self._keep_held()
+                if self._automation.held and not problems:
+                    problems.append(NOT_GIVEN_BACK)
                 self._cooling.release(lambda error: done("; ".join(problems + [error] * bool(error)) or None))
         if self._settings.charge_full_once:
             waiting += 1
@@ -520,7 +536,7 @@ class Controller:
     def _evaluate(self) -> None:
         # The first look waits until the user's own values are known, so that a rule can give them back.
         # Automation itself waits for the refresh rate, because the screen can be off.
-        if not (self._started and self._power.ready):
+        if not self._started or self._removing or not self._power.ready:
             return
         reading = self._sensors.read()
         before = self._active_rule, self._lights.error

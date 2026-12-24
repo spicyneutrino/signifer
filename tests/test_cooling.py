@@ -414,6 +414,14 @@ class CoolingTest(unittest.TestCase):
                 self.assertEqual((laptop.tuned, laptop.requests, laptop.saved), ("powersave", [], None))
                 self.assertIsNone(laptop.cooling.state()["problem"])
 
+    def test_release_without_tuned_is_not_a_success(self):
+        laptop, results = self.at(WARM), []
+        laptop.tuned = laptop.profile = None
+        laptop.cooling.power_changed()
+        laptop.cooling.release(results.append)
+        self.assertIn("could not be restored", results[0])
+        self.assertEqual(laptop.saved, "performance")
+
     def test_failed_choice(self):
         for level in (None, WARM):
             with self.subTest(level=level):

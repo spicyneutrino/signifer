@@ -225,6 +225,31 @@ class OverlapTest(ControllerCase):
         self.assertEqual(answers, ["busy"])
         self.assertIsNotNone(json.loads(self.path.read_text())["held"])
 
+    def test_restore_reports_what_it_cannot_reach(self):
+        c, answers = self.started(), []
+        c.set_rules([GAMING])
+        self.game(True)
+        self.power.profile = self.power.tuned = None
+        c.restore(answers.append)
+        self.assertIn("not given back", answers[0])
+        self.assertIsNotNone(json.loads(self.path.read_text())["held"])
+
+    def test_restore_that_starts_the_service_waits_for_the_hardware(self):
+        c = self.started()
+        c.set_rules([{"trigger": "ac", "scene": "gaming"}])
+        self.assertEqual(self.power.profile, "performance")
+        self.power.ready = False
+        c, answers = self.make(), []
+        c.restore(answers.append)
+        c.start()
+        self.addCleanup(lambda: c._timer and GLib.source_remove(c._timer))
+        run_loop(.3)
+        self.assertEqual(answers, [])
+        self.power.ready = True
+        c.tick()
+        run_loop(.3)
+        self.assertEqual((answers, self.power.profile), ([None], "balanced"))
+
     def test_names_that_cannot_be_shown_are_refused_and_old_ones_repaired(self):
         c = self.started()
         for name in ("a\ud800", "a\0"):

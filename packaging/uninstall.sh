@@ -7,6 +7,7 @@ set -euo pipefail
 
 purge=false
 systemd=true
+restored=true
 for option in "$@"; do
     case "$option" in
         --purge) purge=true ;;
@@ -25,10 +26,12 @@ command=$HOME/.local/bin/signifer
 
 if $systemd && [[ -e $unit ]]; then
     # Give back what a rule, a full charge or Smart Cooling changed for a while.
-    if systemctl --user --quiet is-active signifer.service; then
-        gdbus call --session --timeout 40 --dest io.github.spicyneutrino.Signifer.Service \
+    # A stopped service may still have to, and the call starts it.
+    if systemctl --user --quiet is-active signifer.service ||
+        grep -qsE '^  "((held|cooling_base)": [^n]|charge_full_once": t)' "$config/signifer/config.json"; then
+        gdbus call --session --timeout 90 --dest io.github.spicyneutrino.Signifer.Service \
             --object-path /io/github/spicyneutrino/Signifer/Service --method io.github.spicyneutrino.Signifer.Service.Restore >/dev/null ||
-            echo "Some settings could not be restored. Check your power mode and charge limit." >&2
+            { restored=false; echo "Some settings could not be restored. Check your power mode, refresh rate and charge limit." >&2; }
     fi
     systemctl --user disable --now signifer.service
 fi
@@ -47,7 +50,9 @@ if $systemd; then
     systemctl --user daemon-reload
 fi
 
-if $purge; then
+if $purge && ! $restored; then
+    echo "Removed Signifer. Its settings are still in $config/signifer, because they say what to restore. Install it again to try that."
+elif $purge; then
     rm -rf "$config/signifer"
     echo "Removed Signifer and its settings."
 else
