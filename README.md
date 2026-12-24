@@ -291,9 +291,15 @@ Signifer has no accounts, tracking or update checks, and makes no internet conne
 Other programs running as you can control the app and read its settings. It cannot protect you from a harmful
 program in your own account.
 
+## No warranty
+
+You use Signifer at your own risk. It comes without any warranty, and as far as the law allows, its author is not liable for
+damage or lost data. Sections 15 and 16 of the [license](LICENSE) say this in full. Higher power limits make the laptop
+hotter and louder.
+
 ## License
 
-Copyright © 2026 spicyneutrino. [GPL-3.0-only](LICENSE), with no warranty.
+Copyright © 2026 spicyneutrino. [GPL-3.0-only](LICENSE).
 The starting values for white come from Keyboard Konf, under the [MIT license](THIRD-PARTY-NOTICES).
 
 This is an independent project. It is not made, supported or endorsed by Lenovo. Lenovo and Legion are trademarks of Lenovo.
