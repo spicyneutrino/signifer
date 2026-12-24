@@ -166,6 +166,7 @@ if os.environ.get(INSIDE):
                     case "ShowGame": done(self.controller.show_game(value))
                     case "SetLighting": done(self.controller.set_lighting(value))
                     case "SetPauseOnBattery": done(self.controller.set_pause_on_battery(value))
+                    case "SetPlaysOnBattery": done(self.controller.set_plays_on_battery(value))
                     case "SetDarkWhenAway": done(self.controller.set_dark_when_away(value))
                     case "SetBalance": done(self.controller.set_balance(value))
                     case "SetRefresh": self.controller.set_refresh(value, done)
@@ -480,11 +481,24 @@ if os.environ.get(INSIDE):
             self.button("Try Again").emit("clicked")
             self.wait_for(lambda: not self.sees("The keyboard was unplugged"))
 
-        def test_paused_animation_is_explained(self):
+        def test_animation_is_off_on_battery_and_can_play_once(self):
             self.service.controller.set_condition("battery", True)
             self.service.controller.set_lighting({"kind": "animated", "id": "aurora", "brightness": 2})
             self.open("keyboard")
-            self.wait_for(lambda: self.sees("Aurora is paused because the laptop is on battery"))
+            self.wait_for(lambda: self.sees("Aurora is off because the laptop is on battery"))
+            once = self.row("Play on Battery This Time")
+            once.set_active(True)
+            self.wait_for(lambda: not self.sees("Aurora is off"))
+            self.assertTrue(once.get_mapped())  # to turn it off again
+            self.service.controller.set_condition("battery", False)
+            self.wait_for(lambda: not once.get_mapped())
+            self.service.controller.set_condition("battery", True)
+            self.wait_for(lambda: self.sees("Aurora is off because the laptop is on battery"))
+            self.assertFalse(once.get_active())
+            self.assertEqual(self.service.commands, [("SetPlaysOnBattery", True)])
+            older = self.service.controller.state()
+            del older["plays_on_battery"]
+            self.window.views.get_visible_child().update(older)
 
         def test_unknown_animation_can_be_chosen(self):
             new = replace(ANIMATIONS["aurora"], id="plasma", name="Plasma")

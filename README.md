@@ -63,12 +63,14 @@ Calibration** corrects that, and is on from the start. White is then less bright
 so you can adjust it. It cannot change the colors of Color Cycle and the two waves, because the keyboard makes those
 itself. The first values come from [Keyboard Konf](https://github.com/addVICEdev/Keyboard-Konf), found by eye on another 83DG.
 
-Animations pause while the laptop is on battery, idle or locked. You can turn off the battery pause, and Music keeps
-going while the laptop is idle.
+Animations stop on battery, and the keyboard goes dark until you plug in. **Play on Battery This Time**, on the Keyboard
+page, plays them until then, and **Stop Animations on Battery** changes it for good. Effects stay on, except
+Color Cycle and the waves at the darkest levels, which the app animates. Animations also hold still while the laptop is
+idle or locked, except Music, which keeps going while it is idle.
 
 **Turn Off Light While Away**, on the Keyboard page, turns the light off when the screen locks and, on GNOME, after
 2 minutes without input. Your lighting comes back when you return. Alerts still show. Music does not turn off after
-those 2 minutes, only when the screen locks. On battery it holds still, unless you turned that pause off.
+those 2 minutes, only when the screen locks.
 If you changed the light with Fn+Space, that choice is lost, because the app cannot read it from the keyboard.
 
 Noticing idle needs GNOME, and noticing the lock needs GNOME or KDE.

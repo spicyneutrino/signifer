@@ -318,6 +318,9 @@ class Window(Adw.ApplicationWindow):
     def set_pause_on_battery(self, enabled: bool):
         self._send(self._client.set_pause_on_battery, enabled)
 
+    def set_plays_on_battery(self, enabled: bool):
+        self._send(self._client.set_plays_on_battery, enabled)
+
     def set_dark_when_away(self, enabled: bool):
         self._send(self._client.set_dark_when_away, enabled)
 

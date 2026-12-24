@@ -1,4 +1,5 @@
-"""Decides what the keyboard shows. An alert comes first, then darkness while away, a game, and the user's choice."""
+"""Decides what the keyboard shows. An alert comes first, then darkness while away, a game, darkness instead of an
+animation on battery, and the user's choice."""
 from collections.abc import Callable
 
 from gi.repository import GLib
@@ -12,6 +13,12 @@ LONGEST_PAUSE_S = 60  # between tries, while the keyboard refuses
 PLAIN = Builtin("static", ((255, 255, 255),) * 4, brightness=1)
 
 
+def imitated(lighting: Lighting | None) -> bool:
+    """The keyboard picks the colors of these effects itself, and cannot make them darker."""
+    return (isinstance(lighting, Builtin) and lighting.effect in ("smooth", "wave-left", "wave-right")
+            and lighting.brightness < 1)
+
+
 class Lights:
     def __init__(self, player, animations: dict, lighting: Lighting | None = None,
                  pause_on_battery: bool = True, dark_when_away: bool = False,
@@ -20,6 +27,7 @@ class Lights:
         self.lighting = lighting  # the user's choice; None means never chosen
         self.error: str | None = None
         self._pause_on_battery, self._dark_when_away = pause_on_battery, dark_when_away
+        self.plays_on_battery = False  # allowed by the user until the charger is connected
         self._conditions: set[str] = set()
         self._alert: Builtin | None = None
         self._game: Builtin | None = None
@@ -39,18 +47,32 @@ class Lights:
         away = self._conditions & {"idle", "locked"}
         if not self._game and isinstance(lighting, Animated) and lighting.id in self._animations and self._animations[lighting.id].live:
             away.discard("idle")
-        if self._alert or not (self._dark_when_away and away):
-            return self._alert or self._game
-        return Off() if lighting or self._fallback else None  # leave a keyboard alone that never showed anything of ours
+        if self._alert:
+            return self._alert
+        if self._dark_when_away and away:
+            return Off() if lighting or self._fallback else None  # leave a keyboard alone that never showed anything of ours
+        return self._game or (Off() if self._stops(lighting) else None)
+
+    def _stops(self, lighting: Lighting | None) -> bool:
+        """Is this an animation, while those stop to save the battery?"""
+        return self._saves_battery and (imitated(lighting) or
+                                        isinstance(lighting, Animated) and lighting.id in self._animations)
+
+    @property
+    def _saves_battery(self) -> bool:
+        return "battery" in self._conditions and self._pause_on_battery and not self.plays_on_battery
 
     @property
     def paused(self) -> list[str]:
+        if self._covered == Off() and self._stops(self.lighting) and not (
+                self._dark_when_away and self._conditions & {"idle", "locked"}):
+            return ["battery"]
         return self._pauses(self._playing)
 
     def _pauses(self, animation: Animation | None) -> list[str]:
         if animation is None:
             return []
-        ignored = {"battery"} if not self._pause_on_battery else set()
+        ignored = {"battery"} if not self._saves_battery else set()
         if animation.live:
             ignored.add("idle")  # listening to music is not being away
         if not animation.listens:
@@ -104,11 +126,19 @@ class Lights:
     def set_condition(self, name: str, active: bool) -> None:
         """name is "battery", "idle", "locked", or "unsure" while nobody can say whether the screen is locked."""
         (self._conditions.add if active else self._conditions.discard)(name)
+        if name == "battery" and not active:
+            self.plays_on_battery = False
         self._update()
         self._player.set_paused(bool(self.paused))  # also when the keyboard refused to go dark
 
     def set_pause_on_battery(self, enabled: bool) -> None:
-        self._pause_on_battery = enabled
+        self._pause_on_battery, self.plays_on_battery = enabled, False
+        self._update()
+        self._player.set_paused(bool(self.paused))
+
+    def set_plays_on_battery(self, enabled: bool) -> None:
+        self.plays_on_battery = enabled and "battery" in self._conditions
+        self._update()
         self._player.set_paused(bool(self.paused))
 
     def set_dark_when_away(self, enabled: bool) -> None:
@@ -157,9 +187,8 @@ class Lights:
         match lighting:
             case Off():
                 self._player.show(Builtin("static", BLACK))
-            case Builtin("smooth" | "wave-left" | "wave-right", colors, speed, dim) if dim < 1:
-                # The keyboard picks these colors itself, and cannot make them darker.
-                animation, brightness = imitate(lighting.effect, colors, speed), dim
+            case Builtin(effect, colors, speed, dim) if imitated(lighting):
+                animation, brightness = imitate(effect, colors, speed), dim
             case Builtin():
                 self._player.show(lighting)
             case Animated():

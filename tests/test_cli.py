@@ -167,14 +167,16 @@ class WithoutService(CliTest):
     def test_status_from_an_older_service(self):
         state = {"held": ["profile"], "reading": {"firmware_profile": None, "cpu_c": None}, "lighting": None,
                  "charge_limit": None, "active_rule": "battery", "errors": {"config": "Not saved"}, "profile": "balanced",
-                 "cooling": {"level": None}}
+                 "cooling": {"level": None}, "paused": ["battery"]}
         for old in (False, True):
             if old:
-                del state["held"]
+                del state["held"], state["paused"]
             with mock.patch.object(cli, "call", return_value=[json.dumps(state)]), mock.patch("builtins.print") as out:
                 cli.status(None)
             self.assertEqual(mock.call("Set by the rule: mode") in out.mock_calls, not old)
             self.assertIn(mock.call("Problem: Not saved"), out.mock_calls)
+            self.assertIn(mock.call("Lighting: Not set by this app yet" + (" (off on battery)" if not old else "")),
+                          out.mock_calls)
 
     def test_refusals(self):
         def handle(method, _args, invocation):

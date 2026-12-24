@@ -81,10 +81,14 @@ class ControllerTest(ControllerCase):
         c = self.make()
         c.set_condition("battery", True)
         c.set_lighting(AURORA)
-        self.assertTrue(self.player.paused)
-        self.assertEqual(c.state()["paused"], ["battery"])
+        self.assertEqual((c.state()["paused"], c.colors()), (["battery"], ((0, 0, 0),) * 4))
+        c.set_plays_on_battery(True)
+        self.assertEqual((c.state()["paused"], c.state()["plays_on_battery"]), ([], True))
+        c = self.make()  # not remembered
+        c.set_condition("battery", True)
+        self.assertEqual((c.state()["paused"], c.state()["plays_on_battery"]), (["battery"], False))
         c.set_pause_on_battery(False)
-        self.assertFalse(self.player.paused)
+        self.assertEqual((c.state()["paused"], self.player.paused), ([], False))
 
     def test_dark_when_away_covers_the_choice_and_survives_restart(self):
         dark, red = Builtin("static", ((0, 0, 0),) * 4), Builtin("static", ((255, 0, 0),) * 4)
@@ -107,6 +111,14 @@ class ControllerTest(ControllerCase):
         c.stop(self.assertIsNone)
         self.assertEqual(self.player.shown[-1], Builtin("static", ((255, 0, 0),) * 4))
         self.assertTrue(self.make().state()["dark_when_away"])
+
+    def test_stopping_on_battery_leaves_the_lighting_on(self):
+        c = self.make()
+        c.set_lighting(AURORA)
+        c.set_condition("battery", True)
+        c.stop(self.assertIsNone)
+        self.assertEqual(self.player.shown[-1], ("aurora", 2))
+        self.assertTrue(self.make().state()["pause_on_battery"])
 
     def test_balance_survives_restart(self):
         self.assertEqual(self.make().state()["balance"], {"on": True, "warmth": 0, "tint": 0})

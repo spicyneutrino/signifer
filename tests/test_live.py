@@ -16,7 +16,7 @@ from signifer.model import Animated, Builtin, HardwareError, Off, Reading
 from signifer.service.animations import ANIMATIONS
 from signifer.service.keyboard import encode
 from signifer.service.lights import Lights
-from signifer.service.live import RATE, ZONES, Levels, Recorder, battery, music, temperature
+from signifer.service.live import RATE, Levels, Recorder, battery, music, temperature
 from signifer.service.player import Player
 from tests.test_animations import most_flashes_in_a_second
 
@@ -335,8 +335,8 @@ class MusicTest(unittest.TestCase):
         self.wait_for(lambda: time.monotonic() > later)
         self.assertEqual(self.pids(), [])
 
-    def test_shows_its_colors_while_paused_on_battery(self):
-        still = encode(Builtin("static", tuple(color for _, _, color in ZONES)))
+    def test_is_dark_and_does_not_listen_on_battery(self):
+        dark = encode(Builtin("static", ((0, 0, 0),) * 4))
         for before in (True, False):
             with self.subTest(on_battery_before=before):
                 animation = self.music("play(999)")
@@ -345,9 +345,9 @@ class MusicTest(unittest.TestCase):
                     lights.set_condition("battery", True)
                 lights.set(Animated("music"))
                 lights.set_condition("battery", True)
-                self.assertEqual(self.sent[-1], still)
+                self.assertEqual(self.sent[-1], dark)
                 lights.resend()  # after sleep
-                self.assertEqual((self.sent[-1], animation.stop()), (still, None))
+                self.assertEqual((self.sent[-1], animation.stop()), (dark, None))
 
     def test_keeps_going_while_nobody_types_but_not_when_locked(self):
         lights = self.lights(self.music("play(999)"))

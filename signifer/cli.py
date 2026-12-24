@@ -73,7 +73,7 @@ def status(_args) -> None:
         light = next((a["name"] for a in state["animations"] if a["id"] == lighting["id"]), "Unknown animation")
     print(f"Mode: {mode}")
     print(f"Charge limit: {charge}")
-    print(f"Lighting: {light}")
+    print(f"Lighting: {light}" + (" (off on battery)" if "battery" in state.get("paused", ()) else ""))
     print(f"CPU temperature: {'Unavailable' if cpu is None else f'{cpu:.0f} °C'}")
     print(f"Active rule: {RULES[rule] if rule else 'None'}")
     if state["held"]:

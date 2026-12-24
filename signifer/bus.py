@@ -50,7 +50,8 @@ PATH = "/io/github/spicyneutrino/Signifer/Service"
 # password. A rule leaves them out.
 # "profile" stays the user's own choice while cooling is active.
 # "paused" reasons are "battery", "idle", "locked" and "unsure", when an animation that listens waits to hear whether
-#   the screen is locked. It is empty unless an animation is paused.
+#   the screen is locked. It is empty unless an animation is paused. On battery the keyboard is dark instead.
+# SetPlaysOnBattery lets animations play until the charger is connected. It does nothing while it is.
 # GetColors gives the four colors now on the keyboard, or null when it runs an effect by itself.
 # ShowGame takes four colors to show for up to 2 seconds in place of the lighting, or null to end that at once.
 # Restore gives back what a rule, a full charge or cooling changed, and fails if something could not be given back.
@@ -64,6 +65,7 @@ XML = f"""
   <method name="GetColors"><arg name="colors" type="s" direction="out"/></method>
   <method name="ShowGame"><arg name="colors" type="s" direction="in"/></method>
   <method name="SetPauseOnBattery"><arg name="enabled" type="b" direction="in"/></method>
+  <method name="SetPlaysOnBattery"><arg name="enabled" type="b" direction="in"/></method>
   <method name="SetDarkWhenAway"><arg name="enabled" type="b" direction="in"/></method>
   <method name="SetBalance"><arg name="balance" type="s" direction="in"/></method>
   <method name="SetRefresh"><arg name="hz" type="i" direction="in"/></method>
@@ -118,6 +120,9 @@ class Client:
 
     def set_pause_on_battery(self, enabled: bool, done: Done) -> None:
         self._call("SetPauseOnBattery", GLib.Variant("(b)", (enabled,)), done)
+
+    def set_plays_on_battery(self, enabled: bool, done: Done) -> None:
+        self._call("SetPlaysOnBattery", GLib.Variant("(b)", (enabled,)), done)
 
     def set_dark_when_away(self, enabled: bool, done: Done) -> None:
         self._call("SetDarkWhenAway", GLib.Variant("(b)", (enabled,)), done)
