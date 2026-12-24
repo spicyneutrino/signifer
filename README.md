@@ -322,7 +322,7 @@ To help, read [CONTRIBUTING.md](CONTRIBUTING.md) first.
 Run the tests:
 
 ```sh
-/usr/bin/python3 -m unittest
+tests/run.sh
 ```
 
 Try the app with simulated hardware. Stop the installed service first, because only one copy can run:

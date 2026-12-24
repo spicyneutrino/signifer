@@ -56,7 +56,7 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/*.desktop
 appstreamcli validate --no-net %{buildroot}%{_metainfodir}/*.metainfo.xml
 # test_ui needs a display server and minutes, so only CI runs it.
 export XDG_RUNTIME_DIR=$(mktemp -d)
-%{python3} -W ignore -m unittest $(ls tests/test_*.py | grep -v test_ui | sed 's#/#.#;s/.py$//')
+tests/run.sh test_ui
 
 %post
 %systemd_user_post %{name}.service
