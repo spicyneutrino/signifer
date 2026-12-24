@@ -1,3 +1,4 @@
+import os
 import time
 import unittest
 from unittest import mock
@@ -21,6 +22,7 @@ class SessionTest(unittest.TestCase):
     def setUp(self):
         self.address = private_bus(self)
         self.conditions, self.resumes, self.suspends = {}, 0, 0
+        self.enterContext(mock.patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": ""}))
 
     def start(self):
         def resumed(): self.resumes += 1
@@ -160,6 +162,19 @@ class SessionTest(unittest.TestCase):
                 self.wait_for(locked=False)  # the lighting may go on
             self.pass_time(1.2)
             self.assertTrue(self.conditions["unsure"])
+
+    def test_nothing_listens_on_gnome_and_kde_until_their_lock_service_answers(self):
+        for desktop, lock in (("ubuntu:GNOME", (LOCK,)), ("KDE", (
+                "org.kde.screensaver", "/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver"))):
+            with self.subTest(desktop), mock.patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": desktop}), \
+                    mock.patch.object(session_module, "LOCK_WAIT_S", 1), self.assertLogs(level="WARNING"):
+                self.start()
+                self.wait_for(locked=False)  # the lighting may go on
+                self.pass_time()
+                self.assertTrue(self.conditions["unsure"])
+                service = self.add_lock(False, *lock)
+                self.wait_for(unsure=False)
+                service.close_sync()
 
     def test_nothing_listens_once_a_lock_service_that_answered_is_gone(self):
         lock = self.add_lock(False)
