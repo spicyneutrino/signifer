@@ -31,6 +31,6 @@ jobs:
           chown -R tester: /home/tester/signifer
           install -d -m 700 -o tester /run/user/tester  # systemd-analyze needs one
           cd /home/tester/signifer
-          runuser -u tester -- env HOME=/home/tester XDG_RUNTIME_DIR=/run/user/tester /usr/bin/python3 -W ignore -m unittest 2>&1 | tee /tmp/tests.log
-          # A skipped test means something is missing here, so only a plain OK passes.
-          grep -qx OK /tmp/tests.log
+          runuser -u tester -- env HOME=/home/tester XDG_RUNTIME_DIR=/run/user/tester tests/run.sh 2>&1 | tee /tmp/tests.log
+          # A skipped test means something is missing here, so only plain OKs pass.
+          ! grep -vE '^Running|: OK$' /tmp/tests.log
