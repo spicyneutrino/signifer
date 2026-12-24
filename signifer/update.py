@@ -218,7 +218,7 @@ def unpack(archive: bytes, signature: bytes, version: str, folder: Path) -> Path
                         or parts[0] != top or not {"", ".", ".."}.isdisjoint(parts)):
                     raise UpdateError("The new version has a file that does not belong there, so it was not installed")
             tar.extractall(folder, members, filter="data")
-    except (OSError, EOFError, zlib.error, tarfile.TarError) as error:
+    except (OSError, EOFError, ValueError, zlib.error, tarfile.TarError) as error:
         raise UpdateError(f"The new version could not be unpacked: {error}") from error
     if _version_in(folder / top) != version:
         raise UpdateError(f"The download is not version {version}, so it was not installed")

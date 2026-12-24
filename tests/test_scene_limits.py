@@ -56,8 +56,11 @@ class SceneLimitsTest(ControllerCase):
         self.assertFalse(c.state()["busy"])
         self.assertEqual((self.answers, self.modes), ([None], ["performance"]))
 
-    def test_a_slow_screen_counts_as_busy(self):
+    def test_a_slow_screen_or_a_password_counts_as_busy(self):
         c, slow = self.started(), Slow(self.display, "set_refresh")
+        self.advanced.busy = True
+        self.assertTrue(c.state()["busy"])
+        self.advanced.busy = False
         c.set_refresh(60, self.answers.append)
         self.assertTrue(c.state()["busy"])
         slow.finish()

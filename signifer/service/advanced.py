@@ -19,6 +19,11 @@ class Advanced:
         self._sys, self._command = root / "sys", command
         self._running: Gio.Subprocess | None = None
 
+    @property
+    def busy(self) -> bool:
+        """The helper is running, or asks for the password."""
+        return self._running is not None
+
     def state(self) -> dict:
         mode = _text(self._sys / "firmware/acpi/platform_profile")
         charging = _text(next(self._sys.glob("class/power_supply/BAT*/charge_types"), None))

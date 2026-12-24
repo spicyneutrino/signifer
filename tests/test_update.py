@@ -293,8 +293,11 @@ class UpdateTest(unittest.TestCase):
             with self.subTest(bad=bad):
                 self.publish(pack([good, bad]))
                 self.refuses("does not belong there")
-        self.publish(b"not an archive")
-        self.refuses("could not be unpacked")
+        sparse.pax_headers = {"GNU.sparse.major": "1", "GNU.sparse.minor": "0", "GNU.sparse.name": "x",
+                              "GNU.sparse.realsize": "9"}  # without the map that this kind needs
+        for bad in (b"not an archive", pack([good, sparse])):
+            self.publish(bad)
+            self.refuses("could not be unpacked")
         self.assertEqual(list(self.root.rglob("escaped")), [])
 
     def test_network_problems_are_explained(self):
