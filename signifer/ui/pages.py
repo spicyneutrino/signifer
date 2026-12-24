@@ -207,7 +207,7 @@ def add_button(name, act) -> Gtk.Button:
 
 
 def setup_row(window, command: str, title="To set it up, run this once in a terminal") -> Adw.ActionRow:
-    row = Adw.ActionRow(title=title, subtitle=command, subtitle_selectable=True)
+    row = Adw.ActionRow(use_markup=False, title=title, subtitle=command, subtitle_selectable=True)
     copy = Gtk.Button(icon_name="edit-copy-symbolic", tooltip_text="Copy Command",
                       valign=Gtk.Align.CENTER, css_classes=["flat"])
     copy.connect("clicked", lambda _: window.copy(command))

@@ -440,7 +440,8 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(self.files(), {})
 
     def test_automatic_update_turned_off_during_the_download_is_not_installed(self):
-        self.publish(self.archive())
+        archive = self.archive()
+        self.publish(archive)
         self.turn_on_checks()
         flag = self.app / ".updates/install"
         flag.parent.mkdir()
@@ -449,7 +450,7 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(self.while_downloading(link.unlink, "auto"), "")
         self.assertEqual(self.version(), OLD)
         self.turn_on_checks()
-        self.publish(self.archive())
+        self.publish(archive)
         self.assertEqual(self.while_downloading(flag.unlink, "auto"), "")
         self.assertEqual(self.version(), OLD)
 
