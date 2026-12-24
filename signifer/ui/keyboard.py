@@ -376,14 +376,16 @@ class KeyboardPage(Page):
             "Move a slider, and the keyboard turns white for a few seconds. Compare it with something white on "
             "your screen")))
 
-        self._pause = Adw.SwitchRow(title="_Pause Animations on Battery", use_underline=True,
-                                    subtitle="The colors hold still until you plug in")
+        self._pause = Adw.SwitchRow(title="Sto_p Animations on Battery", use_underline=True,
+                                    subtitle="The keyboard goes dark until you plug in")
         self._pause.connect("notify::active", lambda row, _: window.set_pause_on_battery(row.get_active()))
+        self._once = Adw.SwitchRow(title="Play on Battery This Time", subtitle="Until you plug in")
+        self._once.connect("notify::active", lambda row, _: window.set_plays_on_battery(row.get_active()))
         self._away = Adw.SwitchRow(title="Turn Off Light While Away",
                                    subtitle="When the screen locks, and on GNOME after 2 minutes without input")
         self._away.connect("notify::active", lambda row, _: window.set_dark_when_away(row.get_active()))
         self._controls = (
-            top, group(self._on, self._one_color, self._brightness, self._speed_row),
+            top, group(self._on, self._once, self._one_color, self._brightness, self._speed_row),
             group(self._effects, title="Effects"), self._animations_group,
             group(self._live, title="Follow Your Typing or the Laptop"), self._pair_group,
             group(self._match, self._pause, self._away))
@@ -438,6 +440,8 @@ class KeyboardPage(Page):
         chosen = self._effect_tiles.get(effect) or self._animation_tiles.get(lighting.get("id"))
         (chosen or self._no_tile).set_active(True)
         self._pause.set_active(state["pause_on_battery"])
+        self._once.set_active(state["plays_on_battery"])
+        self._once.set_visible(state["plays_on_battery"] or "battery" in state["paused"])
         self._away.set_active(state["dark_when_away"])
         self._loading = True
         self._match.set_enable_expansion(state["balance"]["on"])
@@ -452,7 +456,9 @@ class KeyboardPage(Page):
         else:
             shown = self._look(lighting["id"], own)
             name = names.get(lighting["id"], "Unknown animation")
-        if state["paused"]:
+        if "battery" in state["paused"]:
+            shown, name = DARK, f"{name} is off because {PAUSES['battery']}"
+        elif state["paused"]:
             name += " is paused because " + " and ".join(
                 PAUSES.get(reason, reason) for reason in state["paused"])
         else:

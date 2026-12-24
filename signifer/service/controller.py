@@ -164,6 +164,7 @@ class Controller:
             "last_lit": last_lit and lighting_to_dict(last_lit),
             "paused": self._lights.paused,
             "pause_on_battery": settings.pause_on_battery,
+            "plays_on_battery": self._lights.plays_on_battery,
             "dark_when_away": settings.dark_when_away,
             "balance": asdict(settings.balance),
             "animations": [{"id": a.id, "name": a.name} for a in self._animations.values()],
@@ -255,6 +256,10 @@ class Controller:
         self._settings.pause_on_battery = enabled
         self._lights.set_pause_on_battery(enabled)
         self._save()
+
+    def set_plays_on_battery(self, enabled: bool) -> None:
+        self._lights.set_plays_on_battery(enabled)
+        self._changed()
 
     def set_dark_when_away(self, enabled: bool) -> None:
         self._settings.dark_when_away = enabled

@@ -119,11 +119,49 @@ class LightsTest(unittest.TestCase):
         self.lights.set(BLUE)
         self.assertEqual((self.lights.paused, self.keyboard.paused), ([], False))
         self.lights.set(AURORA)
-        self.assertEqual((self.lights.paused, self.keyboard.paused), (["battery"], True))
+        self.assertEqual((self.lights.paused, self.shown()), (["battery"], [BLUE, DARK]))
         self.lights.set_pause_on_battery(False)
+        self.assertEqual(self.shown(), [("aurora", 2)])
         self.assertEqual((self.lights.paused, self.keyboard.paused), ([], False))
         self.lights.set_condition("locked", True)
         self.assertEqual((self.lights.paused, self.keyboard.paused), (["locked"], True))
+
+    def test_animations_go_dark_on_battery_and_return_with_the_charger(self):
+        for lighting in AURORA, Builtin("smooth", BLUE.colors, 1, .4):
+            with self.subTest(lighting):
+                self.lights.set(lighting)
+                playing = self.shown()
+                self.lights.set_condition("battery", True)
+                self.lights.set_condition("idle", True)
+                self.assertEqual((self.shown(), self.lights.paused), ([DARK], ["battery"]))
+                self.lights.set_condition("idle", False)
+                self.lights.set_condition("battery", False)
+                self.assertEqual((self.shown(), self.lights.paused, self.keyboard.paused), (playing, [], False))
+
+    def test_playing_on_battery_lasts_until_the_charger_is_connected(self):
+        self.lights.set_plays_on_battery(True)  # means nothing on the charger
+        self.lights.set(AURORA)
+        self.lights.set_condition("battery", True)
+        self.assertEqual(self.shown(), [("aurora", 2), DARK])
+        self.lights.set_plays_on_battery(True)
+        self.assertEqual((self.shown(), self.lights.paused, self.keyboard.paused), ([("aurora", 2)], [], False))
+        self.lights.set_condition("battery", False)
+        self.assertEqual((self.shown(), self.keyboard.paused), ([], False))  # it just goes on
+        self.lights.set_condition("battery", True)
+        self.assertEqual((self.shown(), self.lights.paused), ([DARK], ["battery"]))
+        self.lights.set_plays_on_battery(True)
+        self.lights.set_plays_on_battery(False)
+        self.assertEqual(self.shown(), [("aurora", 2), DARK])
+
+    def test_alerts_and_games_show_on_battery(self):
+        self.lights.set(AURORA)
+        self.lights.set_condition("battery", True)
+        self.lights.set_game(GREEN)
+        self.lights.set_alert(ALERT)
+        self.assertEqual(self.lights.paused, [])
+        self.lights.set_alert(None)
+        self.lights.set_game(None)
+        self.assertEqual(self.shown(), [("aurora", 2), DARK, GREEN, ALERT, GREEN, DARK])
 
     def test_dim_effects_pause_because_the_app_animates_them(self):
         self.lights.set_condition("idle", True)
