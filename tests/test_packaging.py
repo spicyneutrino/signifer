@@ -3,6 +3,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
@@ -59,7 +60,9 @@ class PackagingTest(unittest.TestCase):
 
     def test_system_package_does_not_point_to_the_build_folder(self):
         root = self.home / "root"
-        subprocess.run([self.source / "packaging/stage.sh", root], env=self.env | {"TMPDIR": str(self.home.parent)},
+        temporary = self.home.parent / "with space"
+        temporary.mkdir()
+        subprocess.run([self.source / "packaging/stage.sh", root], env=self.env | {"TMPDIR": str(temporary)},
                        check=True, capture_output=True)
         files = [path for path in root.rglob("*") if path.is_file()]
         for path in files:
@@ -69,8 +72,11 @@ class PackagingTest(unittest.TestCase):
                               "usr/lib/udev/rules.d/70-signifer.rules", "usr/lib/tuned/profiles/signifer-hot/tuned.conf",
                               "usr/share/signifer/setup-advanced.sh", f"usr/share/metainfo/{METAINFO}"}, names)
         self.assertEqual([name for name in names if "signifer-update" in name], [])  # packages never update themselves
-        self.assertIn('"PYTHONPATH=/usr/share/signifer"',
-                      (root / "usr/lib/systemd/user/signifer.service").read_text())
+        for file, text in (("lib/systemd/user/signifer.service", '"PYTHONPATH=/usr/share/signifer" '),
+                           ("bin/signifer", "\nPYTHONPATH=/usr/share/signifer PYTHONSAFEPATH=1 exec "),
+                           (f"share/applications/{METAINFO.removesuffix('.metainfo.xml')}.desktop",
+                            '"PYTHONPATH=/usr/share/signifer" ')):
+            self.assertIn(text, (root / "usr" / file).read_text())
 
     def run_script(self, name, *options, check=True):
         return subprocess.run([self.source / "packaging" / name, *options], env=self.env,
@@ -228,6 +234,28 @@ class PackagingTest(unittest.TestCase):
                 self.assertFalse(self.app.exists())
         self.run_script("uninstall.sh", "--purge")  # again, now without a service that could restore
         self.assertTrue(settings.exists())
+
+    def test_purge_keeps_settings_that_turn_out_to_be_damaged(self):
+        tools, settings = self.systemctl_log.with_name("bin"), self.home / SETTINGS
+        (tools / "systemctl").write_text('#!/bin/sh\n[ "$3" != is-active ]\n')
+        self.run_script("install.sh", "--no-start")
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        settings.write_text('{"charge_full_once": true')
+        where = shlex.quote(str(settings))
+        (tools / "gdbus").write_text(f"#!/bin/sh\nmv {where} {where}.bad; echo '{{}}' > {where}\n")  # as the service does
+        (tools / "gdbus").chmod(0o755)
+        self.run_script("uninstall.sh", "--purge")
+        self.assertEqual(settings.with_name("config.json.bad").read_text(), '{"charge_full_once": true')
+        self.assertFalse(self.app.exists())
+
+    def test_setup_commands_name_the_folder_it_is_installed_in(self):
+        for data, shown in ((self.home / ".local/share", "~/.local/share/signifer"),
+                            (self.home / "my data", f"'{self.home}/my data/signifer'")):
+            subprocess.run([self.source / "packaging/install.sh", "--no-start"], check=True, capture_output=True,
+                           env=self.env | {"XDG_DATA_HOME": str(data)})
+            result = subprocess.run([sys.executable, "-c", "from signifer.model import SCRIPTS; print(SCRIPTS)"], check=True,
+                                    env=self.env | {"PYTHONPATH": str(data / "signifer")}, cwd="/", capture_output=True, text=True)
+            self.assertEqual(result.stdout.strip(), shown)
 
     def test_purge_without_the_service_keeps_what_still_has_to_be_restored(self):
         settings = self.home / SETTINGS

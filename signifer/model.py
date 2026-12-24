@@ -1,6 +1,8 @@
 """Data shared by the service and the window. Everything crosses D-Bus as JSON."""
 import re
 from dataclasses import asdict, dataclass, fields
+from pathlib import Path
+from shlex import quote
 
 PROFILES = ("power-saver", "balanced", "performance")
 BRIGHTNESS = (.1, .4, 1, 2)  # 1 and 2 are the keyboard's own levels, and the others a part of its lower one
@@ -11,7 +13,10 @@ Color = tuple[int, int, int]
 Colors = tuple[Color, Color, Color, Color]  # zones, left to right
 ColorPair = tuple[Color, Color]  # the background, and what moves across it
 MY_COLORS = ((0, 0, 90), (255, 120, 0))  # what My Ripple starts with
-SCRIPTS = "/usr/share/signifer" if __file__.startswith("/usr/") else "~/.local/share/signifer"  # setup-*.sh
+_APP = Path(__file__).parents[1]
+# Where setup-*.sh are, for a command. A copy that was not installed has them elsewhere, and names the usual folder.
+SCRIPTS = (quote(str(_APP)) if (_APP / "setup-advanced.sh").exists() and _APP != Path.home() / ".local/share/signifer"
+           else "~/.local/share/signifer")
 AUTO = "ripple-auto"  # the animation that keeps the four colors it was chosen on
 NOT_TEXT = re.compile("[\0\ud800-\udfff]")  # JSON can hold these, but GTK cannot show them
 
