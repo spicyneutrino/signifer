@@ -133,7 +133,7 @@ class PlayerTest(unittest.TestCase):
                     flashes, shown, seen = Flashes(), (dark,) * 4, []
                     for n in range(round(20 / every)):
                         picture = order(n)
-                        if flashes.allow(encode(Builtin("static", picture)), n * every):
+                        if flashes.show(encode(Builtin("static", picture)), n * every, lambda _: None):
                             shown = picture
                         seen.append(shown)
                     self.assertGreater(len(set(seen)), 2)
@@ -152,6 +152,33 @@ class PlayerTest(unittest.TestCase):
         self.broken, self.now = True, self.now + 1
         self.run_loop(80)
         self.assertEqual(self.errors, ["The keyboard is gone."])
+
+    def test_flashes_of_different_colors_count_together(self):
+        seen = []
+        for n in range(24):
+            self.player.show(Builtin("static", (((0, 0, 0), (255, 0, 0), (0, 0, 0), (0, 255, 0))[n % 4],) * 4))
+            seen.append(tuple(tuple(self.sent[-1][5 + 3 * z:8 + 3 * z]) for z in range(4)))
+            self.now += .1
+        self.assertGreater(len(set(seen)), 2)
+        self.assertLessEqual(most_flashes_in_a_second(seen, 10), 3)
+
+    def test_refused_pictures_do_not_count_as_shown(self):
+        seen = [color(0)]
+
+        def look(value):
+            try:
+                self.player.show(Builtin("static", color(value)))
+            except HardwareError:
+                pass
+            seen.append(((self.reds()[-1], 0, 0),) * 4)
+            self.now += .05
+        look(0)
+        self.broken = True
+        look(255)
+        self.broken, self.now = False, self.now + 1
+        for value in (255, 0) * 6:
+            look(value)
+        self.assertLessEqual(most_flashes_in_a_second(seen, 20), 3)
 
     def test_unchanged_frames_are_not_sent(self):
         self.player.play(COUNTER, 2)

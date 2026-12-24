@@ -69,10 +69,12 @@ class Controller:
         self._pending: dict[str, object] = {}  # values on their way to the hardware
         self._on_battery: bool | None = None
         self._limit_due = self._restoring_limit = False  # the charge limit has to come back
+        self._limits_moving = 0  # requests for a full charge or its end that have no answer yet
         self._timer = 0
         self._chosen: object = None  # the mode and limits the user picked last; an older pick must not replace them
         self._mode_due = False  # an advanced mode may have to end, because the charger is gone
-        self._mode_retry_at = 0.0
+        self._mode_retry_at, self._mode_pause = 0.0, RETRY_S
+        self._mode_after: str | None = None  # the user's own, if a rule had replaced it when an advanced mode began
         self._started = self._removing = False
         self._gpu_users, self._gpu_looked = [], float("-inf")
 
@@ -88,7 +90,10 @@ class Controller:
         self._run_timer()
 
     def stop(self, done: Done) -> None:
-        self._lights.set_dark_when_away(False)  # nothing could turn it on again
+        self._removing = True  # or the next look would show an alert again
+        self._lights.set_dark_when_away(False)  # nothing could end these later
+        self._lights.set_game(None)
+        self._lights.set_alert(None)
         self._cooling.release(done)
 
     def restore(self, done: Done) -> None:
@@ -129,6 +134,7 @@ class Controller:
 
     def state(self) -> dict:
         settings, reading = self._settings, self._sensors.read()
+        last_lit = self._lit(settings.lighting) or settings.last_lit
         errors = {**self.errors, **self._power.errors}
         if self._lights.error:
             errors["keyboard"] = self._lights.error
@@ -143,7 +149,7 @@ class Controller:
             "refresh_rates": self._display.rates,
             "keyboard": self._has_keyboard(),
             "lighting": settings.lighting and lighting_to_dict(settings.lighting),
-            "last_lit": settings.last_lit and lighting_to_dict(settings.last_lit),
+            "last_lit": last_lit and lighting_to_dict(last_lit),
             "paused": self._lights.paused,
             "pause_on_battery": settings.pause_on_battery,
             "dark_when_away": settings.dark_when_away,
@@ -160,7 +166,7 @@ class Controller:
             "alerts": list(settings.alerts),
             "gpu_users": self._gpu_users_now(reading.gpu_awake),
             "errors": errors,
-            "busy": bool(self._pending or self._cooling.coming or self._cooling.held_off or self._advanced.busy),
+            "busy": bool(self._pending or self._limits_moving or self._cooling.coming or self._cooling.held_off or self._advanced.busy),
         }
 
     # Single choices
@@ -183,7 +189,7 @@ class Controller:
         lighting = lighting_from_dict(data)
         self._check_animation(lighting)
         lighting = self._with_colors(lighting)
-        self._set_lighting(lighting)
+        self._set_lighting(lighting, by_user=True)
         self._claim(lighting=lighting)
         self._save()
 
@@ -264,7 +270,9 @@ class Controller:
             raise ValueError("The charge limit is already off")
 
         def finish(error):
-            self._limit_due = bool(error)  # it has to come back, so the tick tries again
+            self._limits_moving -= 1
+            if error or not enabled:  # unplugging while it was turned off may have made it due
+                self._limit_due = bool(error)  # it has to come back, so the tick tries again
             if not error:
                 self.errors.pop("full_charge", None)
             if self._power.charge_limit:  # only once it is really back
@@ -280,6 +288,7 @@ class Controller:
                 self._settings.charge_full_once = False
                 self._save()
                 return done(problem)
+        self._limits_moving += 1
         self._power.set_charge_limit(not enabled, finish)
 
     # Settings that need a password
@@ -305,14 +314,18 @@ class Controller:
 
         def finish(error):
             self._cooling.held_off = False
-            self._mode_due, self._mode_retry_at = True, 0.0  # the charger may have gone while the password was asked
+            self._look_at_mode()  # the charger may have gone while the password was asked
             self._run_timer()
             if not error and "mode" in data and self._chosen != chosen and (newer := self._current().profile):
                 return self._change("profile", newer, lambda error: done(error or NEWER))
+            if not error and "mode" in data:
+                if (held := self._automation.held) and held[0].profile:
+                    self._mode_after = held[1].profile
+                self._claim(profile=self._cooling.base)  # or a rule that ends would end it
             self._end_unplugged_mode()
             if not error and data == {"reset": True} and self._cooling.base:
                 # The helper leaves Balanced behind. The user's own mode needs no password.
-                return self._change("profile", self._cooling.base, done)
+                return self._change("profile", self._mode_after or self._cooling.base, done)
             self._changed()
             done(error)
 
@@ -440,7 +453,9 @@ class Controller:
         if scene.lighting is not None:
             try:
                 if scene.lighting != now.lighting:
-                    self._set_lighting(scene.lighting)
+                    self._set_lighting(scene.lighting, by_user)
+                elif by_user:
+                    self._remember_lit(scene.lighting)
             except Exception as error:
                 problem = str(error)
             wrap("lighting", scene.lighting, lambda _error: None)(problem)
@@ -519,6 +534,8 @@ class Controller:
 
     def power_changed(self) -> None:
         self._cooling.power_changed()
+        if self._mode_after and self._sensors.read().firmware_profile not in MODES:
+            self._mode_after = None  # Fn+Q ended the advanced mode
         self._end_unplugged_mode()
         self._run_timer()
         self._changed()
@@ -534,7 +551,7 @@ class Controller:
                 self._cooling.power_source_changed()
             if active and not self._on_battery:
                 self._limit_due = self._settings.charge_full_once
-                self._mode_due, self._mode_retry_at = True, 0.0
+                self._look_at_mode()
             self._on_battery = active
             self._end_unplugged_mode()
             self._evaluate()
@@ -573,16 +590,18 @@ class Controller:
         own = self._automation.held and self._automation.held[1].lighting
         scenes = [replace(self._with_rate(scene), lighting=self._with_colors(scene.lighting, own), limits=None)
                   for scene in self._settings.scenes]
-        self._active_rule = self._automation.update(self._settings.rules, scenes, {
-            "on_ac": self._on_ac(reading), "battery_pct": reading.battery_pct, "game": self._games.running,
-            "time": datetime.now().strftime("%H:%M")})
+        if not self._cooling.held_off:  # a rule that ends must not replace the mode that waits for a password
+            self._active_rule = self._automation.update(self._settings.rules, scenes, {
+                "on_ac": self._on_ac(reading), "battery_pct": reading.battery_pct, "game": self._games.running,
+                "time": datetime.now().strftime("%H:%M")})
         if not self._active_rule and not self._automation.held:
             self.errors.pop("rules", None)
         self._keep_held()
         self._lights.set_alert(self._alerts.update(
             reading if reading.on_ac is False else replace(reading, on_ac=self._on_ac(reading)), self._settings.alerts))
         full = reading.battery_pct is not None and reading.battery_pct >= 99 and reading.charging is False
-        if self._settings.charge_full_once and (self._limit_due or full or reading.battery_pct == 100):
+        if (self._settings.charge_full_once and (self._limit_due or full or reading.battery_pct == 100)
+                and "charge_limit" not in self._pending):  # a rule's limit replaces the user's
             self._end_full_charge()
         if before != (self._active_rule, self._lights.error):
             self._changed()
@@ -598,6 +617,9 @@ class Controller:
         """UPower is gone, so nothing tells us when the charger comes or goes."""
         return "battery" in self._power.errors
 
+    def _look_at_mode(self):
+        self._mode_due, self._mode_retry_at, self._mode_pause = True, 0.0, RETRY_S
+
     def _end_unplugged_mode(self):
         """Max Power and Custom are only for the charger. Waits until the user's own mode is known."""
         if self._mode_due and self._on_battery and self._cooling.base:
@@ -606,8 +628,9 @@ class Controller:
                 # Other laptops may never name a mode, and have none of these.
                 self._mode_due = firmware is None and self._advanced.state()["supported"]
             elif not self._cooling.coming and time.monotonic() >= self._mode_retry_at:
-                self._mode_retry_at = time.monotonic() + RETRY_S
-                self._change("profile", self._cooling.base, lambda _error: None)
+                self._mode_retry_at = time.monotonic() + self._mode_pause
+                self._mode_pause *= 2  # TuneD crashes after about 85 switches
+                self._change("profile", self._mode_after or self._cooling.base, lambda _error: None)
 
     def _end_full_charge(self):
         """Put the limit back."""
@@ -629,6 +652,8 @@ class Controller:
         def finish(error):
             if self._pending.get(name) == value:
                 del self._pending[name]
+            if name == "profile" and not error:
+                self._mode_after = None
             if name == "charge_limit" and not error and self._settings.charge_full_once:
                 self._settings.charge_full_once = False
                 self.errors.pop("full_charge", None)
@@ -662,11 +687,18 @@ class Controller:
                    "charge_limit": self._power.charge_limit is None, "lighting": not self._has_keyboard()}
         return replace(scene, **{name: None for name, gone in missing.items() if gone})
 
-    def _set_lighting(self, lighting):
+    @staticmethod
+    def _lit(lighting):
+        return None if isinstance(lighting, Off) else lighting
+
+    def _set_lighting(self, lighting, by_user):
         self._lights.set(lighting)
+        if by_user:  # a rule must not replace what turning the light on brings back
+            self._remember_lit(lighting)
         self._settings.lighting = lighting
-        if not isinstance(lighting, Off):
-            self._settings.last_lit = lighting
+
+    def _remember_lit(self, lighting):
+        self._settings.last_lit = self._lit(lighting) or self._lit(self._settings.lighting) or self._settings.last_lit
 
     def _gpu_users_now(self, awake):
         if not awake:

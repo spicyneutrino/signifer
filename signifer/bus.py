@@ -163,6 +163,8 @@ class Client:
             except GLib.Error as error:
                 remote = Gio.DBusError.get_remote_error(error)
                 done(None, error.message.removeprefix(f"GDBus.Error:{remote}: ") if remote == NAME + ".Error"
+                     else "The background service is an older version. Log out and in again to start the new one"
+                     if remote == "org.freedesktop.DBus.Error.UnknownMethod"
                      else "The background service is not answering")
             else:
                 done(reply, None)

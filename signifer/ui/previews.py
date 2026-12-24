@@ -33,7 +33,7 @@ class _Example:
     def clock(self):
         return self.now
 
-    def start(self, press):
+    def start(self, press, _failed):
         self._press = press
 
     def stop(self):

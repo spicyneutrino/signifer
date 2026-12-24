@@ -90,7 +90,7 @@ def cooling_status(cooling: dict) -> str:
     if cooling["level"]:
         return {"warm": "Warm: still in Performance, with less CPU boost.",
                 "hot": "Hot: using Balanced without CPU boost."}[cooling["level"]] + (
-                    " GNOME's power menu may show no mode until this ends.")
+                    " GNOME’s power menu may show no mode until this ends.")
     if not cooling["supported"]:
         return "Needs TuneD, which is not running on this system"
     if not cooling["available"]:
@@ -126,6 +126,12 @@ def time_left(reading: dict, recent: dict | None, target: int | None) -> tuple[s
     return title, detail, f"About {duration(minutes)}" if minutes else "Less than 5 min"
 
 
+def set_classes(widget, classes: list[str]) -> None:
+    """GTK draws the page again when classes are set, even if they are the same."""
+    if set(widget.get_css_classes()) != set(classes):
+        widget.set_css_classes(classes)
+
+
 class ValueRow(Adw.ActionRow):
     def __init__(self, title):
         super().__init__(title=title, use_markup=False)
@@ -135,7 +141,7 @@ class ValueRow(Adw.ActionRow):
 
     def set_value(self, text):
         self._value.set_label(text)
-        self._value.set_css_classes(["numeric", "dim-label"] if text == "Unavailable" else ["numeric"])
+        set_classes(self._value, ["numeric", "dim-label"] if text == "Unavailable" else ["numeric"])
         self.update_property([Gtk.AccessibleProperty.LABEL], [f"{self.get_title()}, {text}"])
 
 
@@ -168,7 +174,7 @@ class ValueCard(Gtk.FlowBoxChild):
         if title:
             self._title.set_label(title)
         self._value.set_label(text)
-        self._value.set_css_classes(["title-4", "dim-label"] if text == "Unavailable" else ["title-2", "numeric"])
+        set_classes(self._value, ["title-4", "dim-label"] if text == "Unavailable" else ["title-2", "numeric"])
         self._detail.set_label(detail)
         self._detail.set_visible(bool(detail))
         self.update_property([Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.DESCRIPTION],
@@ -201,7 +207,7 @@ def add_button(name, act) -> Gtk.Button:
 
 
 def setup_row(window, command: str, title="To set it up, run this once in a terminal") -> Adw.ActionRow:
-    row = Adw.ActionRow(title=title, subtitle=command, subtitle_selectable=True)
+    row = Adw.ActionRow(use_markup=False, title=title, subtitle=command, subtitle_selectable=True)
     copy = Gtk.Button(icon_name="edit-copy-symbolic", tooltip_text="Copy Command",
                       valign=Gtk.Align.CENTER, css_classes=["flat"])
     copy.connect("clicked", lambda _: window.copy(command))

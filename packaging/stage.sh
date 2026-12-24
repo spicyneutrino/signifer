@@ -17,7 +17,7 @@ mv "$usr/share/systemd/user/signifer.service" "$usr/lib/systemd/user/"
 mv "$app/tuned"/* "$usr/lib/tuned/profiles/"
 rm -r "$usr/share/systemd" "$app/tuned" "$app/setup-cooling.sh"
 install -m 644 "$packaging/70-signifer.rules" "$usr/lib/udev/rules.d/"
-sed -i "s|$work/root||" "$usr/bin/signifer" "$usr/lib/systemd/user/signifer.service" "$usr/share/applications"/*.desktop
+sed -i 's|PYTHONPATH=.*/usr/share/signifer|PYTHONPATH=/usr/share/signifer|' "$usr/bin/signifer" "$usr/lib/systemd/user/signifer.service" "$usr/share/applications"/*.desktop
 # install.sh compiled these for the temporary folder. Each package compiles them again.
 find "$app" -name __pycache__ -prune -exec rm -r {} +
 

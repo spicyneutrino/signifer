@@ -42,6 +42,10 @@ sys.exit(any(settings.get(name) for name in ("held", "cooling_base", "charge_ful
 EOP
 }
 
+# How often damaged settings were put aside.
+damaged() { find "$config/signifer" -name 'config.json.bad*' 2>/dev/null | wc -l; }
+damaged_before=$(damaged) || true
+
 if $systemd && [[ -e $unit ]]; then
     # Give back what a rule, a full charge or Smart Cooling changed for a while.
     # A stopped service may still have to, and the call starts it.
@@ -56,7 +60,7 @@ if $systemd && [[ -e $data/systemd/user/signifer-update.timer ]]; then
     systemctl --user disable --now signifer-update.timer
     systemctl --user stop signifer-update.service
 fi
-if owed; then
+if owed || [[ $(damaged) != "$damaged_before" ]]; then
     restored=false
 fi
 rm -rf "$app/signifer" "$app/tuned" "$app/typing" "$app/.staging" "$app/.updates" \
@@ -77,7 +81,7 @@ if $systemd; then
 fi
 
 if $purge && ! $restored; then
-    echo "Removed Signifer. Its settings are still in $config/signifer, because they say what to restore. Install it again to try that."
+    echo "Removed Signifer. Its settings are still in $config/signifer, because they may say what to restore. Install it again to try that."
 elif $purge; then
     rm -rf "$config/signifer"
     echo "Removed Signifer and its settings."

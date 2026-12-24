@@ -15,7 +15,6 @@ import sys
 import tarfile
 import tempfile
 import zlib
-from collections.abc import Callable
 from contextlib import contextmanager
 from http.client import HTTPException
 from pathlib import Path
@@ -81,7 +80,7 @@ def _version_in(folder: Path) -> str | None:
 def refusal() -> str | None:
     """Why this copy does not update itself. None for a copy made by install.sh, which has its unit beside it."""
     if APP.is_relative_to("/usr"):
-        return "Your system’s package manager updates this copy"
+        return "This copy came from a package. Update it the way you installed it"
     if (APP / ".updates").is_symlink():
         return "This copy does not update itself, because its .updates folder is a link to another one"
     if (APP.parent / "systemd/user/signifer.service").is_file() and os.access(APP, os.W_OK):
@@ -238,8 +237,8 @@ def _alone():
         os.close(lock)
 
 
-def install(version: str, wanted: Callable[[], bool] = lambda: True) -> None:
-    """wanted is asked again right before installing, because the download can take long."""
+def install(version: str, allowed: Path | None = None) -> None:
+    """allowed is a file that must still exist right before installing, because the download can take long."""
     def look():
         _need_own_copy()
         old = installed()
@@ -254,26 +253,27 @@ def install(version: str, wanted: Callable[[], bool] = lambda: True) -> None:
         source = unpack(archive, signature, version, Path(work))
         with _alone() as lock:
             old = look()
-            if not wanted():
+            if allowed and not (allowed.exists() and checks_daily()):
                 return
             # The script keeps the lock too, in case this process is stopped before it.
             result = subprocess.run(
                 [BASH, source / "packaging/install.sh"], pass_fds=[lock], stdin=subprocess.DEVNULL, capture_output=True,
                 text=True, env={name: os.environ[name] for name in SESSION if name in os.environ} | {
-                    "PATH": PATH, "XDG_DATA_HOME": str(APP.parent), "SIGNIFER_LOCK": str(lock)})
+                    "PATH": PATH, "XDG_DATA_HOME": str(APP.parent), "SIGNIFER_LOCK": str(lock)}
+                | ({"SIGNIFER_ALLOWED": str(allowed)} if allowed else {}))
             if installed() != version:
                 reason = (result.stderr.strip().splitlines() or ["the installer gave no reason"])[-1]
                 raise UpdateError(f"The update did not work, so you still have {old}: {reason}")
     if result.returncode:
-        raise UpdateError(f"Signifer {version} is installed, but its service did not start. Log out and in again")
+        raise UpdateError(f"Signifer {version} is installed, but its service was not restarted. Log out and in again")
 
 
 def auto() -> None:
     if not checks_daily():
         return  # turned off while a failed check was waiting for another try
-    version = offered(check())
-    if version and state_file("install").exists():
-        install(version, lambda: checks_daily() and state_file("install").exists())
+    version, allowed = offered(check()), state_file("install")
+    if version and allowed.exists():
+        install(version, allowed)
 
 
 def verify(file: str) -> None:

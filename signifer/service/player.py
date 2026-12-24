@@ -23,15 +23,17 @@ class Flashes:
     and for other programs."""
 
     def __init__(self):
-        # Each color of each zone, and of the whole keyboard: direction, low, high, when
-        self._channels = [(0, None, None, deque(maxlen=MOST_CHANGES)) for _ in range(15)]
+        # Red, green, blue and all three together, of each zone and of the whole keyboard: direction, low, high, when
+        self._channels = [(0, None, None, deque(maxlen=MOST_CHANGES)) for _ in range(20)]
 
-    def allow(self, message: bytes, now: float) -> bool:
+    def show(self, message: bytes, now: float, send: Callable[[bytes], None]) -> bool:
+        """Sends it, unless it would flash too often. What the keyboard refuses with an error does not count."""
         channels = []
         # The waves and Color Cycle have no colors in the message. They count as white.
         colors = message[5:17] if message[2] in (1, 3) else b"\xff" * 12
-        averages = (sum(colors[n::3]) / 4 for n in range(3))
-        for (direction, low, high, changes), value in zip(self._channels, (*colors, *averages)):
+        zones = [*zip(*[iter(colors)] * 3), [sum(colors[n::3]) / 4 for n in range(3)]]
+        values = (value for zone in zones for value in (*zone, sum(zone) / 3))
+        for (direction, low, high, changes), value in zip(self._channels, values):
             value *= message[4] / 2  # the brightness of the keyboard itself
             low, high = (value, value) if low is None else (min(low, value), max(high, value))
             turned = 0
@@ -44,6 +46,7 @@ class Flashes:
                     return False
                 direction, low, high = turned, value, value
             channels.append((direction, low, high, turned))
+        send(message)
         for n, (direction, low, high, turned) in enumerate(channels):
             changes = self._channels[n][3]
             if turned:
@@ -91,20 +94,18 @@ class Player:
 
     def _put(self, message: bytes) -> None:
         """Send it now, or once it no longer flashes too often. The newest picture wins."""
-        allowed = self._flashes.allow(message, time.monotonic())
-        if allowed:
-            self._send(message)
+        sent = self._flashes.show(message, time.monotonic(), self._send)
         if self._late:
             GLib.source_remove(self._late)
-        self._late = 0 if allowed else GLib.timeout_add(RETRY_MS, self._retry, message)
+        self._late = 0 if sent else GLib.timeout_add(RETRY_MS, self._retry, message)
 
     def _retry(self, message: bytes) -> bool:
-        if not self._flashes.allow(message, time.monotonic()):
-            return GLib.SOURCE_CONTINUE
-        self._late = 0
         try:
-            self._send(message)
+            if not self._flashes.show(message, time.monotonic(), self._send):
+                return GLib.SOURCE_CONTINUE
+            self._late = 0
         except HardwareError as error:
+            self._late = 0
             self._on_error(str(error))
         return GLib.SOURCE_REMOVE
 

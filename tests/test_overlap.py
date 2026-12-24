@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from gi.repository import GLib
 
+from signifer.model import lighting_from_dict
 from signifer.service import cooling
 from tests.test_controller import AURORA, RED, ControllerCase
 
@@ -57,6 +58,38 @@ class OverlapTest(ControllerCase):
         self.game(False)
         slow.finish()
         self.assertEqual(self.power.profile, "balanced")
+
+    def test_light_comes_back_in_the_users_colors_after_a_rule_lit_it(self):
+        c = self.started()
+        c.set_lighting(RED)
+        c.set_lighting({"kind": "off"})
+        c.set_rules([GAMING])
+        self.game(True)
+        self.assertEqual(c.state()["last_lit"], AURORA)  # what the window changes the brightness of
+        self.game(False)
+        self.assertEqual(c.state()["lighting"], {"kind": "off"})
+        self.assertEqual(lighting_from_dict(c.state()["last_lit"]), lighting_from_dict(RED))
+
+    def test_light_turned_off_during_a_rule_comes_back_as_it_was(self):
+        c = self.started()
+        c.set_lighting(RED)
+        c.set_rules([GAMING])
+        self.game(True)
+        c.set_lighting({"kind": "off"})
+        self.assertEqual(c.state()["last_lit"], AURORA)
+
+    def test_stopping_during_an_alert_leaves_the_users_lighting(self):
+        c = self.started()
+        c.set_lighting(RED)
+        c.set_dark_when_away(True)
+        c.set_condition("locked", True)
+        c.set_alerts(["low_battery"])
+        self.read(on_ac=False, battery_pct=10)
+        c.set_condition("battery", True)
+        self.assertEqual(self.player.shown[-1].effect, "breath")
+        c.stop(self.assertIsNone)
+        c.tick()  # while the power mode is given back
+        self.assertEqual(self.player.shown[-1], lighting_from_dict(RED))
 
     def test_refresh_rate_on_its_way_when_a_game_starts_comes_back(self):
         c = self.started()
@@ -145,6 +178,131 @@ class OverlapTest(ControllerCase):
             c._cooling.tick()
         self.assertEqual((len(waiting), answers), (1, ["Another change is still waiting for a password"]))
         self.assertIsNone(c.state()["cooling"]["level"])
+
+    def test_max_power_chosen_during_a_rule_outlives_it(self):
+        c = self.started()
+        c.set_rules([GAMING])
+        self.game(True)
+        c.set_advanced({"mode": "max-power"}, self.assertIsNone)
+        self.power.set_profile = lambda profile, done: self.fail(f"{profile} would end Max Power")
+        self.game(False)
+        self.assertEqual(self.advanced.values["mode"], "max-power")
+
+    def test_users_own_mode_returns_when_max_power_from_a_rule_ends(self):
+        for ends in ("before", "after", "with the charger"):
+            with self.subTest(ends):
+                self.setUp()
+                c, waiting = self.started(), []
+                c.set_rules([GAMING])
+                self.game(True)
+                self.advanced.change = lambda _data, done: waiting.append(done)
+                c.set_advanced({"mode": "max-power"}, self.assertIsNone)
+                if ends != "after":
+                    self.game(False)
+                if ends == "with the charger":
+                    self.read(on_ac=False, firmware_profile=None)
+                    c.set_condition("battery", True)
+                self.read(on_ac=ends != "with the charger", firmware_profile="max-power")
+                waiting[0](None)
+                self.game(False)
+                c.tick()
+                if ends != "with the charger":
+                    self.assertEqual(self.power.profile, "performance")  # Max Power goes on
+                self.read(on_ac=False, firmware_profile="max-power")
+                c.set_condition("battery", True)
+                self.assertEqual(self.power.profile, "balanced")
+
+    def test_fn_q_after_max_power_from_a_rule_is_the_users_choice(self):
+        c = self.started()
+        c.set_rules([GAMING])
+        self.game(True)
+        self.read(firmware_profile="max-power")
+        c.set_advanced({"mode": "max-power"}, self.assertIsNone)
+        self.game(False)
+        self.read(firmware_profile="low-power")
+        self.power.set_profile("power-saver", self.assertIsNone)
+        self.read(firmware_profile="max-power")
+        c.set_advanced({"mode": "max-power"}, self.assertIsNone)
+        self.read(on_ac=False, firmware_profile="max-power")
+        c.set_condition("battery", True)
+        self.assertEqual(self.power.profile, "power-saver")
+
+    def test_max_power_that_failed_leaves_the_rule_to_give_back_the_mode(self):
+        c = self.started()
+        c.set_rules([GAMING])
+        self.game(True)
+        self.advanced.change = lambda _data, done: done("no password")
+        c.set_advanced({"mode": "max-power"}, lambda _error: None)
+        self.game(False)
+        self.assertEqual(self.power.profile, "balanced")
+
+    def test_rule_that_turns_the_limit_off_wins_over_the_end_of_a_full_charge(self):
+        c = self.started()
+        scenes = c.state()["scenes"]
+        c.set_scenes([scene | {"charge_limit": False} if scene["id"] == "travel" else scene for scene in scenes])
+        c.set_rules([{"trigger": "battery", "scene": "travel"}])
+        c.set_charge_full_once(True, self.assertIsNone)
+        slow = Slow(self.power, "set_charge_limit")
+        self.read(on_ac=False)
+        c.set_condition("battery", True)
+        slow.finish()
+        c.tick()
+        slow.finish()
+        self.assertEqual((self.power.charge_limit, c.state()["charge_full_once"]), (False, False))
+        self.read(on_ac=True)
+        c.set_condition("battery", False)
+        slow.finish()
+        self.assertTrue(self.power.charge_limit)  # the user's own setting
+
+    def test_limit_comes_back_if_the_laptop_was_unplugged_while_it_was_turned_off(self):
+        c = self.started()
+        c.set_scenes([scene | {"charge_limit": False} if scene["id"] == "travel" else scene
+                      for scene in c.state()["scenes"]])
+        c.set_rules([{"trigger": "battery", "scene": "travel"}])
+        slow = Slow(self.power, "set_charge_limit")
+        c.set_charge_full_once(True, self.assertIsNone)
+        self.assertTrue(c.state()["busy"])
+        self.read(on_ac=False)
+        c.set_condition("battery", True)
+        (first, first_done), (second, second_done) = slow.calls
+        slow.calls.clear()
+        slow._real(first, first_done)
+        second_done("UPower is gone")
+        self.assertFalse(c.state()["busy"])
+        self.read(on_ac=True)
+        c.set_condition("battery", False)
+        c.tick()
+        slow.finish()
+        self.assertEqual((self.power.charge_limit, c.state()["charge_full_once"]), (True, False))
+
+    def test_rule_that_ends_during_a_password_prompt_leaves_the_mode_that_was_asked_for(self):
+        for refused in (None, "no password"):
+            with self.subTest(refused):
+                self.setUp()
+                c, waiting = self.started(), []
+                c.set_rules([GAMING])
+                self.game(True)
+                self.advanced.change = lambda _data, done: waiting.append(done)
+                c.set_advanced({"mode": "max-power"}, lambda _error: None)
+                slow = Slow(self.power, "set_profile")
+                self.game(False)
+                waiting[0](refused)
+                c.tick()
+                slow.finish()
+                self.assertEqual(self.power.profile, "balanced" if refused else "performance")
+
+    def test_choosing_the_scene_a_rule_shows_makes_its_light_the_users(self):
+        c = self.started()
+        c.set_lighting(RED)
+        c.set_scenes([scene | {"lighting": {"kind": "off"}} if scene["id"] == "travel" else scene
+                      for scene in c.state()["scenes"]])
+        c.set_rules([GAMING, {"trigger": "battery", "scene": "travel"}])
+        self.game(True)
+        c.apply_scene("gaming", self.assertIsNone)
+        self.game(False)
+        self.read(on_ac=False)
+        c.set_condition("battery", True)
+        self.assertEqual((c.state()["lighting"], c.state()["last_lit"]), ({"kind": "off"}, AURORA))
 
     def test_max_power_ends_if_unplugged_while_the_password_is_asked(self):
         c, waiting, asked = self.started(), [], []

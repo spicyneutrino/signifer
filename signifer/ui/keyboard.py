@@ -380,7 +380,7 @@ class KeyboardPage(Page):
                                     subtitle="The colors hold still until you plug in")
         self._pause.connect("notify::active", lambda row, _: window.set_pause_on_battery(row.get_active()))
         self._away = Adw.SwitchRow(title="Turn Off Light While Away",
-                                   subtitle="Your lighting comes back when you return")
+                                   subtitle="When the screen locks, and on GNOME after 2 minutes without input")
         self._away.connect("notify::active", lambda row, _: window.set_dark_when_away(row.get_active()))
         self._controls = (
             top, group(self._on, self._one_color, self._brightness, self._speed_row),
@@ -394,9 +394,9 @@ class KeyboardPage(Page):
 
     def update(self, state):
         self._missing.set_visible(not state["keyboard"])
+        mine = (state["lighting"] or {}).get("id") == MINE
         for part in self._controls:
-            part.set_visible(state["keyboard"])
-        self._pair_group.set_visible(state["keyboard"] and (state["lighting"] or {}).get("id") == MINE)
+            part.set_visible(state["keyboard"] and (mine or part is not self._pair_group))
         lighting = state["lighting"] or {"kind": "off"}
         kind = lighting["kind"]
         effect = lighting.get("effect")

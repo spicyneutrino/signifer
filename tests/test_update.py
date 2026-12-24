@@ -104,7 +104,9 @@ class UpdateTest(unittest.TestCase):
         fake = self.root / "bin/systemctl"
         fake.parent.mkdir()
         fake.write_text(f'#!/bin/sh\necho "$@" >> {shlex.quote(str(self.systemctl_log))}\n')
-        fake.chmod(0o755)
+        fake.with_name("gdbus").write_text("#!/bin/sh\necho \"('{}',)\"\n")
+        for tool in (fake, fake.with_name("gdbus")):
+            tool.chmod(0o755)
         self.temporary = self.root / "tmp"
         self.temporary.mkdir()
         self.env = {"HOME": str(self.home), "PATH": f"{fake.parent}:{os.environ['PATH']}", "TMPDIR": str(self.temporary),
@@ -345,7 +347,7 @@ class UpdateTest(unittest.TestCase):
         self.publish(self.archive())
         systemctl = self.root / "bin/systemctl"
         systemctl.write_text('#!/bin/sh\n[ "$2" != restart ]\n')
-        self.assertIn(f"{NEW} is installed, but its service did not start", self.run_updater("install", NEW))
+        self.assertIn(f"{NEW} is installed, but its service was not restarted", self.run_updater("install", NEW))
         self.assertEqual(self.version(), NEW)
 
     def test_interrupted_update_is_repaired_by_the_next_one(self):
@@ -438,11 +440,17 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(self.files(), {})
 
     def test_automatic_update_turned_off_during_the_download_is_not_installed(self):
-        self.publish(self.archive())
+        archive = self.archive()
+        self.publish(archive)
         self.turn_on_checks()
         flag = self.app / ".updates/install"
         flag.parent.mkdir()
         flag.touch()
+        link = next(self.home.rglob("timers.target.wants/*"))
+        self.assertEqual(self.while_downloading(link.unlink, "auto"), "")
+        self.assertEqual(self.version(), OLD)
+        self.turn_on_checks()
+        self.publish(archive)
         self.assertEqual(self.while_downloading(flag.unlink, "auto"), "")
         self.assertEqual(self.version(), OLD)
 
@@ -466,19 +474,65 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(names - {"PWD", "SHLVL", "_"},
                          {"HOME", "PATH", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "SIGNIFER_LOCK"})
 
+    def answers(self, script):
+        """What GetState says, as a shell script that prints it. Each question is in the systemctl log."""
+        gdbus, sleep = self.root / "bin/gdbus", self.root / "bin/sleep"
+        gdbus.write_text(f"#!/bin/sh\necho gdbus >> {shlex.quote(str(self.systemctl_log))}\n"
+                         f"asked=$(grep -c gdbus {shlex.quote(str(self.systemctl_log))})\n{script}\n")
+        sleep.write_text("#!/bin/sh\n")
+        for tool in (gdbus, sleep):
+            tool.chmod(0o755)
+
+    BUSY, IDLE = """echo '("{\\"busy\\": true}",)'""", """echo "('{\\"busy\\": false}',)\""""
+
     def test_service_is_not_restarted_in_the_middle_of_a_change(self):
-        gdbus, count = self.root / "bin/gdbus", self.root / "asked"
-        gdbus.write_text(f"""#!/bin/sh
-echo gdbus >> {shlex.quote(str(self.systemctl_log))}
-echo x >> '{count}'
-if [ $(wc -l < '{count}') -lt 3 ]; then echo '("{{\\"busy\\": true}}",)'; else echo "('{{\"busy\": false}}',)"; fi
-""")
-        gdbus.chmod(0o755)
+        self.answers(f"case $asked in 1|2|4) {self.BUSY};; *) {self.IDLE};; esac")  # another one begins meanwhile
         self.publish(self.archive())
         self.assertEqual(self.run_updater("install", NEW), "")
         log = self.systemctl_log.read_text()
-        self.assertEqual(log.count("gdbus"), 3)
+        self.assertEqual(log.count("gdbus"), 5)
         self.assertLess(log.rindex("gdbus"), log.index("restart signifer.service"))
+        self.assertLess(log.index("enable signifer.service"), log.rindex("gdbus"))  # asked right before the restart
+
+    def test_nothing_changes_while_a_password_prompt_stays_open(self):
+        self.answers(self.BUSY)
+        self.publish(self.archive())
+        before = self.files()
+        self.assertIn("nothing was changed, because Signifer is still busy", self.run_updater("install", NEW))
+        self.assertEqual(self.files(), before)
+        self.assertNotIn("restart", self.systemctl_log.read_text())
+
+    def test_password_prompt_that_opens_during_the_update_is_left_alone(self):
+        self.answers(f"case $asked in 1) {self.IDLE};; *) {self.BUSY};; esac")
+        self.publish(self.archive())
+        self.assertIn("is installed, but its service was not restarted", self.run_updater("install", NEW))
+        self.assertEqual(self.version(), NEW)
+        self.assertNotIn("restart signifer", self.systemctl_log.read_text())
+
+    def test_one_missing_answer_is_not_idle_but_a_service_that_hangs_can_be_updated(self):
+        self.answers(f"case $asked in 1|3) exit 1;; 2) {self.BUSY};; *) {self.IDLE};; esac")
+        self.publish(self.archive())
+        self.assertEqual(self.run_updater("install", NEW), "")
+        self.assertEqual(self.systemctl_log.read_text().count("gdbus"), 5)
+        self.answers("exit 1")
+        self.publish(self.archive("7.9.0"), version="7.9.0")
+        self.assertEqual(self.run_updater("install", "7.9.0"), "")
+
+    def test_name_of_a_scene_does_not_look_busy(self):
+        self.answers("""echo '("{\\"busy\\": false, \\"scenes\\": [\\"busy\\\\\\": true\\"]}",)'""")
+        self.publish(self.archive())
+        self.assertEqual(self.run_updater("install", NEW), "")
+        self.assertEqual(self.systemctl_log.read_text().count("gdbus"), 2)
+
+    def test_automatic_update_turned_off_while_it_waits_for_the_service_is_not_installed(self):
+        self.publish(self.archive())
+        self.turn_on_checks()
+        flag = self.app / ".updates/install"
+        flag.parent.mkdir()
+        flag.touch()
+        self.answers(f"if [ $asked = 1 ]; then {self.BUSY}; else rm -f {shlex.quote(str(flag))}; {self.IDLE}; fi")
+        self.assertIn("automatic updates were turned off", self.run_updater("auto"))
+        self.assertEqual(self.version(), OLD)
 
     def turn_on_checks(self):
         timer = self.home / ".config/systemd/user/timers.target.wants" / update.TIMER
@@ -493,7 +547,7 @@ if [ $(wc -l < '{count}') -lt 3 ]; then echo '("{{\\"busy\\": true}}",)'; else e
         self.assertEqual(self.server.requests, [])
         with mock.patch.object(update, "APP", Path("/usr/share/signifer")):
             for command in (update.check, lambda: update.install("999.0.0")):
-                with self.assertRaisesRegex(update.UpdateError, "package manager"):
+                with self.assertRaisesRegex(update.UpdateError, "came from a package"):
                     command()
 
     def test_uninstall_removes_what_updates_left(self):

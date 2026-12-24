@@ -2,14 +2,46 @@
 
 # Signifer
 
-Controls for Lenovo Legion laptops: a GNOME app for the Legion 5 16IRX9, with a small background service that does the work.
+Controls the keyboard lighting, power modes, battery and cooling of Lenovo Legion laptops on Linux. It is a GNOME app with a
+small background service that does the work.
 Animations, cooling and rules keep working after you close the window.
 
-![The Keyboard page, with the four zones lit in two blues, teal and green by the Aurora animation](assets/screenshots/keyboard.png)
+## Does it work on your laptop?
+
+Made for and tested on one laptop: the Legion 5 16IRX9, machine type **83DG**, with Bluefin 45. Check yours with:
+
+```sh
+cat /sys/class/dmi/id/product_name
+```
+
+On other Legion, LOQ and IdeaPad Gaming laptops the app shows what it finds and says what is missing. Nobody has
+tried it on one yet, so [reports are welcome](https://github.com/spicyneutrino/signifer/issues/new?template=laptop.yml).
+
+## Install
+
+Download the source code from the [latest release](https://github.com/spicyneutrino/signifer/releases/latest) and
+unpack it. In that folder, as your normal user:
+
+```sh
+packaging/install.sh
+```
+
+Then open **Signifer** from the app grid. It needs a few [system packages](#what-it-needs).
+To upgrade, use [Updates](#updates) in the main menu, or run the same command in
+the folder of a newer version.
+Files go in `~/.local/share` and `~/.local/bin`, and the service starts each time you log in.
+
+## What it does
+
+![The Keyboard page, with the four zones lit in blue, dark blue, teal and green by the Aurora animation](assets/screenshots/keyboard.png)
 
 | Home | Scenes |
 |---|---|
 | ![The Home page, with a suggestion, four scenes, and battery, temperature and fan readings](assets/screenshots/home.png) | ![The Scenes page, with the list of scenes and the rules that apply them](assets/screenshots/scenes.png) |
+
+| Battery | Power |
+|---|---|
+| ![The Battery page, with the time left, the charge limit, battery health, the last 24 hours and what each sleep used](assets/screenshots/battery.png) | ![The Power page, with three power modes, Smart Cooling, the refresh rate and the CPU temperature of the last 24 hours](assets/screenshots/power.png) |
 
 The pictures show simulated hardware.
 
@@ -46,16 +78,7 @@ Temperature follows the CPU. Music follows the sound the laptop plays, not the m
 The Ripples, Paint, Typing Heat, Bounce and Wake Up follow where you type, and need [one more step](#lighting-that-follows-your-typing).
 Auto Ripple sends light out if the keyboard was dark when you chose it, and darkness over your colors if it was lit.
 
-## Supported laptop
-
-Made for and tested on one laptop: the Legion 5 16IRX9, machine type **83DG**, with Bluefin 45. Check yours with:
-
-```sh
-cat /sys/class/dmi/id/product_name
-```
-
-On other Legion, LOQ and IdeaPad Gaming laptops the app shows what it finds and says what is missing. Nobody has
-tried it on one yet, so [reports are welcome](https://github.com/spicyneutrino/signifer/issues/new?template=laptop.yml).
+## What it needs
 
 | Part | What it needs |
 |---|---|
@@ -82,20 +105,7 @@ On openSUSE only the installer and the window were tried, with simulated hardwar
 
 While an animation runs, it replaces anything you choose with Fn+Space.
 
-## Install or upgrade
-
-### On any system
-
-Download the source code from the [latest release](https://github.com/spicyneutrino/signifer/releases/latest) and
-unpack it. In that folder, as your normal user:
-
-```sh
-packaging/install.sh
-```
-
-Then open **Signifer** from the app grid. To upgrade, use [Updates](#updates) in the main menu, or run the same command in
-the folder of a newer version.
-Files go in `~/.local/share` and `~/.local/bin`, and the service starts each time you log in.
+## More ways to install, and extras
 
 ### As a package
 
@@ -118,7 +128,7 @@ sudo apt install ./signifer_*_all.deb
 
 The charge limit needs a newer UPower than the one in Debian 13.
 
-**Arch:** in the unpacked source code of a release after 0.1.2, as your normal user. It is not in the AUR.
+**Arch:** in the unpacked source code of 0.2.0 or newer, as your normal user. It is not in the AUR.
 
 ```sh
 cd packaging
@@ -134,7 +144,8 @@ With any package:
   your settings.
 - Opening the window starts the service. To start it at each login, run `systemctl --user enable --now signifer`.
   Undo that with `disable` before you remove the package.
-- Removing the package keeps your settings in `~/.config/signifer`.
+- Turn off your rules and **Charge to Full Once** before you remove the package, because removing it does not undo what they
+  changed. It keeps your settings in `~/.config/signifer`.
 
 ### Updates
 
@@ -142,10 +153,12 @@ With any package:
 installs it with one button. Two switches there make it check once a day, and install new versions by itself. Both
 start off, and until you use one of them or the button, Signifer never connects to the internet.
 
-- This works for a copy made with `packaging/install.sh`. Your package manager updates a copy from a package.
+- This works for a copy made with `packaging/install.sh`. A copy from a package has to be updated the way you installed it.
 - An update is installed only if it has a valid signature from Signifer's maker for exactly that version. Checking it
   needs `ssh-keygen`, from the package `openssh` on Fedora and Arch and `openssh-client` on Ubuntu and Debian. The text
   about what changed comes from GitHub and is not signed.
+- To go back to a version before 0.2.0, uninstall first, with the `packaging/uninstall.sh` of the version you have. Older
+  versions do not know about the daily check, and would leave it behind.
 - The parts you set up with `sudo` are never updated for you. When one is out of date, Home shows the command.
 - [Privacy and access](#privacy-and-access) says what GitHub learns.
 
@@ -201,7 +214,7 @@ files to `/etc/tuned/profiles`. Any program running as you could change files in
 them again before you run it later: `git status packaging` lists changes. The window shows the
 command for the installed copy in `~/.local/share/signifer`, which `git status` does not check.
 
-Then turn it on in the Power page. It pauses for 10 minutes when you change the mode yourself.
+Then turn it on in the Power page. It pauses for 10 minutes when you change the mode outside Signifer, for example with Fn+Q.
 The laptop's own temperature protection always stays in charge.
 
 ### Advanced settings
@@ -282,7 +295,8 @@ sudo udevadm trigger --subsystem-match=hidraw
 
 ## Uninstall
 
-If you installed a [package](#as-a-package), remove it with your package manager. Otherwise:
+If you installed a [package](#as-a-package), remove it with your package manager. Otherwise, in the unpacked source code of
+the version you have:
 
 ```sh
 packaging/uninstall.sh
@@ -325,7 +339,7 @@ If something goes wrong, read the log with `journalctl --user -u signifer`.
 sudo dnf install rpm-build rpmdevtools
 sudo dnf builddep packaging/signifer.spec
 rpmdev-setuptree
-git archive --prefix=signifer-0.1.2/ -o ~/rpmbuild/SOURCES/signifer-0.1.2.tar.gz HEAD
+git archive --prefix=signifer-0.2.0/ -o ~/rpmbuild/SOURCES/signifer-0.2.0.tar.gz HEAD
 rpmbuild -ba packaging/signifer.spec
 ```
 
@@ -368,6 +382,7 @@ even the installed version. A copy from a package never connects.
 - **What it stores:** your settings, scenes, rules and animations, and when your last 14 longer sleeps on battery began
   and ended. They are in `~/.config/signifer`, in a file only your account can read. `packaging/uninstall.sh --purge`
   deletes them. The result of the last update check is in `~/.local/share/signifer`, until you uninstall.
+  If you change Fn lock or USB charging in the advanced settings, how they were before is in `/var/lib/signifer`, until you reset them.
 - **What it looks at:** hardware readings, and whether the screen is locked or you are away. With a game rule, it looks
   for running Steam games. While the NVIDIA GPU is awake, it can list your apps that have it open. It saves neither.
 - **Music** lighting listens to what the laptop plays, not the microphone, and saves nothing.
