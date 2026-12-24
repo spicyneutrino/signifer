@@ -36,6 +36,7 @@ You may be running on a real Legion laptop, with Signifer in use.
 | `signifer/bus.py` | The contract between window and service. Its first comment describes every field. Update it with any change |
 | `signifer/service/` | The background service. `controller.py` joins the parts; `fake.py` has the simulated hardware |
 | `signifer/ui/` | The window, one file for each page. It only shows what the service reports and sends choices |
+| `signifer/update.py` | The only part that uses the internet. It runs by itself, because installing an update restarts the service |
 | `signifer/cli.py` | The `signifer` command. It must not load GTK, so it has its own copy of a few words; a test compares them |
 | `packaging/` | Installer, packages, root helpers, TuneD profiles and the Quick Settings extension |
 
@@ -50,7 +51,7 @@ whether the command and scenes need it too.
 ```
 
 Use `/usr/bin/python3`. Another Python on the path often lacks the GTK bindings. The window tests need
-`gtk4-broadwayd` and `dbus-daemon`, and skip without them, so read the last line: only a plain `OK` counts.
+`gtk4-broadwayd` and `dbus-daemon`, the update tests need `ssh-keygen`, `openssl` and `git`, and both skip without them, so read the last line: only a plain `OK` counts.
 
 - Write a test for what a person can see, and make sure it fails without your change.
 - Support the oldest versions in the README: Python 3.13, GTK 4.18, libadwaita 1.7.
