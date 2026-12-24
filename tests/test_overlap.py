@@ -328,6 +328,38 @@ class OverlapTest(ControllerCase):
         c.tick()
         self.assertEqual(self.power.profile, "performance")
 
+    def test_fn_q_right_after_max_power_during_a_rule_is_the_users_choice(self):
+        c = self.started()
+        c.set_rules([GAMING])
+        self.game(True)
+
+        def change(_data, done):
+            self.read(firmware_profile="max-power")
+            done(None)
+        self.advanced.change = change
+        c.set_advanced({"mode": "max-power"}, self.assertIsNone)
+        self.read(firmware_profile="performance")  # before the service looked again
+        c.tick()
+        self.game(False)
+        self.assertEqual(self.power.profile, "performance")
+
+    def test_reset_keeps_the_mode_of_a_rule_unless_max_power_replaced_it(self):
+        for firmware, after in (("performance", "performance"), ("max-power", "balanced"), ("custom", "balanced")):
+            with self.subTest(firmware=firmware):
+                c = self.started()
+                c.set_rules([GAMING])
+                self.game(True)
+                self.read(firmware_profile=firmware)
+
+                def change(_data, done):
+                    self.read(firmware_profile="balanced")  # what the helper leaves behind
+                    done(None)
+                self.advanced.change = change
+                c.set_advanced({"reset": True}, self.assertIsNone)
+                self.assertEqual(self.power.profile, after)
+                self.game(False)
+                self.assertEqual(self.power.profile, "balanced")
+
     def test_max_power_replaces_the_error_of_a_mode_that_was_not_given_back(self):
         c = self.started()
         c.set_rules([GAMING])
