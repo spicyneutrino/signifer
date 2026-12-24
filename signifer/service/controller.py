@@ -23,7 +23,6 @@ Done = Callable[[str | None], None]  # receives an error message, or None on suc
 TICK_S = 5
 GPU_USERS_S = 10  # finding them takes about 40 ms, so not at every look
 GAME_S = 2  # without a new picture, a game is over
-DISPLAY_S = 60  # how long rules wait for the screen's refresh rate at startup
 NOT_SAVED = "Nothing was changed, because your own settings could not be saved to give them back later"
 
 
@@ -57,7 +56,7 @@ class Controller:
         self._cooling = Cooling(power, sensors, changed, self._remember_base)
         self._alerts = Alerts()
         self._game_timer = 0
-        self._automation = Automation(self._apply_rule, self._current, settings.held)
+        self._automation = Automation(self._apply_rule, self._current, settings.held, self._keep_rule)
         self._active_rule: str | None = None
         self._pending: dict[str, object] = {}  # values on their way to the hardware
         self._on_battery: bool | None = None
@@ -65,15 +64,14 @@ class Controller:
         self._timer = 0
         self._chosen: object = None  # the mode and limits the user picked last; an older pick must not replace them
         self._mode_due = False  # an advanced mode may have to end, because the charger is gone
-        self._started_at: float | None = None
-        self._ready = False
+        self._started = False
         self._gpu_users, self._gpu_looked = [], float("-inf")
 
     # Life cycle
 
     def start(self) -> None:
         """Call after Power has started."""
-        self._started_at = time.monotonic()
+        self._started = True
         self._lights.resend()
         self._cooling.start(self._settings.cooling_base)
         self._cooling.set_enabled(self._settings.cooling)
@@ -87,7 +85,7 @@ class Controller:
         """Give back everything a rule, a full charge or cooling changed, before the app is removed.
 
         Rules then stay inactive until the service starts again."""
-        self._started_at, self._ready = None, False
+        self._started = False
         problems, waiting = [], 1
 
         def finish(error):
@@ -438,16 +436,32 @@ class Controller:
         self.errors.pop("rules", None)  # comes back if undoing the rule still fails
         self._keep_held()
 
-    def _keep_held(self) -> None:
+    def _keep_held(self) -> bool:
+        """Whether it is saved."""
         if self._settings.held != self._automation.held:
             self._settings.held = self._automation.held
             self._save()
+        elif self._unsaved and self._write():
+            self._changed()
         self._run_timer()
+        return not self._unsaved
+
+    def _keep_rule(self) -> bool:
+        if not self._keep_held():
+            self.errors["rules"] = NOT_SAVED
+        return not self._unsaved
 
     def _current(self) -> Scene:
         """What the user has now, counting changes that are still on their way."""
         profile = self._cooling.coming or self._power.lasting_profile or self._cooling.base
         return replace(self._observed(), **({"profile": profile} | self._pending))
+
+    def _settled(self) -> Scene:
+        """What is set, without values that are still changing or that another program holds for a while."""
+        hidden = set(self._pending)
+        if self._power.holds or self._cooling.coming:
+            hidden.add("profile")
+        return replace(self._observed(), **dict.fromkeys(hidden))
 
     def _observed(self) -> Scene:
         """What is really set at this moment."""
@@ -490,14 +504,14 @@ class Controller:
 
     def tick(self) -> bool:
         """Every 5 s, only while a rule, an alert or a full charge needs it."""
+        self._automation.notice(self._settled())
         self._evaluate()
         return GLib.SOURCE_CONTINUE
 
     def _evaluate(self) -> None:
         # The first look waits until the user's own values are known, so that a rule can give them back.
-        self._ready = self._ready or self._started_at is not None and self._power.ready and (
-            self._display.ready or time.monotonic() - self._started_at >= DISPLAY_S)
-        if not self._ready:
+        # Automation itself waits for the refresh rate, because the screen can be off.
+        if not (self._started and self._power.ready):
             return
         reading = self._sensors.read()
         before = self._active_rule, self._lights.error

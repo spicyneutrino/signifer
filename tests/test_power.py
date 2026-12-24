@@ -172,6 +172,7 @@ class PowerTest(unittest.TestCase):
             self.power.start()
             wait_for(self, lambda: self.power.profile == "balanced")
             self.assertIsNone(self.power.lasting_profile)
+            self.assertFalse(self.power.holds)
             hold = {"Profile": GLib.Variant("s", "power-saver")}
             for holds, expected in (([hold], "performance"), ([], None)):
                 self.services.emit_signal(
@@ -179,6 +180,7 @@ class PowerTest(unittest.TestCase):
                     GLib.Variant("(sa{sv}as)", ("net.hadess.PowerProfiles",
                                                 {"ActiveProfileHolds": GLib.Variant("aa{sv}", holds)}, [])))
                 wait_for(self, lambda: self.power.lasting_profile == expected)
+                self.assertEqual(self.power.holds, bool(holds))
 
     def test_ready_once_every_service_answered_or_is_missing(self):
         self.add_tuned("balanced")

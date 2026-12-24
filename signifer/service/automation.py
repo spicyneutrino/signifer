@@ -12,15 +12,20 @@ Done = Callable[[str | None], None]
 
 class Automation:
     def __init__(self, apply: Callable[[Scene, Done], None], current: Callable[[], Scene],
-                 held: tuple[Scene, Scene] | None = None):
-        self._apply, self._current = apply, current
+                 held: tuple[Scene, Scene] | None = None, save: Callable[[], bool] = lambda: True):
+        self._apply, self._current, self._save = apply, current, save
         # What the rule set, without values the user has changed since, and the user's own values.
         # Kept until everything is undone, and saved, so that a restart can still undo it.
         self.held = held
         self._holding: set[str] = set()
         self._scene_id = held and held[0].id
-        self._restarted = held is not None
         self._undoing = False
+        self._after_undo: list[Done] = []
+        self._seen: set[str] = set()  # the values that were in place after the rule set them
+        self._different: set[str] = set()  # the values that were not what the rule set, at the last look
+        # The rate has no value while the lid is closed. Opening it or logging in may reset the rate.
+        self._screen_gone = held is not None
+        self._rate_due = held is not None and held[1].refresh_hz is None  # the rule has not set its rate yet
         self._scene: Scene | None = None  # the active one, as it is defined now
 
     def update(self, rules: Iterable[Rule], scenes: Iterable[Scene], facts: dict) -> str | None:
@@ -30,16 +35,33 @@ class Automation:
         winner = min((r for r in rules if r.trigger in self._holding and r.scene in by_id),
                      key=lambda r: TRIGGERS.index(r.trigger), default=None)
         scene = self._scene = by_id[winner.scene] if winner else None
-        restarted, self._restarted = self._restarted, False
         if scene is None:
             self.undo()
         # Two rules may share a scene. Then nothing changes, and the user's changes stay.
         elif scene.id != self._scene_id:
-            self._scene_id = scene.id
-            self._start(scene)
-        elif restarted:
-            self._refresh_again(scene)
+            before, self._scene_id = self._scene_id, scene.id
+            if not self._start(scene):
+                self._scene_id = before  # tried again at the next look
+        else:
+            self._follow_screen(scene)
         return winner and winner.trigger
+
+    def notice(self, now: Scene) -> None:
+        """Give up what someone else has changed, for good, once two looks agree. None in now cannot be judged."""
+        different = set()
+        for name in _VALUES if self.held else ():
+            (applied, own), value = self.held, getattr(now, name)
+            was = getattr(applied, name)
+            if None in (was, value):
+                continue
+            if value == was:
+                self._seen.add(name)
+            # The user's own value, before the rule's was ever there, only means that the rule could not set it.
+            elif name in self._seen or value != getattr(own, name):
+                if name in self._different:
+                    self.claim(**{name: value})
+                different.add(name)
+        self._different = different
 
     def holds(self, now: Scene) -> list[str]:
         """The names of the values in the active scene that it set and that are really there now."""
@@ -54,23 +76,29 @@ class Automation:
         if self.held:
             applied, own = self.held
             self.held = replace(applied, **dict.fromkeys(values)), replace(own, **values)
+            self._rate_due = self._rate_due and "refresh_hz" not in values
 
-    def undo(self, then: Done = lambda _error: None) -> None:
+    def undo(self, then: Done | None = None) -> None:
         """Give back what the rule changed. Call again until held is None: a failure is tried again."""
         self._scene_id = None
-        values, unknown = ({}, True) if self._undoing else self._to_undo()
-        if values:
-            def done(error):
-                self._undoing = False
-                if not error and self._scene_id is None and self._to_undo() == ({}, False):
-                    self.held = None
+        if then:
+            self._after_undo.append(then)
+        if self._undoing:
+            return
+
+        def done(error):
+            self._undoing = False
+            if not error and self._scene_id is None and self._to_undo() == ({}, False):
+                self.held = None
+            waiting, self._after_undo = self._after_undo, []
+            for then in waiting:
                 then(error)
+        values, _unknown = self._to_undo()
+        if values:
             self._undoing = True
             self._apply(replace(_NO_RULE, **values), done)
         else:
-            if not unknown:
-                self.held = None
-            then(None)
+            done(None)
 
     def _to_undo(self) -> tuple[dict, bool]:
         """The user's values to give back, and whether some cannot be judged yet."""
@@ -87,9 +115,11 @@ class Automation:
                 values[name] = users
         return values, unknown
 
-    def _start(self, scene: Scene) -> None:
-        now = self._current()
-        applied, own = self.held or (_NO_RULE, _NO_RULE)
+    def _start(self, scene: Scene) -> bool:
+        """False if the user's own values could not be saved. Then nothing changes."""
+        now, before = self._current(), self.held
+        applied, own = before or (_NO_RULE, _NO_RULE)
+        due = now.refresh_hz is None and scene.refresh_hz is not None
         users, undo, left = {}, {}, {}
         for name in _VALUES:
             value, was = getattr(now, name), getattr(applied, name)
@@ -100,7 +130,15 @@ class Automation:
                 undo[name] = users[name]
             if untouched and getattr(scene, name) is None:
                 left[name] = was  # until it is given back
+        if due:
+            left["refresh_hz"] = applied.refresh_hz
         self.held = replace(scene, **left), replace(_NO_RULE, **users)
+        if not self._save():
+            self.held = before
+            return False
+        self._seen, self._different = set(), set()
+        self._rate_due = due
+        self._screen_gone = now.refresh_hz is None
 
         def done(error):
             if not self.held or self._scene_id != scene.id:
@@ -113,13 +151,33 @@ class Automation:
             else:
                 again = dict.fromkeys(undo)
             self.held = replace(new, **again), users
-        self._apply(replace(scene, **undo), done)
+        self._apply(replace(scene, **undo, **{"refresh_hz": None} if due else {}), done)
+        return True
 
-    def _refresh_again(self, scene: Scene) -> None:
-        # Logging out resets the refresh rate, and nothing else.
-        applied, own = self.held
-        if scene.refresh_hz and None is not applied.refresh_hz != own.refresh_hz == self._current().refresh_hz:
-            self._apply(replace(_NO_RULE, refresh_hz=applied.refresh_hz), lambda _error: None)
+    def _follow_screen(self, scene: Scene) -> None:
+        """Set the rule's rate when the screen is back: for the first time, or again if that reset it."""
+        now = self._current().refresh_hz
+        if now is None:
+            self._screen_gone = True
+            self._seen.discard("refresh_hz")
+            return
+        gone, self._screen_gone = self._screen_gone, False
+        if not gone or scene.refresh_hz is None or not self.held:
+            return
+        before = applied, own = self.held
+        if self._rate_due:
+            if own.refresh_hz is None or now != applied.refresh_hz:
+                own = replace(own, refresh_hz=now)
+            applied = replace(applied, refresh_hz=scene.refresh_hz)
+            self.held = applied, own
+            if not self._save():
+                self.held, self._screen_gone = before, True
+                return
+            self._rate_due = False
+        elif applied.refresh_hz is None or own.refresh_hz != now:
+            return
+        if applied.refresh_hz != now:
+            self._apply(replace(_NO_RULE, name=scene.name, refresh_hz=applied.refresh_hz), lambda _error: None)
 
     def _holds(self, rule: Rule, facts: dict) -> bool:
         held = rule.trigger in self._holding
@@ -129,7 +187,7 @@ class Automation:
             return held
         match rule.trigger:
             case "battery_below":
-                return fact < rule.percent + (3 if held else 0)
+                return fact < min(100, rule.percent + (3 if held else 0))
             case "time" if rule.start < rule.end:
                 return rule.start <= fact < rule.end
             case "time":

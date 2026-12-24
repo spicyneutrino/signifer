@@ -19,8 +19,8 @@ PATH = "/io/github/spicyneutrino/Signifer/Service"
 #   "cooling": {"supported": bool (TuneD is running), "available": bool, "enabled": bool,
 #     "level": "warm"|"hot"|null, "paused": bool, "problem": str|null},
 #   "scenes": [{scene}], "rules": [{rule}], "active_rule": trigger|null,
-#   "held": ["profile"|"refresh_hz"|"lighting"|"charge_limit"; what the active rule set and is still set],
-#     missing from a service older than 0.1.2,
+#   "held": ["profile"|"refresh_hz"|"lighting"|"charge_limit"; what the active rule set, and gives back when it ends],
+#     without a value that anyone has changed since, even if it is set back; missing from a service older than 0.1.2,
 #   "alerts": [enabled alert names],
 #   "charge_full_once": bool, "gpu_users": [process names; only filled while the GPU is awake]
 # Own animations, live lighting and history:

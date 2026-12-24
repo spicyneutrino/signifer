@@ -452,16 +452,32 @@ class ControllerTest(ControllerCase):
         self.assertEqual((len(state["scenes"]), state["errors"]), (1, {}))
 
     def test_rules_wait_until_the_users_values_are_known(self):
-        self.started().set_rules([{"trigger": "ac", "scene": "gaming"}])
-        self.power.profile = self.power.tuned = "balanced"
-        self.path.write_text(self.path.read_text().replace('"held"', '"old_held"'))
+        self.make().set_rules([{"trigger": "ac", "scene": "travel"}])
         self.read()
-        self.display.ready = False
+        self.power.ready = self.display.ready = False
+        self.display.refresh_hz, self.display.rates = None, []
         c = self.started()
         self.assertEqual(self.power.profile, "balanced")
-        c._started_at -= 61  # a screen that never answers does not stop the rules
+        self.power.ready = True
         c.tick()
-        self.assertEqual(self.power.profile, "performance")
+        self.assertEqual((self.power.profile, self.display.refresh_hz), ("power-saver", None))
+        self.display.ready, self.display.refresh_hz, self.display.rates = True, 165, [60, 165]
+        c.tick()
+        self.assertEqual(self.display.refresh_hz, 60)
+        c.set_rules([])
+        self.assertEqual((self.power.profile, self.display.refresh_hz), ("balanced", 165))
+
+    def test_a_missing_screen_does_not_delay_the_charge_limit_or_alerts(self):
+        self.started().set_charge_full_once(True, self.assertIsNone)
+        self.display.ready, self.display.refresh_hz, self.display.rates = False, None, []
+        c = self.make()
+        c.start()
+        self.addCleanup(lambda: c._timer and GLib.source_remove(c._timer))
+        c.set_alerts(["low_battery"])
+        self.read(on_ac=False, battery_pct=10)
+        c.set_condition("battery", True)
+        self.assertTrue(self.power.charge_limit)
+        self.assertEqual(self.player.shown[-1].effect, "breath")
 
     def test_saved_rules_start_without_another_event(self):
         self.started().set_rules([{"trigger": "game", "scene": "gaming"}])

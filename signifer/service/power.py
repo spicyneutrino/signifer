@@ -46,7 +46,7 @@ class Power:
         self.charge_limit: bool | None = None
         self.errors: dict[str, str] = {}
         self._base = base
-        self._holds = False
+        self.holds = False  # another program, such as GNOME's low battery saver, holds a mode for a while
         self._known: set[str] = set()  # services that have answered, or are not there
 
     @property
@@ -55,8 +55,8 @@ class Power:
 
     @property
     def lasting_profile(self) -> str | None:
-        """The user's mode while something such as GNOME's low battery saver holds another one, else None."""
-        if self._holds:
+        """The user's mode while another one is held, else None. Also None when it is not known."""
+        if self.holds:
             try:
                 saved = self._base.read_text().strip()
             except OSError:
@@ -243,7 +243,7 @@ class Power:
                 self._ppd_lost()
             else:
                 self._known.add("power")
-                self._holds = bool(reply[0].get("ActiveProfileHolds"))
+                self.holds = bool(reply[0].get("ActiveProfileHolds"))
                 self._set_profiles(reply[0])
                 self._set_profile(reply[0]["ActiveProfile"])
             then()
@@ -252,7 +252,7 @@ class Power:
     def _ppd_changed(self, *args):
         changed = args[5].unpack()[1]
         if "ActiveProfileHolds" in changed:
-            self._holds = bool(changed["ActiveProfileHolds"])
+            self.holds = bool(changed["ActiveProfileHolds"])
         self._set_profiles(changed)
         if "ActiveProfile" in changed:
             self._set_profile(changed["ActiveProfile"])
@@ -265,7 +265,7 @@ class Power:
 
     def _ppd_lost(self):
         self._known.add("power")
-        self._holds = False
+        self.holds = False
         self.profile = None
         self.errors["power"] = "The power mode service is not available"
         self._changed()

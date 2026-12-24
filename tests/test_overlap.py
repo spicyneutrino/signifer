@@ -165,6 +165,18 @@ class OverlapTest(ControllerCase):
         c.power_changed()
         self.assertEqual(asked, ["balanced", "balanced"])
 
+    def test_restore_waits_for_an_undo_that_then_fails(self):
+        c, answers = self.started(), []
+        c.set_rules([{"trigger": "game", "scene": "travel"}])
+        self.game(True)
+        waiting, self.display.set_refresh = [], lambda _hz, done: waiting.append(done)
+        self.game(False)
+        c.restore(answers.append)
+        self.assertEqual(answers, [])
+        waiting.pop()("busy")
+        self.assertEqual(answers, ["busy"])
+        self.assertIsNotNone(json.loads(self.path.read_text())["held"])
+
     def test_names_that_cannot_be_shown_are_refused_and_old_ones_repaired(self):
         c = self.started()
         for name in ("a\ud800", "a\0"):
@@ -228,6 +240,22 @@ class OverlapTest(ControllerCase):
         c.set_charge_full_once(True, self.assertIsNone)
         self.assertFalse(self.power.charge_limit)
 
+    def test_rule_waits_for_a_record_and_ends_without_one(self):
+        c = self.started()
+        c.set_rules([GAMING])
+        with self.full_disk():
+            self.game(True)
+            c.tick()
+            self.assertEqual((self.power.profile, self.display.refresh_hz, self.player.shown), ("balanced", 165, []))
+            self.assertIn("could not be saved", c.state()["errors"]["rules"])
+        c.tick()
+        self.assertEqual((self.power.profile, c.state()["errors"]), ("performance", {}))
+        with self.full_disk():
+            self.game(False)
+            self.assertEqual(self.power.profile, "balanced")
+        c.tick()
+        self.assertEqual((json.loads(self.path.read_text())["held"], c.state()["errors"]), (None, {}))
+
     def test_cooling_waits_for_a_record(self):
         self.power.profile = self.power.tuned = "performance"
         c, now = self.started(), [0.0]
@@ -244,6 +272,107 @@ class OverlapTest(ControllerCase):
             c._cooling.tick()
         self.assertEqual(self.power.tuned, "signifer-warm")
         self.assertIsNone(c.state()["cooling"]["problem"])
+
+    def elsewhere(self, **values):
+        """Another program changes these, and we look twice."""
+        for name, value in values.items():
+            setattr(self.display if name == "refresh_hz" else self.power, name, value)
+        self.power.tuned = self.power.profile
+        self.controller.power_changed()
+        self.controller.tick()
+        self.controller.tick()
+
+    def with_travel_rule(self):
+        self.power.profile = self.power.tuned = "performance"
+        c = self.controller = self.started()
+        c.set_scenes([{"id": "a", "name": "A", "profile": "balanced", "refresh_hz": 60, "charge_limit": False}])
+        c.set_rules([{"trigger": "game", "scene": "a"}])
+        self.game(True)
+        c.tick()
+        self.assertEqual(c.state()["held"], ["profile", "refresh_hz", "charge_limit"])
+        return c
+
+    def test_value_changed_elsewhere_and_back_stays_even_after_a_restart(self):
+        for restart in (False, True):
+            with self.subTest(restart=restart):
+                self.setUp()
+                c = self.with_travel_rule()
+                self.elsewhere(profile="performance", refresh_hz=165, charge_limit=True)
+                if restart:
+                    c = self.controller = self.started()
+                self.elsewhere(profile="balanced", refresh_hz=60, charge_limit=False)
+                self.assertEqual(c.state()["held"], [])
+                self.game(False)
+                self.assertEqual((self.power.profile, self.display.refresh_hz, self.power.charge_limit),
+                                 ("balanced", 60, False))
+
+    def test_values_that_only_seem_changed_come_back(self):
+        c = self.with_travel_rule()
+        self.elsewhere(profile=None, refresh_hz=None, charge_limit=None)  # services restart, and the lid is closed
+        self.power.holds = True  # power-profiles-daemon cannot name the lasting mode
+        self.elsewhere(profile="power-saver", refresh_hz=165, charge_limit=False)
+        self.power.holds = False
+        self.elsewhere(profile="balanced")
+        self.assertEqual((c.state()["held"], self.display.refresh_hz), (["profile", "refresh_hz", "charge_limit"], 60))
+        self.game(False)
+        self.assertEqual((self.power.profile, self.display.refresh_hz, self.power.charge_limit), ("performance", 165, True))
+
+    def test_mode_that_takes_long_to_arrive_is_not_a_change(self):
+        c = self.started()
+        c.set_rules([GAMING])
+        slow = Slow(self.power, "set_profile")
+        self.game(True)
+        for _ in range(4):
+            c.tick()
+        slow.finish()
+        self.assertIn("profile", c.state()["held"])
+        self.game(False)
+        for _ in range(4):
+            c.tick()
+        slow.finish()
+        self.assertEqual((self.power.profile, c.state()["held"]), ("balanced", []))
+
+    def test_cooling_during_a_rule_is_not_a_change(self):
+        c = self.started()
+        c.set_rules([GAMING])
+        self.game(True)
+        c._cooling._level = "signifer-warm"
+        c._cooling._next()
+        for _ in range(3):
+            c.tick()
+        self.assertEqual((self.power.tuned, self.power.profile), ("signifer-warm", None))
+        self.assertIn("profile", c.state()["held"])
+        c._cooling.release()
+
+    def test_rate_waits_for_the_lid_and_comes_back(self):
+        for chosen in (None, 165):
+            with self.subTest(chosen=chosen):
+                self.setUp()
+                self.display.refresh_hz, self.display.rates = None, []
+                c = self.started()
+                c.set_rules([{"trigger": "game", "scene": "travel"}])
+                self.game(True)
+                self.assertEqual((self.power.profile, c.state()["errors"]), ("power-saver", {}))
+                self.display.refresh_hz, self.display.rates = 165, [60, 165]
+                if chosen:
+                    c.set_refresh(chosen, self.assertIsNone)
+                c.tick()
+                self.assertEqual((self.display.refresh_hz, c.state()["errors"]), (chosen or 60, {}))
+                self.game(False)
+                self.assertEqual(self.display.refresh_hz, 165)
+
+    def test_next_rule_sets_its_rate_after_the_lid_opens(self):
+        self.display.rates = [60, 90, 165]
+        c = self.started()
+        c.set_scenes([{"id": "a", "name": "A", "refresh_hz": 60}, {"id": "b", "name": "B", "refresh_hz": 90}])
+        c.set_rules([{"trigger": "ac", "scene": "a"}, {"trigger": "game", "scene": "b"}])
+        self.display.refresh_hz = None
+        self.game(True)
+        self.display.refresh_hz = 60  # what the first rule had set
+        c.tick()
+        self.assertEqual(self.display.refresh_hz, 90)
+        c.set_rules([])
+        self.assertEqual(self.display.refresh_hz, 165)
 
     @unittest.skipIf(os.geteuid() == 0, "root can read everything")
     def test_settings_that_cannot_be_read_are_kept(self):
