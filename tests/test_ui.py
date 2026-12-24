@@ -522,6 +522,15 @@ if os.environ.get(INSIDE):
                 self.wait_for(lambda: sum("Set by Work & <Play>, because" in label.get_text()
                                           for label in self.widgets(Gtk.Label) if label.get_mapped()) == places)
 
+        def test_older_service_does_not_say_what_it_holds(self):
+            state = self.service.controller.state
+            self.service.controller.state = lambda: {k: v for k, v in state().items() if k != "held"}
+            self.set_rules({"trigger": "battery", "scene": "travel"})
+            self.wait_for(lambda: self.sees("Travel is on because"))
+            self.open("performance")
+            self.mode("Performance").set_active(True)
+            self.wait_for(lambda: self.service.power.profile == "performance")
+
         def test_mode_in_use_says_why_it_differs(self):
             self.assertEqual(mode_reason(self.window.state), "")
             self.service.controller.set_cooling(True)
@@ -531,7 +540,9 @@ if os.environ.get(INSIDE):
             self.wait_for(lambda: "Smart Cooling" in self.row("Mode in use").get_subtitle())
             state = self.window.state
             self.assertIn("Advanced Settings", mode_reason({
-                "cooling": {"level": None}, "reading": {**state["reading"], "firmware_profile": "max-power"}}))
+                "cooling": {"level": None, "problem": None}, "reading": {**state["reading"], "firmware_profile": "max-power"}}))
+            self.assertEqual(mode_reason({**state, "cooling": {"level": "hot", "problem": "Not restored"}}), "")
+            self.assertEqual(mode_reason({**state, "reading": {"firmware_profile": None}}), "")
 
         def test_about_has_the_report(self):
             self.press_keys("win.about")

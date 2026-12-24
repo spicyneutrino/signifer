@@ -81,7 +81,7 @@ def _arguments(data) -> list[str]:
 def _text(path: Path | None) -> str | None:
     try:
         return path.read_text().strip() if path else None
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return None
 
 

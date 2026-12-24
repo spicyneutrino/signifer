@@ -7,7 +7,7 @@ change and check that it works.
 
 - **Try it on another laptop.** Only the Legion 5 16IRX9 (83DG) has been tested.
   [Tell us](https://github.com/spicyneutrino/signifer/issues/new?template=laptop.yml) what works and what does not. The form
-  asks for a report that the app writes for you, without names or serial numbers.
+  asks for a report that the app writes for you, without your user name or serial numbers.
 - **Report a bug.** Search the [open issues](https://github.com/spicyneutrino/signifer/issues) first, and add to the
   one that matches.
 - **Report a security problem in private**, with

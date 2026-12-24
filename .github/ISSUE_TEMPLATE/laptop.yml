@@ -13,7 +13,8 @@ body:
       label: Compatibility report
       description: |
         In the app: **Main Menu > About Signifer > Troubleshooting > Debugging Information**, then copy the text.
-        Or run `signifer report` in a terminal. It has no names or serial numbers in it.
+        Or run `signifer report` in a terminal. It leaves out your user name, your computer's
+        name and serial numbers. Read it before you post it.
       render: text
     validations:
       required: true

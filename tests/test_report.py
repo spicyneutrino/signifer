@@ -43,6 +43,13 @@ class ReportTest(unittest.TestCase):
         for private in ("SECRET", "jane", "c52b"):
             self.assertNotIn(private, text.lower() if private == "jane" else text)
 
+    def test_odd_firmware_text_and_no_power_service(self):
+        self.write("class/dmi/id/product_name", "")
+        (self.root / "sys/class/dmi/id/product_name").write_bytes(b"\xff\xfe")
+        text = report(STATE | {"errors": {"power": "gone"}}, self.root)
+        self.assertIn("(unknown)", text)
+        self.assertIn("\nPower modes: unavailable\n", text)
+
     def test_empty_system_without_the_service(self):
         text = report(None, self.root)
         self.assertIn("Laptop: unknown unknown (unknown)", text)

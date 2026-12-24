@@ -62,6 +62,8 @@ def set_by(state: dict, name: str) -> str | None:
 
 def mode_reason(state: dict) -> str:
     """Why the mode in use is not simply the chosen one."""
+    if not state["reading"]["firmware_profile"] or state["cooling"]["problem"]:
+        return ""  # unknown, or the Smart Cooling row explains it
     if state["cooling"]["level"]:
         return "Smart Cooling is easing it until the CPU cools down"
     if state["reading"]["firmware_profile"] in ADVANCED:

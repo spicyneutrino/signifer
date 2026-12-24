@@ -164,6 +164,17 @@ class WithoutService(CliTest):
         self.assertIn("did not answer", err)
         self.assertNotIn("Traceback", err)
 
+    def test_status_from_an_older_service(self):
+        state = {"held": ["profile"], "reading": {"firmware_profile": None, "cpu_c": None}, "lighting": None,
+                 "charge_limit": None, "active_rule": "battery", "errors": {}, "profile": "balanced",
+                 "cooling": {"level": None}}
+        for old in (False, True):
+            if old:
+                del state["held"]
+            with mock.patch.object(cli, "call", return_value=[json.dumps(state)]), mock.patch("builtins.print") as out:
+                cli.status(None)
+            self.assertEqual(mock.call("Set by the rule: mode") in out.mock_calls, not old)
+
     def test_refusals(self):
         def handle(method, _args, invocation):
             if method == "GetState":

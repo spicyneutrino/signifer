@@ -285,6 +285,16 @@ class ControllerTest(ControllerCase):
         self.assertEqual((self.power.profile, c.state()["active_rule"]), ("balanced", None))
         self.assertEqual(c.state()["held"], [])
 
+    def test_a_change_on_its_way_is_not_held_yet(self):
+        c, waiting = self.started(), []
+        self.display.set_refresh = lambda _hz, done: waiting.append(done)
+        c.set_rules([{"trigger": "game", "scene": "travel"}])
+        self.games.running = True
+        self.games.changed()
+        self.assertEqual(len(waiting), 1)
+        self.assertNotIn("refresh_hz", c.state()["held"])
+        self.assertIn("profile", c.state()["held"])
+
     def test_rule_problem_is_shown_until_the_rule_ends(self):
         c = self.started()
         working, self.display.set_refresh = self.display.set_refresh, lambda _hz, done: done("The screen is off")

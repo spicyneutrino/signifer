@@ -44,7 +44,7 @@ def call(method: str, signature: str | None = None, *args, timeout=TIMEOUT_MS) -
 
 
 def get_state() -> dict:
-    return json.loads(call("GetState")[0])
+    return {"held": []} | json.loads(call("GetState")[0])  # a service older than 0.1.2 has no "held"
 
 
 def status(_args) -> None:
@@ -162,7 +162,7 @@ def main() -> int:
     add(light, "turn the keyboard light off, or back on as it was").add_argument(
         "to", choices=("off", "on", "toggle"), help="toggle switches between the two")
     add(cooling, "turn Smart Cooling on or off").add_argument("to", choices=("on", "off"))
-    add(report, "print what this laptop has and what Signifer found, to share; it has nothing about you in it")
+    add(report, "print what this laptop has and what Signifer found, for you to share")
     args = parser.parse_args()
     try:
         args.run(args)

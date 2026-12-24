@@ -1,5 +1,5 @@
-"""What this laptop has and what Signifer found on it, for people to share. It must hold nothing about its owner:
-no names, serial numbers or addresses, no paths, and no scene names or error texts, which can contain them."""
+"""What this laptop has and what Signifer found on it, for people to share. It leaves out what can tell who owns it:
+user and computer names, serial numbers, paths, scene names, and error texts, which can contain them."""
 import os
 import platform
 import re
@@ -50,8 +50,8 @@ def report(state: dict | None, root: Path = Path("/")) -> str:
     return "\n".join([
         *lines,
         f"Keyboard Signifer can light: {'found' if state['keyboard'] else 'not found'}",
-        f"Power modes: {_list(state['profiles'])}",
-        f"TuneD: {'running' if cooling['supported'] else 'not running'}",
+        f"Power modes: {'unavailable' if 'power' in state['errors'] else _list(state['profiles'])}",
+        f"TuneD: {'found' if cooling['supported'] else 'not found'}",
         f"Smart Cooling: {'set up' if cooling['available'] else 'not set up'}",
         f"Charge limit: {'not found' if state['charge_limit'] is None else 'found'}",
         f"Refresh rates: {_list(map(str, state['refresh_rates']))}",
