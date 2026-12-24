@@ -149,9 +149,13 @@ With any package:
 
 ### Updates
 
-**Updates** in the main menu checks for a new version when you press **Check for Updates**, shows what changed, and
-installs it with one button. Two switches there make it check once a day, and install new versions by itself. Both
-start off, and until you use one of them or the button, Signifer never connects to the internet.
+Signifer updates itself, so you download it only once. When there is a new version, Home shows **Update**. That button
+installs it and reopens Signifer, or leaves that to you if you closed the window or have a scene or another dialog open.
+Press the row itself to see what changed.
+
+Home asks once whether to check for updates every day. You can also press **Check for Updates** under **Updates** in the
+main menu, and change the daily check there or let new versions install by themselves. Until you turn on the check or
+press the button, Signifer never connects to the internet.
 
 - This works for a copy made with `packaging/install.sh`. A copy from a package has to be updated the way you installed it.
 - An update is installed only if it has a valid signature from Signifer's maker for exactly that version. Checking it
@@ -372,7 +376,7 @@ Drafts, pre-releases and tags that are not exactly `vX.Y.Z` are not offered. Wit
 ## Privacy and access
 
 Signifer has no accounts or tracking. It connects to the internet only for [updates](#updates): when you press **Check for
-Updates** or **Update**, and once a day if you turn on automatic checks, with up to three
+Updates** or **Update**, and when you turn on automatic checks and once a day from then, with up to three
 more tries 10 minutes apart when a check fails. Each time it asks GitHub (`api.github.com`, `github.com` and the servers
 GitHub sends downloads from) for the list of releases, and for the new version when it
 installs one. GitHub sees your IP address and that the program is Signifer. Nothing about you or your laptop is sent, not
@@ -382,7 +386,8 @@ even the installed version. A copy from a package never connects.
   helper that runs once for each change, after your password.
 - **What it stores:** your settings, scenes, rules and animations, and when your last 14 longer sleeps on battery began
   and ended. They are in `~/.config/signifer`, in a file only your account can read. `packaging/uninstall.sh --purge`
-  deletes them. The result of the last update check is in `~/.local/share/signifer`, until you uninstall.
+  deletes them. The result of the last update check and your choices about updates are in
+  `~/.local/share/signifer`, until you uninstall.
   If you change Fn lock or USB charging in the advanced settings, how they were before is in `/var/lib/signifer`, until you reset them.
 - **What it looks at:** hardware readings, and whether the screen is locked or you are away. With a game rule, it looks
   for running Steam games. While the NVIDIA GPU is awake, it can list your apps that have it open. It saves neither.

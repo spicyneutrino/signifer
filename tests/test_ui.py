@@ -564,6 +564,8 @@ if os.environ.get(INSIDE):
             self.press_keys("win.page", GLib.Variant("s", "home"))
             self.assertEqual(self.window.views.get_visible_child_name(), "automation")
 
+        INSTALL = """printf '__version__ = "%s"\\n' $2 > ../signifer/__init__.py"""
+
         def updatable(self, check="", install="") -> Path:
             """A copy that can update itself, with shell commands in place of the updater. Returns its folder."""
             folder = tempfile.TemporaryDirectory()
@@ -589,7 +591,8 @@ if os.environ.get(INSIDE):
         def test_update_is_found_read_installed_and_started(self):
             found = json.dumps([{"version": "99.1.0", "notes": "- **Faster** <b>&\u202e", "signed": True},
                                 {"version": "99.0.0", "notes": "Older news", "signed": True}])
-            folder = self.updatable(check=f"echo '{found}' > found.json", install="""printf '__version__ = "%s"\\n' $2 > ../signifer/__init__.py""")
+            folder = self.updatable(check=f"echo '{found}' > found.json", install=self.INSTALL)
+            self.addCleanup(setattr, app, "restarting", False)
             log = folder / ".updates/log"
             self.window.show_updates()
             self.wait_for(lambda: self.sees("Not checked for updates yet"))
@@ -600,16 +603,103 @@ if os.environ.get(INSIDE):
             self.button_row("Check for Updates").emit("activated")
             self.wait_for(lambda: self.sees("• Faster <b>&"))
             self.assertTrue(self.sees("New in 99.0.0") and self.sees("Older news"))
+            self.wait_for(self.button_row("Update to 99.1.0").get_sensitive)
             self.button_row("Update to 99.1.0").emit("activated")
-            self.wait_for(lambda: self.button_row("Restart Signifer"))
+            self.assertTrue(self.sees("Signifer reopens by itself"))
+            self.wait_for(lambda: not self.window.get_mapped())
             self.assertEqual(log.read_text(), "check\ninstall 99.1.0\n")
-            self.assertIsNone(self.button_row("Update to 99.1.0"))
-            self.window.get_visible_dialog().close()
-            self.wait_for(lambda: self.sees("Signifer 99.1.0 is installed") and not self.window.get_visible_dialog())
+            self.assertTrue(app.restarting)
+
+        def offer_on_home(self, install):
+            folder = self.updatable(install=install)
             self.addCleanup(setattr, app, "restarting", False)
+            (folder / ".updates/found.json").write_text(json.dumps([{"version": "99.0.0", "notes": "", "signed": True}]))
+            self.window.updates.look()
+            self.assertTrue(self.sees("Signifer 99.0.0 is available"))
+            return folder
+
+        def test_update_from_home_reopens_the_window(self):
+            folder = self.offer_on_home(f"sleep .3; {self.INSTALL}")
+            self.button("Update").emit("clicked")
+            self.assertFalse(self.button("Update").get_sensitive())
+            self.wait_for(lambda: not self.window.get_mapped())
+            self.assertEqual((folder / ".updates/log").read_text(), "install 99.0.0\n")
+            self.assertTrue(app.restarting)
+
+        def test_update_does_not_close_a_dialog_with_unsaved_work(self):
+            self.offer_on_home(f"sleep .5; {self.INSTALL}")
+            self.button("Update").emit("clicked")
+            self.open("automation")
+            self.button("New Scene").emit("clicked")
+            self.wait_for(lambda: self.window.updates.installed == "99.0.0")
+            spin(300)
+            self.assertTrue(self.window.get_visible_dialog() and not app.restarting)
+            self.window.get_visible_dialog().force_close()
+            self.open("home")
+            self.wait_for(lambda: self.sees("Signifer 99.0.0 is installed") and not self.window.get_visible_dialog())
             self.button("Restart").emit("clicked")
             self.wait_for(lambda: not self.window.get_mapped())
             self.assertTrue(app.restarting)
+
+        def test_failed_update_from_home_is_explained_there(self):
+            self.offer_on_home("echo 'No <network>' >&2; exit 1")
+            self.button("Update").emit("clicked")
+            self.wait_for(lambda: self.sees("No <network>"))
+            self.assertTrue(self.button("Update").get_sensitive() and not app.restarting)
+
+        def test_update_whose_service_did_not_restart_is_explained_on_home(self):
+            self.offer_on_home(self.INSTALL + "; echo 'Log out and in again' >&2; exit 1")
+            self.button("Update").emit("clicked")
+            self.wait_for(lambda: self.sees("Log out and in again") and self.sees("Signifer 99.0.0 is installed"))
+            self.assertTrue(self.sees("GitHub sees your IP address, but") and not app.restarting)
+
+        def test_updater_that_prints_garbage_does_not_block_the_next_try(self):
+            self.offer_on_home(r"printf 'No \377 luck' >&2; exit 1")
+            self.button("Update").emit("clicked")
+            self.wait_for(lambda: self.sees("No \ufffd luck"))
+            self.assertTrue(self.button("Update").get_sensitive())
+
+        def test_copy_that_cannot_update_itself_offers_nothing_on_home(self):
+            folder = self.offer_on_home("")
+            (folder.parent / "systemd/user/signifer.service").unlink()
+            self.window.updates.look()
+            self.assertFalse(self.sees("is available"))
+
+        def test_first_check_that_fails_is_explained_on_home(self):
+            self.fake_systemctl(self.updatable(check="echo 'No network' >&2; exit 1"))
+            self.window.updates.look()
+            self.button("Turn On").emit("clicked")
+            self.assertFalse(self.button("No Thanks").get_sensitive())  # it is too late to say no here
+            self.wait_for(lambda: self.sees("No network"))
+            self.assertTrue(self.window.updates.daily)
+
+        def test_only_one_updater_runs_at_a_time(self):
+            folder = self.updatable(check="sleep .3")
+            self.window.updates.start("check")
+            self.window.updates.start("check")
+            self.wait_for(lambda: not self.window.updates.busy)
+            spin(400)
+            self.assertEqual((folder / ".updates/log").read_text(), "check\n")
+
+        def test_home_asks_once_about_checking(self):
+            question = "Check for updates once a day?"
+            self.window.updates.look()
+            self.assertFalse(self.sees(question))  # this copy cannot update itself
+            folder = self.updatable()
+            self.fake_systemctl(folder)
+            self.window.updates.look()
+            self.assertTrue(self.sees(question) and self.sees("GitHub sees your IP address, but"))
+            self.button("No Thanks").emit("clicked")
+            self.assertFalse(self.sees(question))
+            self.assertEqual((folder / ".updates/log").read_text(), "")
+            (folder / ".updates/asked").unlink()
+            self.window.updates.look()
+            self.button("Turn On").emit("clicked")
+            self.wait_for(lambda: (folder / ".updates/log").read_text() == "check\n" and not self.window.updates.busy)
+            self.assertTrue(self.window.updates.daily and not self.sees(question))
+            self.window.updates.set_daily(False)
+            self.wait_for(lambda: not self.window.updates.busy)
+            self.assertFalse(self.window.updates.daily or self.sees(question))
 
         def test_home_tells_what_the_timer_found_or_installed(self):
             folder = self.updatable()
@@ -617,7 +707,7 @@ if os.environ.get(INSIDE):
             (folder / ".updates/found.json").write_text(json.dumps([{"version": "99.0.0", "notes": "", "signed": False}]))
             self.window._looked = 0
             self.wait_for(lambda: self.sees("Signifer 99.0.0 is available"))
-            self.button("What’s New").emit("clicked")
+            self.row("Signifer 99.0.0 is available").emit("activated")
             self.wait_for(lambda: self.sees("has no signed download yet, so Signifer cannot check who made it"))
             self.assertFalse([r for r in self.widgets(Adw.ButtonRow) if r.get_title().startswith("Update to")])
             self.set_version(folder, "99.0.0")
@@ -654,8 +744,7 @@ if os.environ.get(INSIDE):
             self.wait_for(lambda: self.sees("No <network> & no luck"))
             self.assertTrue(self.button_row("Check for Updates").get_sensitive())
 
-        def test_automatic_updates_are_a_choice(self):
-            folder = self.updatable()
+        def fake_systemctl(self, folder) -> Path:
             wants = Path(GLib.get_user_config_dir()) / "systemd/user/timers.target.wants"
             wants.mkdir(parents=True, exist_ok=True)
             self.addCleanup((wants / update.TIMER).unlink, missing_ok=True)
@@ -666,6 +755,11 @@ if os.environ.get(INSIDE):
             path = mock.patch.dict(os.environ, PATH=f"{fake.parent}:{os.environ['PATH']}")
             path.start()
             self.addCleanup(path.stop)
+            return fake
+
+        def test_automatic_updates_are_a_choice(self):
+            folder = self.updatable()
+            fake = self.fake_systemctl(folder)
             self.window.show_updates()
             self.wait_for(lambda: self.sees("Install Automatically"))
             daily, unattended = self.row("Check Automatically"), self.row("Install Automatically")
@@ -1634,6 +1728,16 @@ if os.environ.get(INSIDE):
                 return widget.measure(Gtk.Orientation.HORIZONTAL, -1)[0]
             for page, *_ in self.window._pages.values():
                 self.assertLessEqual(least(page), 360, page)
+            home, updates = self.window._pages["home"][0], self.window.updates
+            self.updatable()
+            updates.look()
+            self.wait_for(lambda: self.sees("Check for updates once a day?"))
+            self.assertLessEqual(least(home), 360)
+            self.offer_on_home("sleep .3; echo 'Could not reach GitHub. Check your internet connection' >&2; exit 1")
+            self.button("Update").emit("clicked")
+            self.assertLessEqual(least(home), 360)
+            self.wait_for(lambda: self.sees("Could not reach GitHub"))
+            self.assertLessEqual(least(home), 360)
             self.window.edit_animation()
             self.wait_for(self.dialog)
             self.frames()[0].set_expanded(True)
