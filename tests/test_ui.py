@@ -746,6 +746,17 @@ if os.environ.get(INSIDE):
             self.service.controller.set_lighting({"kind": "off"})
             self.wait_for(lambda: self.sees("Backlight off"))  # the page still follows the service
 
+        def test_power_page_names_the_program_that_holds_the_mode(self):
+            self.open("performance")
+            text = "Set by <Game> & Co for now. The mode you had comes back afterwards"
+            self.assertFalse(self.sees(text))
+            self.service.power.holder = "<Game> & Co"
+            self.service.changed()
+            self.wait_for(lambda: self.sees(text))
+            self.service.power.holder = None
+            self.service.changed()
+            self.wait_for(lambda: not self.sees(text))
+
         def test_mode_in_use_says_why_it_differs(self):
             self.assertEqual(mode_reason(self.window.state), "")
             self.service.controller.set_cooling(True)

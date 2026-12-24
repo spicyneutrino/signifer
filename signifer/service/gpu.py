@@ -39,9 +39,12 @@ def _name(process: Path) -> str | None:
     if name in DESKTOP:
         return None
     if unit := APP_UNIT.search((process / "cgroup").read_text()):
-        app_id = unit[1].replace(r"\x2d", "-")
-        try:
-            return GioUnix.DesktopAppInfo.new(app_id + ".desktop").get_name()
-        except TypeError:  # PyGObject's answer when there is no such app
-            pass
+        return app_name(unit[1].replace(r"\x2d", "-")) or name
     return name
+
+
+def app_name(app_id: str) -> str | None:
+    try:
+        return GioUnix.DesktopAppInfo.new(app_id + ".desktop").get_name()
+    except TypeError:  # PyGObject's answer when there is no such app
+        return None

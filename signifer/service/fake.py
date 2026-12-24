@@ -21,7 +21,7 @@ class FakePower:
         self.charge_limit_pct = None
         self.profiles = ["power-saver", "balanced", "performance"]
         self.tuned, self.cooling_available = "balanced", True
-        self.ready, self.lasting_profile, self.holds = True, None, False
+        self.ready, self.lasting_profile, self.holds, self.holder = True, None, False, None
 
     def start(self): pass
 

@@ -384,9 +384,11 @@ class PerformancePage(TwoColumnPage):
         reading = state["reading"]
         unavailable = "power" in state["errors"]
         self._modes_group.set_sensitive(not unavailable)
+        holder = state.get("mode_holder")  # missing from an older service
         self._modes_group.set_description(
             "Unavailable" if unavailable else "Another TuneD profile is active" if not state["profile"] else
-            GLib.markup_escape_text(set_by(state, "profile") or ""))
+            GLib.markup_escape_text(f"Set by {holder} for now. The mode you had comes back afterwards" if holder
+                                    else set_by(state, "profile") or ""))
         for profile, check in self._modes.items():
             check.set_active(profile == state["profile"])
             check.get_ancestor(Adw.ActionRow).set_sensitive(profile in state["profiles"])

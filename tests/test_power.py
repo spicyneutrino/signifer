@@ -53,7 +53,8 @@ def serve(bus: Gio.DBusConnection, path: str, xml: str, properties: dict, method
 
 
 PPD_XML = """<interface name="net.hadess.PowerProfiles">
-<property name="ActiveProfile" type="s" access="readwrite"/></interface>"""
+<property name="ActiveProfile" type="s" access="readwrite"/>
+<property name="ActiveProfileHolds" type="aa{sv}" access="read"/></interface>"""
 PROPERTIES_XML = """<interface name="org.freedesktop.DBus.Properties">
 <method name="GetAll"><arg type="s" direction="in"/><arg type="a{sv}" direction="out"/></method>
 <method name="Set"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="v" direction="in"/></method>
@@ -98,7 +99,7 @@ class PowerTest(unittest.TestCase):
         return result[0]
 
     def add_ppd(self, profile):
-        self.ppd = {"ActiveProfile": GLib.Variant("s", profile)}
+        self.ppd = {"ActiveProfile": GLib.Variant("s", profile), "ActiveProfileHolds": GLib.Variant("aa{sv}", [])}
         serve(self.services, "/net/hadess/PowerProfiles", PPD_XML, self.ppd)
         own(self.services, "net.hadess.PowerProfiles")
 
@@ -186,6 +187,24 @@ class PowerTest(unittest.TestCase):
                                                 {"ActiveProfileHolds": GLib.Variant("aa{sv}", holds)}, [])))
                 wait_for(self, lambda: self.power.lasting_profile == expected)
                 self.assertEqual(self.power.holds, bool(holds))
+
+    def test_program_that_holds_a_mode_is_named(self):
+        def hold(profile, program):
+            return {"Profile": GLib.Variant("s", profile), "ApplicationId": GLib.Variant("s", program)}
+        gnome = hold("power-saver", "org.gnome.SettingsDaemon.Power")
+        self.add_ppd("power-saver")
+        self.ppd["ActiveProfileHolds"] = GLib.Variant("aa{sv}", [gnome])
+        changes = []
+        self.power._changed = lambda: changes.append(self.power.holder)
+        self.power.start()
+        wait_for(self, lambda: self.power.holder == "GNOME")
+        for holds, expected in (([], None), ([hold("performance", "a-game"), gnome], "GNOME"),
+                                ([hold("performance", "a-game")], "a-game"), ([hold("performance", "")], "another program")):
+            self.services.emit_signal(
+                None, "/net/hadess/PowerProfiles", "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                GLib.Variant("(sa{sv}as)", ("net.hadess.PowerProfiles",
+                                            {"ActiveProfileHolds": GLib.Variant("aa{sv}", holds)}, [])))
+            wait_for(self, lambda: changes[-1] == expected)  # the window hears about it
 
     def test_ready_once_every_service_answered_or_is_missing(self):
         self.add_tuned("balanced")

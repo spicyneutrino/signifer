@@ -142,6 +142,7 @@ class Controller:
             "reading": asdict(reading),
             "profile": self._cooling.base,
             "profiles": self._power.profiles,
+            "mode_holder": self._power.holder,
             "charge_limit": self._charge_limit(),
             "charge_limit_pct": self._power.charge_limit_pct or self._usual_limit_pct,
             "charge_full_once": settings.charge_full_once,
