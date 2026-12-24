@@ -153,6 +153,16 @@ class ServerTest(unittest.TestCase):
         self.assertIn("unknown power mode", self.call("SetProfile", "(s)", "turbo")[1])
         self.assertTrue(self.call("SetLighting", "(s)", "{")[1])
 
+    def test_text_that_dbus_cannot_carry_does_not_keep_an_error_from_arriving(self):
+        self.settings.write_text(r'{"balance": {"\ud800": 1}}')
+        self.start()
+        self.assertIn("Settings were damaged", self.state()["errors"]["config"])
+        self.state()["errors"]["config"].encode()  # GTK cannot show it otherwise
+        for method in ("SetBalance", "SetLighting", "SetScenes"):
+            data = r'{"kind": "off", "\ud800": 1}' if method == "SetLighting" else r'{"\ud800": 1}'
+            _, error = self.call(method, "(s)", f"[{data}]" if method == "SetScenes" else data)
+            self.assertIn("unexpected keyword argument", error)
+
     def test_lighting_returns_after_restart_and_sleep(self):
         self.settings.write_text(json.dumps({"lighting": AURORA}))
         self.start()

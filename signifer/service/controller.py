@@ -7,7 +7,7 @@ from pathlib import Path
 
 from gi.repository import GLib
 
-from ..model import (AUTO, PROFILES, Animated, Builtin, HardwareError, Off, Scene, balance_from_dict, lighting_from_dict,
+from ..model import (AUTO, NOT_TEXT, PROFILES, Animated, Builtin, HardwareError, Off, Scene, balance_from_dict, lighting_from_dict,
                      lighting_to_dict, scene_to_dict)
 from . import animations as gallery
 from . import config
@@ -42,6 +42,7 @@ class Controller:
             settings = config.load(settings_path)
         except (OSError, ValueError) as error:
             settings, problem = getattr(error, "settings", config.Settings()), error
+        reason = NOT_TEXT.sub("\N{REPLACEMENT CHARACTER}", str(problem))  # it can quote the file
         self._settings = settings
         self._saved: str | None = None  # what the file holds
         self._unsaved = False  # the last try to save failed
@@ -51,10 +52,10 @@ class Controller:
         self._damaged = problem is not None  # the file must be kept under another name before a save replaces it
         self._kept: Path | None = None
         if self._unreadable:
-            self.errors["config"] = f"Settings could not be read, so changes are not saved: {problem}"
+            self.errors["config"] = f"Settings could not be read, so changes are not saved: {reason}"
         elif problem:
             # Saved now, because they may hold what still has to be given back.
-            self.errors["config"] = f"Settings were damaged: {problem}. " + (
+            self.errors["config"] = f"Settings were damaged: {reason}. " + (
                 f"The old ones are now in {self._kept}" if self._write() else self.errors["config"])
         self._animations = animations | {a.id: gallery.own(a) for a in settings.animations}  # shared with Lights
         self._player = player

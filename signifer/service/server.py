@@ -6,7 +6,7 @@ from pathlib import Path
 from gi.repository import Gio, GLib
 
 from .. import bus
-from ..model import HardwareError
+from ..model import NOT_TEXT, HardwareError
 from .controller import Controller
 from .history import History
 
@@ -56,7 +56,7 @@ class Server:
     def _handle(self, _bus, _sender, _path, _interface, method, parameters, invocation):
         def done(error=None):
             if error:
-                invocation.return_dbus_error(bus.NAME + ".Error", error)
+                invocation.return_dbus_error(bus.NAME + ".Error", NOT_TEXT.sub("\N{REPLACEMENT CHARACTER}", error))
             else:
                 invocation.return_value(None)
 
