@@ -2,11 +2,17 @@
 import json
 import os
 import tempfile
+from contextlib import suppress
 from dataclasses import asdict, dataclass, field
+from itertools import count
 from pathlib import Path
 
-from ..model import (ALERTS, PROFILES, STARTING_SCENES, Balance, Lighting, OwnAnimation, Rule, Scene, balance_from_dict,
+from ..model import (ALERTS, NOT_TEXT, PROFILES, STARTING_SCENES, Balance, Lighting, OwnAnimation, Rule, Scene, balance_from_dict,
                      lighting_from_dict, lighting_to_dict, own_animation_from_dict, rule_from_dict, scene_from_dict, scene_to_dict)
+from .history import KEPT_SLEEPS
+
+# The highest value each part of a sleep report can have. Later dates cannot be shown everywhere.
+_SLEEP = {"start": 2 ** 32, "end": 2 ** 32, "asleep_s": 2 ** 32, "lost_pct": 100, "watts": 1000}
 
 
 @dataclass
@@ -82,10 +88,9 @@ def _profile(value):
 
 
 def _sleeps(value):
-    if any(not isinstance(sleep, dict) or sleep.keys() != {"start", "end", "asleep_s", "lost_pct", "watts"}
-           or any(type(number) not in (int, float) for number in sleep.values()) for sleep in _list(value)):
-        raise ValueError("invalid sleep report")
-    return tuple(value)
+    """Only the newest, without the damaged ones."""
+    return tuple(sleep for sleep in _list(value) if isinstance(sleep, dict) and sleep.keys() == _SLEEP.keys() and all(
+        type(sleep[name]) in (int, float) and 0 <= sleep[name] <= most for name, most in _SLEEP.items()))[-KEPT_SLEEPS:]
 
 
 def _held(value):
@@ -115,10 +120,16 @@ _FIELDS = {  # name: (parse, write)
 }
 
 
+def _readable(data):
+    if isinstance(data.get("name"), str):  # older versions accepted any name
+        data["name"] = NOT_TEXT.sub("\N{REPLACEMENT CHARACTER}", data["name"])
+    return data
+
+
 def load(path: Path) -> Settings:
     """Missing file gives defaults. Raises ValueError when the file is damaged."""
     try:
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(), object_hook=_readable)
     except FileNotFoundError:
         return Settings()
     if not isinstance(data, dict):
@@ -138,8 +149,12 @@ def load(path: Path) -> Settings:
 
 
 def set_aside(path: Path) -> Path:
-    """Move a damaged file out of the way so the next save does not destroy it."""
-    return path.replace(path.with_name(path.name + ".bad"))
+    """Give a damaged file a second name, so the next save does not destroy it. Until then both names work."""
+    for number in count(1):
+        kept = path.with_name(f"{path.name}.bad{number if number > 1 else ''}")
+        with suppress(FileExistsError):
+            kept.hardlink_to(path)
+            return kept
 
 
 def dump(settings: Settings) -> str:

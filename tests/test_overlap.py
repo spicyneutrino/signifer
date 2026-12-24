@@ -156,14 +156,151 @@ class OverlapTest(ControllerCase):
         waiting[0](None)
         self.assertEqual(asked, ["balanced"])
 
-    def test_ending_max_power_is_tried_again(self):
-        c, asked, answers = self.started(), [], ["busy", None]
-        self.read(on_ac=False, firmware_profile="max-power")
-        self.power.set_profile = lambda profile, done: (asked.append(profile), done(answers.pop(0)))
+    def test_ending_max_power_is_tried_once_a_minute_until_the_firmware_did_it(self):
+        for answer in ("busy", None):
+            with self.subTest(answer):
+                self.setUp()
+                c, asked, now = self.started(), [], [1e9]
+                self.read(on_ac=False, firmware_profile="custom")
+                self.power.set_profile = lambda profile, done: (asked.append(profile), done(answer))
+                with patch("time.monotonic", lambda: now[0]):
+                    c.set_condition("battery", True)
+                    for _ in range(10):
+                        c.power_changed()
+                    self.assertEqual(asked, ["balanced"])
+                    now[0] += 61
+                    c.power_changed()
+                    self.assertEqual(asked, ["balanced"] * 2)
+                    self.read(on_ac=False, firmware_profile="balanced")
+                    c.tick()
+                    self.assertFalse(c._timer)
+
+    def test_no_timer_on_battery_without_a_known_mode(self):
+        self.power.profile = self.power.tuned = None
+        self.advanced.values["supported"] = False
+        c = self.started()
+        self.read(on_ac=False, firmware_profile=None)
         c.set_condition("battery", True)
         c.power_changed()
+        self.assertFalse(c._timer)
+
+    def test_ending_max_power_waits_for_the_firmware_and_is_tried_again_by_itself(self):
+        c, asked = self.started(), []
+        self.read(on_ac=False, firmware_profile=None)
+        self.power.set_profile = lambda profile, done: (asked.append(profile), done("busy"))
+        c.set_condition("battery", True)
+        self.assertTrue(c._timer)
+        self.read(on_ac=False, firmware_profile="custom")
+        c.tick()
+        c.tick()  # not again so soon
+        self.assertEqual(asked, ["balanced"])
+        with patch("signifer.service.controller.time.monotonic", lambda: time.time() + 1e9):
+            c.tick()
+            self.read(on_ac=False, firmware_profile="balanced")
+            c.tick()
+        self.assertEqual((asked, c._timer), (["balanced"] * 2, 0))
+
+    def test_ending_max_power_stops_when_the_charger_is_back(self):
+        c, asked = self.started(), []
+        self.read(on_ac=False, firmware_profile="max-power")
+        self.power.set_profile = lambda profile, done: (asked.append(profile), done("busy"))
+        c.set_condition("battery", True)
+        c.set_condition("battery", False)
+        with patch("signifer.service.controller.time.monotonic", lambda: time.time() + 1e9):
+            c.tick()
+        self.assertEqual((asked, c._timer), (["balanced"], 0))
+
+    def test_charger_is_followed_without_upower(self):
+        c = self.started()
+        c.set_rules([{"trigger": "ac", "scene": "gaming"}])
+        c.set_charge_full_once(True, self.assertIsNone)
+        self.read(on_ac=True, battery_pct=70, charging=True)
+        self.power.errors["battery"] = "gone"
         c.power_changed()
-        self.assertEqual(asked, ["balanced", "balanced"])
+        c.tick()
+        self.assertEqual(c.state()["active_rule"], "ac")
+        self.read(on_ac=False, battery_pct=70)
+        c.tick()
+        self.assertEqual((c.state()["active_rule"], self.power.charge_limit), (None, True))
+        self.read(on_ac=None)
+        c.tick()
+        self.read(on_ac=True)
+        c.tick()
+        self.assertEqual(c.state()["active_rule"], "ac")
+        c.set_rules([])
+        self.assertTrue(c._timer)  # animations and Max Power depend on it too
+        del self.power.errors["battery"]
+        c.power_changed()
+        self.assertFalse(c._timer)
+
+    def test_restore_waits_for_an_undo_that_then_fails(self):
+        c, answers = self.started(), []
+        c.set_rules([{"trigger": "game", "scene": "travel"}])
+        self.game(True)
+        waiting, self.display.set_refresh = [], lambda _hz, done: waiting.append(done)
+        self.game(False)
+        c.restore(answers.append)
+        self.assertEqual(answers, [])
+        waiting.pop()("busy")
+        self.assertEqual(answers, ["busy"])
+        self.assertIsNotNone(json.loads(self.path.read_text())["held"])
+
+    def test_restore_reports_what_it_cannot_reach(self):
+        c, answers = self.started(), []
+        c.set_rules([GAMING])
+        self.game(True)
+        self.power.profile = self.power.tuned = None
+        c.restore(answers.append)
+        self.assertIn("not given back", answers[0])
+        self.assertIsNotNone(json.loads(self.path.read_text())["held"])
+
+    def test_restore_that_starts_the_service_waits_for_the_hardware(self):
+        c = self.started()
+        c.set_rules([{"trigger": "ac", "scene": "gaming"}])
+        self.assertEqual(self.power.profile, "performance")
+        self.power.ready = False
+        c, answers = self.make(), []
+        c.restore(answers.append)
+        c.start()
+        self.addCleanup(lambda: c._timer and GLib.source_remove(c._timer))
+        run_loop(.3)
+        self.assertEqual(answers, [])
+        self.power.ready = True
+        c.tick()
+        run_loop(.3)
+        self.assertEqual((answers, self.power.profile), ([None], "balanced"))
+
+    def test_invalid_advanced_change_leaves_cooling_alone(self):
+        self.power.profile = self.power.tuned = "performance"
+        c = self.started()
+        c._cooling._level, c._cooling._want = "signifer-warm", "performance"
+        c._cooling._next()
+        for bad in ({"mode": "turbo"}, {"mode": "custom", "limits": {"x": 1}}, {"mode": []}, [], None):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                c.set_advanced(bad, self.fail)
+            self.assertEqual(self.power.tuned, "signifer-warm")
+            with self.assertRaises(ValueError):
+                self.advanced.change(bad, self.fail)
+
+    def test_names_that_cannot_be_shown_are_refused_and_old_ones_repaired(self):
+        c = self.started()
+        for name in ("a\ud800", "a\0"):
+            with self.subTest(name), self.assertRaises(ValueError):
+                c.set_scenes([{"id": "a", "name": name}])
+            self.path.parent.mkdir(exist_ok=True)
+            self.path.write_text(json.dumps({"scenes": [{"id": "a", "name": name}], "charge_full_once": True}))
+            state = self.make().state()
+            self.assertEqual((state["scenes"][0]["name"], state["errors"]), ("a\ufffd", {}))
+        c.set_scenes([{"id": "a", "name": "👨‍👩‍👧 é"}])
+
+    def test_impossible_sleep_reports_are_dropped(self):
+        good = {"start": 1798000000, "end": 1798020000, "asleep_s": 20000, "lost_pct": 1.5, "watts": 0.4}
+        bad = [good | change for change in ({"start": float("nan")}, {"end": float("inf")}, {"end": 1e18}, {"start": -1},
+                                            {"watts": -1}, {"lost_pct": 101}, {"watts": True})]
+        self.path.parent.mkdir()
+        self.path.write_text(json.dumps({"sleeps": [*bad, 5, *({**good, "asleep_s": n} for n in range(20))]}))
+        c = self.make()
+        self.assertEqual(([sleep["asleep_s"] for sleep in c.sleeps], c.state()["errors"]), (list(range(6, 20)), {}))
 
     def test_one_damaged_setting_does_not_leave_the_charge_limit_off(self):
         self.started().set_charge_full_once(True, self.assertIsNone)
@@ -173,17 +310,269 @@ class OverlapTest(ControllerCase):
         c.set_condition("battery", True)
         self.assertTrue(self.power.charge_limit)
 
+    def test_recovered_settings_are_saved_at_once(self):
+        self.started().set_charge_full_once(True, self.assertIsNone)
+        self.path.write_text(json.dumps(json.loads(self.path.read_text()) | {"alerts": ["nonsense"]}))
+        self.make()
+        c = self.started()  # stopped before anything else was saved
+        c.set_condition("battery", True)
+        self.assertTrue(self.power.charge_limit)
+
+    def test_damaged_settings_stay_until_a_copy_is_safe(self):
+        self.path.parent.mkdir()
+        text = '{"charge_full_once": true, "alerts": 1}'
+        self.path.write_text(text)
+        with patch("pathlib.Path.hardlink_to", side_effect=PermissionError(13, "no")):
+            c = self.started()
+            self.assertTrue(c.state()["charge_full_once"])
+            c.set_lighting(RED)
+            self.assertEqual(self.path.read_text(), text)
+            self.assertIn("config", c.state()["errors"])
+        c.set_lighting(AURORA)
+        self.assertEqual(self.path.with_name("config.json.bad").read_text(), text)
+        self.assertTrue(json.loads(self.path.read_text())["charge_full_once"])
+        self.assertNotIn("config", c.state()["errors"])
+
+    def full_disk(self):
+        return patch("signifer.service.config.save", side_effect=OSError(28, "No space left on device"))
+
+    def test_full_charge_does_not_start_without_a_record(self):
+        c, answers = self.started(), []
+        c.set_lighting(RED)
+        with self.full_disk():
+            c.set_charge_full_once(True, answers.append)
+        self.assertIn("could not be saved", answers[0])
+        self.assertEqual((self.power.charge_limit, c.state()["charge_full_once"]), (True, False))
+        self.assertNotIn("config", c.state()["errors"])  # nothing is left to save
+        c.set_charge_full_once(True, self.assertIsNone)
+        self.assertFalse(self.power.charge_limit)
+
+    def test_rule_that_ends_while_a_mode_is_held_still_gives_back_the_users(self):
+        c = self.with_travel_rule()
+        self.power.holds = True  # by GNOME, with power-profiles-daemon, which cannot name the lasting mode
+        self.elsewhere(profile="power-saver")
+        self.game(False)
+        self.assertEqual(self.power.profile, "power-saver")
+        self.power.holds = False
+        self.elsewhere(profile="balanced")
+        self.assertEqual((self.power.profile, json.loads(self.path.read_text())["held"]), ("performance", None))
+
+    def test_full_charge_is_remembered_until_the_limit_is_seen_again(self):
+        c = self.started()
+
+        def vanish(_enabled, done):
+            self.power.charge_limit = None
+            done("The battery is no longer available")
+        with patch.object(self.power, "set_charge_limit", vanish):
+            c.set_charge_full_once(True, lambda error: self.assertIn("no longer", error))
+        self.assertTrue(json.loads(self.path.read_text())["charge_full_once"])
+        self.power.charge_limit = False
+        c.tick()
+        self.assertTrue(self.power.charge_limit)
+        self.assertFalse(json.loads(self.path.read_text())["charge_full_once"])
+
+    def test_value_changed_back_before_the_first_look_stays(self):
+        self.power.profile = self.power.tuned = "performance"
+        c = self.controller = self.started()
+        c.set_scenes([{"id": "a", "name": "A", "profile": "balanced", "refresh_hz": 60, "charge_limit": False}])
+        c.set_rules([{"trigger": "game", "scene": "a"}])
+        self.game(True)
+        self.elsewhere(profile="performance", refresh_hz=165, charge_limit=True)
+        self.elsewhere(profile="balanced", refresh_hz=60, charge_limit=False)
+        self.game(False)
+        self.assertEqual((self.power.profile, self.display.refresh_hz, self.power.charge_limit), ("balanced", 60, False))
+
+    def test_rule_that_starts_while_a_mode_is_held_waits_for_the_users(self):
+        c = self.controller = self.started()
+        c.set_rules([GAMING])
+        self.power.holds, self.power.profile = True, "power-saver"
+        self.power.tuned = None
+        self.game(True)
+        self.assertEqual(self.power.profile, "power-saver")
+        self.power.holds = False
+        self.elsewhere(profile="balanced")
+        self.assertEqual(self.power.profile, "performance")
+        self.game(False)
+        self.assertEqual(self.power.profile, "balanced")
+
+    def test_refused_rate_does_not_cancel_the_one_that_waits(self):
+        c = self.started()
+        c.set_rules([{"trigger": "game", "scene": "travel"}])
+        self.display.refresh_hz = None
+        self.game(True)
+        works = self.refuse(self.display, "set_refresh")
+        c.set_refresh(165, lambda error: self.assertEqual(error, "busy"))
+        works()
+        self.display.refresh_hz = 165
+        c.tick()
+        self.assertEqual(self.display.refresh_hz, 60)
+
+    def test_limits_that_are_not_offered_leave_cooling_alone(self):
+        self.power.profile = self.power.tuned = "performance"
+        c, answers = self.started(), []
+        c._cooling._level, c._cooling._want = "signifer-warm", "performance"
+        c._cooling._next()
+        c.set_advanced({"mode": "custom", "limits": {"ppt_pl1_spl": 999}}, answers.append)
+        self.assertIn("does not offer", answers[0])
+        self.assertEqual(self.power.tuned, "signifer-warm")
+
+    def test_rule_that_ended_is_undone_even_if_the_next_cannot_be_saved(self):
+        c = self.started()
+        c.set_scenes([{"id": "a", "name": "A", "profile": "power-saver"}, {"id": "b", "name": "B", "refresh_hz": 60}])
+        c.set_rules([{"trigger": "ac", "scene": "a"}, {"trigger": "game", "scene": "b"}])
+        self.assertEqual(self.power.profile, "power-saver")
+        with self.full_disk():
+            self.game(True)
+            self.assertEqual((self.power.profile, self.display.refresh_hz), ("balanced", 165))
+        c.tick()
+        self.assertEqual((self.display.refresh_hz, c.state()["errors"]), (60, {}))
+
+    def test_rule_waits_for_a_record_and_ends_without_one(self):
+        c = self.started()
+        c.set_rules([GAMING])
+        with self.full_disk():
+            self.game(True)
+            c.tick()
+            self.assertEqual((self.power.profile, self.display.refresh_hz, self.player.shown), ("balanced", 165, []))
+            self.assertIn("could not be saved", c.state()["errors"]["rules"])
+        c.tick()
+        self.assertEqual((self.power.profile, c.state()["errors"]), ("performance", {}))
+        with self.full_disk():
+            self.game(False)
+            self.assertEqual(self.power.profile, "balanced")
+        c.tick()
+        self.assertEqual((json.loads(self.path.read_text())["held"], c.state()["errors"]), (None, {}))
+
+    def test_cooling_waits_for_a_record(self):
+        self.power.profile = self.power.tuned = "performance"
+        c, now = self.started(), [0.0]
+        c.set_cooling(True)
+        self.addCleanup(c.set_cooling, False)
+        c._cooling._clock = lambda: now[0]
+        self.read(cpu_c=90, firmware_profile="performance")
+        with self.full_disk():
+            for now[0] in range(0, 60, 5):
+                c._cooling.tick()
+            self.assertEqual(self.power.tuned, "performance")
+            self.assertIn("could not be saved", c.state()["cooling"]["problem"])
+        for now[0] in range(60, 180, 5):
+            c._cooling.tick()
+        self.assertEqual(self.power.tuned, "signifer-warm")
+        self.assertIsNone(c.state()["cooling"]["problem"])
+
+    def elsewhere(self, **values):
+        """Another program changes these, and we look twice."""
+        for name, value in values.items():
+            setattr(self.display if name == "refresh_hz" else self.power, name, value)
+        self.power.tuned = self.power.profile
+        self.controller.power_changed()
+        self.controller.tick()
+        self.controller.tick()
+
+    def with_travel_rule(self):
+        self.power.profile = self.power.tuned = "performance"
+        c = self.controller = self.started()
+        c.set_scenes([{"id": "a", "name": "A", "profile": "balanced", "refresh_hz": 60, "charge_limit": False}])
+        c.set_rules([{"trigger": "game", "scene": "a"}])
+        self.game(True)
+        c.tick()
+        self.assertEqual(c.state()["held"], ["profile", "refresh_hz", "charge_limit"])
+        return c
+
+    def test_value_changed_elsewhere_and_back_stays_even_after_a_restart(self):
+        for restart in (False, True):
+            with self.subTest(restart=restart):
+                self.setUp()
+                c = self.with_travel_rule()
+                self.elsewhere(profile="performance", refresh_hz=165, charge_limit=True)
+                if restart:
+                    c = self.controller = self.started()
+                self.elsewhere(profile="balanced", refresh_hz=60, charge_limit=False)
+                self.assertEqual(c.state()["held"], [])
+                self.game(False)
+                self.assertEqual((self.power.profile, self.display.refresh_hz, self.power.charge_limit),
+                                 ("balanced", 60, False))
+
+    def test_values_that_only_seem_changed_come_back(self):
+        c = self.with_travel_rule()
+        self.elsewhere(profile=None, refresh_hz=None, charge_limit=None)  # services restart, and the lid is closed
+        self.power.holds = True  # power-profiles-daemon cannot name the lasting mode
+        self.elsewhere(profile="power-saver", refresh_hz=165, charge_limit=False)
+        self.power.holds = False
+        self.elsewhere(profile="balanced")
+        self.assertEqual((c.state()["held"], self.display.refresh_hz), (["profile", "refresh_hz", "charge_limit"], 60))
+        self.game(False)
+        self.assertEqual((self.power.profile, self.display.refresh_hz, self.power.charge_limit), ("performance", 165, True))
+
+    def test_mode_that_takes_long_to_arrive_is_not_a_change(self):
+        c = self.started()
+        c.set_rules([GAMING])
+        slow = Slow(self.power, "set_profile")
+        self.game(True)
+        for _ in range(4):
+            c.tick()
+        slow.finish()
+        self.assertIn("profile", c.state()["held"])
+        self.game(False)
+        for _ in range(4):
+            c.tick()
+        slow.finish()
+        self.assertEqual((self.power.profile, c.state()["held"]), ("balanced", []))
+
+    def test_cooling_during_a_rule_is_not_a_change(self):
+        c = self.started()
+        c.set_rules([GAMING])
+        self.game(True)
+        c._cooling._level = "signifer-warm"
+        c._cooling._next()
+        for _ in range(3):
+            c.tick()
+        self.assertEqual((self.power.tuned, self.power.profile), ("signifer-warm", None))
+        self.assertIn("profile", c.state()["held"])
+        c._cooling.release()
+
+    def test_rate_waits_for_the_lid_and_comes_back(self):
+        for chosen in (None, 165):
+            with self.subTest(chosen=chosen):
+                self.setUp()
+                self.display.refresh_hz, self.display.rates = None, []
+                c = self.started()
+                c.set_rules([{"trigger": "game", "scene": "travel"}])
+                self.game(True)
+                self.assertEqual((self.power.profile, c.state()["errors"]), ("power-saver", {}))
+                self.display.refresh_hz, self.display.rates = 165, [60, 165]
+                if chosen:
+                    c.set_refresh(chosen, self.assertIsNone)
+                c.tick()
+                self.assertEqual((self.display.refresh_hz, c.state()["errors"]), (chosen or 60, {}))
+                self.game(False)
+                self.assertEqual(self.display.refresh_hz, 165)
+
+    def test_next_rule_sets_its_rate_after_the_lid_opens(self):
+        self.display.rates = [60, 90, 165]
+        c = self.started()
+        c.set_scenes([{"id": "a", "name": "A", "refresh_hz": 60}, {"id": "b", "name": "B", "refresh_hz": 90}])
+        c.set_rules([{"trigger": "ac", "scene": "a"}, {"trigger": "game", "scene": "b"}])
+        self.display.refresh_hz = None
+        self.game(True)
+        self.display.refresh_hz = 60  # what the first rule had set
+        c.tick()
+        self.assertEqual(self.display.refresh_hz, 90)
+        c.set_rules([])
+        self.assertEqual(self.display.refresh_hz, 165)
+
     @unittest.skipIf(os.geteuid() == 0, "root can read everything")
     def test_settings_that_cannot_be_read_are_kept(self):
         self.path.parent.mkdir()
         self.path.write_text('{"future": 1}')
         self.path.chmod(0)
-        c = self.make()
-        self.assertIn("config", c.state()["errors"])
+        c, answers = self.started(), []
         c.set_lighting(RED)
-        kept = self.path.with_name("config.json.bad")
-        kept.chmod(0o600)
-        self.assertEqual(kept.read_text(), '{"future": 1}')
+        self.assertIn("could not be read", c.state()["errors"]["config"])
+        c.restore(answers.append)
+        self.assertIn("could not be read", answers[0])
+        self.path.chmod(0o600)
+        self.assertEqual((self.path.read_text(), len(list(self.path.parent.iterdir()))), ('{"future": 1}', 1))
 
     def test_impossible_refresh_rate_is_rejected(self):
         c = self.started()

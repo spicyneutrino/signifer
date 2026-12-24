@@ -63,9 +63,12 @@ class Laptop:
     def _check_mode(self, mode):
         if mode not in (self._profile.parent / "platform_profile_choices").read_text().split():
             raise Refused("This laptop does not offer that power mode")
-        if not any((supply / "type").read_text().strip() == "Mains" and (supply / "online").read_text().strip() == "1"
-                   for supply in self._supplies.iterdir()):
+        if not self._plugged_in():
             raise Refused("Plug in the charger first")
+
+    def _plugged_in(self) -> bool:
+        return any((supply / "type").read_text().strip() == "Mains" and (supply / "online").read_text().strip() == "1"
+                   for supply in self._supplies.iterdir())
 
     def _custom(self, given):
         if unknown := given.keys() - set(LIMITS):
@@ -120,6 +123,8 @@ class Laptop:
             changed = {name: default for name in LIMITS if (self._limits / name).is_dir()
                        and self._number(name, "current_value") != (default := self._number(name, "default_value"))}
             if changed and mode != "custom":
+                if not self._plugged_in():
+                    raise Refused("The CPU and GPU limits were not reset. Plug in the charger and reset again")
                 self._enter_custom()
             for name, default in changed.items():
                 attempt(self._write, {name: default})

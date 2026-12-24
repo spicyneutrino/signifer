@@ -25,12 +25,13 @@ SLOW = "The power mode is still changing. The system is busy, so this can take a
 NO_SENSOR = "The CPU temperature cannot be read, so Smart Cooling is not working"
 NOT_RESTORED = "Your power mode could not be restored. Trying again every minute, or choose a mode yourself"
 NOT_COOLED = "Smart Cooling could not change the power mode. It will try again if the laptop stays hot"
+NOT_SAVED = "Smart Cooling is waiting, because your power mode could not be saved to restore it later"
 NOT_ADOPTED = "The mode chosen with Fn+Q could not be applied fully. Choose a mode in the app"
 
 
 class Cooling:
     def __init__(self, power, sensors, changed: Callable[[], None],
-                 remember: Callable[[str | None], None], clock=time.monotonic):
+                 remember: Callable[[str | None], bool], clock=time.monotonic):
         self._power, self._sensors, self._changed = power, sensors, changed
         self._remember, self._clock = remember, clock
         self._enabled = self._started = self._ready = False
@@ -203,13 +204,16 @@ class Cooling:
         return now - self._since.setdefault(name, now) >= seconds
 
     def _raise(self, level, now):
+        self._want = self.base
+        if not self._note(self._want):  # a crash would leave the laptop cooled
+            self._note(None)
+            self._failure, self._retry_at = NOT_SAVED, now + RETRY_S
+            return
         if not self._level and self._idle_since is not None and now - self._idle_since >= FORGET_S:
             self._wait = FIRST_WAIT_S
         elif self._stepped_down:
             self._wait = min(self._wait * 2, LONGEST_WAIT_S)
         self._stepped_down = False
-        self._want = self.base
-        self._note(self._want)
         self._level = level
         self._since.clear()
 
@@ -253,7 +257,8 @@ class Cooling:
                     self._note(None)
                     if self._failure == NOT_RESTORED:
                         self._failure = None
-                self._released(None)
+                # Without TuneD, a mode that is still to be restored stays where it is.
+                self._released(NOT_RESTORED if self._remembered and tuned is None else None)
             elif done or self._clock() >= self._retry_at:
                 self._switch(target, done)
         self._run_timer()
@@ -297,10 +302,12 @@ class Cooling:
         for done in waiting:
             done(error)
 
-    def _note(self, base):
-        if base != self._remembered:
-            self._remembered = base
-            self._remember(base)
+    def _note(self, base) -> bool:
+        """Whether it is saved."""
+        if base == self._remembered:
+            return True
+        self._remembered = base
+        return self._remember(base)
 
     def _run_timer(self):
         # Also runs while a mode still has to be restored, so a failure is tried again.
