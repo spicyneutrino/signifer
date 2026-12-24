@@ -26,13 +26,13 @@ A pull request that follows all this can still be closed.
 
 ## Before you open one
 
-[Development](README.md#development) explains how to run the tests and how to try the app with simulated hardware.
+The [development notes](docs/development.md) explain how to run the tests and how to try the app with simulated hardware.
 Coding agents also have to follow [AGENTS.md](AGENTS.md). Some rules are there to keep people and laptops safe:
 
 - Lighting must never flash more than three times a second. The tests check each animation and game, and the player
   holds back anything that would add a fourth flash.
 - Never add a power limit or a keyboard message that you have not tried on that model.
-- The app connects to the internet only to [update itself](README.md#updates), and only after the user chooses that. It
+- The app connects to the internet only to [update itself](docs/guide.md#updates), and only after the user chooses that. It
   sends nothing about the user or the laptop, and stores only what it needs.
 
 Your contribution is under the project's license, [GPL-3.0-only](LICENSE).
