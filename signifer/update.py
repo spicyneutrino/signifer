@@ -81,7 +81,7 @@ def _version_in(folder: Path) -> str | None:
 def refusal() -> str | None:
     """Why this copy does not update itself. None for a copy made by install.sh, which has its unit beside it."""
     if APP.is_relative_to("/usr"):
-        return "Your system’s package manager updates this copy"
+        return "This copy came from a package. Update it the way you installed it"
     if (APP / ".updates").is_symlink():
         return "This copy does not update itself, because its .updates folder is a link to another one"
     if (APP.parent / "systemd/user/signifer.service").is_file() and os.access(APP, os.W_OK):

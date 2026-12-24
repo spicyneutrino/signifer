@@ -90,7 +90,7 @@ def cooling_status(cooling: dict) -> str:
     if cooling["level"]:
         return {"warm": "Warm: still in Performance, with less CPU boost.",
                 "hot": "Hot: using Balanced without CPU boost."}[cooling["level"]] + (
-                    " GNOME's power menu may show no mode until this ends.")
+                    " GNOME’s power menu may show no mode until this ends.")
     if not cooling["supported"]:
         return "Needs TuneD, which is not running on this system"
     if not cooling["available"]:

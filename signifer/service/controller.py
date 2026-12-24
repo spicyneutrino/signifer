@@ -88,7 +88,10 @@ class Controller:
         self._run_timer()
 
     def stop(self, done: Done) -> None:
-        self._lights.set_dark_when_away(False)  # nothing could turn it on again
+        self._removing = True  # or the next look would show an alert again
+        self._lights.set_dark_when_away(False)  # nothing could end these later
+        self._lights.set_game(None)
+        self._lights.set_alert(None)
         self._cooling.release(done)
 
     def restore(self, done: Done) -> None:
@@ -129,6 +132,7 @@ class Controller:
 
     def state(self) -> dict:
         settings, reading = self._settings, self._sensors.read()
+        last_lit = self._lit(settings.lighting) or settings.last_lit
         errors = {**self.errors, **self._power.errors}
         if self._lights.error:
             errors["keyboard"] = self._lights.error
@@ -143,7 +147,7 @@ class Controller:
             "refresh_rates": self._display.rates,
             "keyboard": self._has_keyboard(),
             "lighting": settings.lighting and lighting_to_dict(settings.lighting),
-            "last_lit": settings.last_lit and lighting_to_dict(settings.last_lit),
+            "last_lit": last_lit and lighting_to_dict(last_lit),
             "paused": self._lights.paused,
             "pause_on_battery": settings.pause_on_battery,
             "dark_when_away": settings.dark_when_away,
@@ -183,7 +187,7 @@ class Controller:
         lighting = lighting_from_dict(data)
         self._check_animation(lighting)
         lighting = self._with_colors(lighting)
-        self._set_lighting(lighting)
+        self._set_lighting(lighting, by_user=True)
         self._claim(lighting=lighting)
         self._save()
 
@@ -440,7 +444,7 @@ class Controller:
         if scene.lighting is not None:
             try:
                 if scene.lighting != now.lighting:
-                    self._set_lighting(scene.lighting)
+                    self._set_lighting(scene.lighting, by_user)
             except Exception as error:
                 problem = str(error)
             wrap("lighting", scene.lighting, lambda _error: None)(problem)
@@ -666,11 +670,15 @@ class Controller:
                    "charge_limit": self._power.charge_limit is None, "lighting": not self._has_keyboard()}
         return replace(scene, **{name: None for name, gone in missing.items() if gone})
 
-    def _set_lighting(self, lighting):
+    @staticmethod
+    def _lit(lighting):
+        return None if isinstance(lighting, Off) else lighting
+
+    def _set_lighting(self, lighting, by_user):
         self._lights.set(lighting)
+        if by_user:  # a rule must not replace what turning the light on brings back
+            self._settings.last_lit = self._lit(lighting) or self._lit(self._settings.lighting) or self._settings.last_lit
         self._settings.lighting = lighting
-        if not isinstance(lighting, Off):
-            self._settings.last_lit = lighting
 
     def _gpu_users_now(self, awake):
         if not awake:

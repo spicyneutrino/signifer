@@ -15,7 +15,7 @@
       <li>Switch the power mode and the refresh rate</li>
       <li>Limit charging to look after the battery</li>
       <li>Save settings as scenes, and let rules apply them when you plug in, start a game or reach a time of day</li>
-      <li>See the temperature, the fan speed, the battery’s health and what drained it</li>
+      <li>See the temperature, the fan speed, the battery’s health and what it lost while the laptop slept</li>
     </ul>
     <p>It is made for and tested on one laptop, the Legion 5 16IRX9 with machine type 83DG. On other Legion, LOQ and IdeaPad Gaming laptops it shows what it finds and says what is missing.</p>
     <p>This is an independent project. It is not made, supported or endorsed by Lenovo.</p>
@@ -73,10 +73,10 @@
       <url>https://github.com/spicyneutrino/signifer/releases/tag/v0.2.0</url>
       <description>
         <ul>
-          <li>Can check for new versions, show what changed and install them, if you turn that on or ask for it</li>
+          <li>Can check for new versions, show what changed and install them, if you ask for it and did not install a package</li>
           <li>Can turn the keyboard light off while you are away</li>
           <li>Works better with only a keyboard, with a screen reader and with large text</li>
-          <li>Never listens to typing or music while the screen is locked</li>
+          <li>Never listens to typing or music while the screen is locked on GNOME or KDE</li>
           <li>Gives your own settings back in more cases when a rule or a full charge ends</li>
         </ul>
       </description>

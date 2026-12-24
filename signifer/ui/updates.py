@@ -101,7 +101,7 @@ class UpdateCard(Adw.PreferencesGroup):
     def __init__(self, window):
         super().__init__()
         self._window, self._updates, self._setup = window, window.updates, {}
-        self._new = self._row("software-update-available-symbolic", "See What’s New", window.show_updates)
+        self._new = self._row("software-update-available-symbolic", "What’s New", window.show_updates)
         self._restart = self._row("view-refresh-symbolic", "Restart", window.restart)
         self._restart.set_subtitle("This window still runs the version from before")
         self._updates.listeners.append(self._show)
@@ -155,7 +155,7 @@ class UpdateDialog(Adw.Dialog):
 
         self._daily = Adw.SwitchRow(title="Check Automatically", subtitle="Once a day")
         self._daily.connect("notify::active", self._chosen, updates.set_daily)
-        self._unattended = Adw.SwitchRow(title="Install Automatically", subtitle="Restarts the background service")
+        self._unattended = Adw.SwitchRow(title="Install Automatically", subtitle="Without asking. This restarts the background service")
         self._unattended.connect("notify::active", self._chosen, updates.set_unattended)
         automatic = group(self._daily, self._unattended, title="Automatic Updates", description=PRIVACY)
 
