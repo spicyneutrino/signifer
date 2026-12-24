@@ -364,6 +364,11 @@ class UpdateTest(unittest.TestCase):
     def test_automatic_mode_installs_only_when_that_was_chosen(self):
         self.publish(self.archive())
         self.assertEqual(self.run_updater("auto"), "")
+        self.assertEqual(self.server.requests, [])  # automatic checks are off
+        timer = self.home / ".config/systemd/user/timers.target.wants" / update.TIMER
+        timer.parent.mkdir(parents=True)
+        timer.touch()
+        self.assertEqual(self.run_updater("auto"), "")
         self.assertEqual((self.version(), self.found()[0]["version"]), (OLD, NEW))
         (self.app / ".updates/install").touch()
         self.assertEqual(self.run_updater("auto"), "")
@@ -374,6 +379,10 @@ class UpdateTest(unittest.TestCase):
     def test_other_copies_never_connect(self):
         self.publish(self.archive())
         for command in (("check",), ("install", NEW), ("auto",)):
+            if command == ("auto",):
+                timer = self.home / ".config/systemd/user/timers.target.wants" / update.TIMER
+                timer.parent.mkdir(parents=True)
+                timer.touch()
             self.assertIn("Only a copy installed", self.run_updater(*command, app=self.root / f"source-{OLD}"))
         self.assertEqual(self.server.requests, [])
         with mock.patch.object(update, "APP", Path("/usr/share/signifer")):

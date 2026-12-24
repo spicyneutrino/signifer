@@ -248,6 +248,8 @@ def install(version: str) -> None:
 
 
 def auto() -> None:
+    if not checks_daily():
+        return  # turned off while a failed check was waiting for another try
     version = offered(check())
     if version and state_file("install").exists():
         install(version)

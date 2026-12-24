@@ -70,9 +70,14 @@ UNIT
 cat > "$staging/signifer-update.service" <<UNIT
 [Unit]
 Description=Check for a new version of Signifer
+StartLimitIntervalSec=6h
+StartLimitBurst=4
 
 [Service]
 Type=oneshot
+# After a night asleep the timer is due at once, before there is a network.
+Restart=on-failure
+RestartSec=10min
 Environment="PYTHONPATH=$path" PYTHONSAFEPATH=1
 ExecStart=/usr/bin/python3 -m signifer.update auto
 UNIT

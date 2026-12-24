@@ -98,8 +98,8 @@ class PackagingTest(unittest.TestCase):
 
     def test_unit_is_valid(self):
         self.run_script("install.sh", "--no-start")
-        unit = self.home / ".local/share/systemd/user/signifer.service"
-        result = subprocess.run(["systemd-analyze", "--user", "verify", unit],
+        units = self.home / ".local/share/systemd/user"
+        result = subprocess.run(["systemd-analyze", "--user", "verify", *units.iterdir()],
                                 capture_output=True, text=True)
         self.assertEqual((result.returncode, result.stderr), (0, ""))
 
