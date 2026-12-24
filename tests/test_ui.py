@@ -618,7 +618,7 @@ if os.environ.get(INSIDE):
             return folder
 
         def test_update_from_home_reopens_the_window(self):
-            folder = self.offer_on_home(self.INSTALL)
+            folder = self.offer_on_home(f"sleep .3; {self.INSTALL}")
             self.button("Update").emit("clicked")
             self.assertFalse(self.button("Update").get_sensitive())
             self.wait_for(lambda: not self.window.get_mapped())
