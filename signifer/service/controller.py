@@ -629,9 +629,11 @@ class Controller:
 
     def _look_for_fn_q(self):
         """Fn+Q can end Max Power or Custom in the very mode a rule had set, so nothing else shows that it was chosen."""
-        firmware = self._sensors.read().firmware_profile
+        reading = self._sensors.read()
+        firmware = reading.firmware_profile
         ended, self._was_advanced = self._was_advanced and firmware not in MODES, firmware in MODES
-        if ended and firmware in FIRMWARE and not (self._on_battery or self._power.holds or self._cooling.held_off
+        unplugged = self._on_battery or reading.on_ac is False  # /sys can show it before UPower tells
+        if ended and firmware in FIRMWARE and not (unplugged or self._power.holds or self._cooling.held_off
                                                    or self._pending.get("profile") or self._cooling.coming):
             self._claim(profile=FIRMWARE[firmware])
 
