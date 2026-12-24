@@ -58,6 +58,14 @@ class AlertsTest(unittest.TestCase):
         self.assertIsNone(self.see(charging=False, on_ac=True))  # already full at startup
         self.see(charging=True, on_ac=True)
         self.assertIsNone(self.see(charging=False, on_ac=False))  # unplugged
+        self.see(charging=True, on_ac=True)
+        self.see(charging=True, on_ac=False)  # the battery's reading is late
+        self.assertIsNone(self.see(charging=False, on_ac=True))  # plugged in again, above the limit
+
+    def test_unplugging_ends_charged(self):
+        self.see(charging=True, on_ac=True)
+        self.assertEqual(self.see(charging=False, on_ac=True), CHARGED)  # the charger's reading was late
+        self.assertIsNone(self.see(after=1, on_ac=False))
         self.assertIsNone(self.see(charging=False, on_ac=True))
 
     def test_charged_waits_out_missing_readings(self):
@@ -71,7 +79,8 @@ class AlertsTest(unittest.TestCase):
         self.assertEqual(self.see(after=10, cpu_c=96, charging=False, on_ac=True), HOT)
         self.assertEqual(self.see(cpu_c=96, battery_pct=10, on_ac=False), LOW_BATTERY)
         self.assertEqual(self.see(cpu_c=96, battery_pct=10, on_ac=True), HOT)
-        self.assertEqual(self.see(cpu_c=60, on_ac=True), CHARGED)
+        self.see(cpu_c=96, charging=True, on_ac=True)
+        self.assertEqual(self.see(cpu_c=60, charging=False, on_ac=True), CHARGED)
 
     def test_disabled_alert_stops_and_does_not_return_from_old_readings(self):
         low = {"battery_pct": 15, "on_ac": False}

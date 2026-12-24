@@ -61,9 +61,10 @@ class FakePlayer:
         self.shown.append(lighting)
         self._render = lambda _seconds: lighting.colors if lighting.effect == "static" else None
 
-    def play(self, animation, brightness):
+    def play(self, animation, brightness, paused=False):
         self.shown.append((animation.id, brightness))
-        self._render = animation.render
+        self._render, self.paused = animation.render, paused
+
     def set_paused(self, paused): self.paused = paused
 
 

@@ -32,9 +32,9 @@ class Server:
         def ready(*_):
             self._power.start()
             self._display.start()
+            self._session.start()  # before the lighting, which may listen only while the screen is unlocked
             self._controller.start()
             self._history.start()
-            self._session.start()
         Gio.bus_own_name_on_connection(self._bus, bus.NAME, Gio.BusNameOwnerFlags.DO_NOT_QUEUE,
                                        ready, lambda *_: lost())
 
@@ -83,6 +83,9 @@ class Server:
                     done()
                 case "SetPauseOnBattery":
                     self._controller.set_pause_on_battery(*args)
+                    done()
+                case "SetDarkWhenAway":
+                    self._controller.set_dark_when_away(*args)
                     done()
                 case "SetBalance":
                     self._controller.set_balance(json.loads(args[0]))

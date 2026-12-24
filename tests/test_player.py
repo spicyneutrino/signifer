@@ -1,4 +1,6 @@
+import random
 import unittest
+from dataclasses import replace
 from unittest import mock
 
 from gi.repository import GLib
@@ -7,7 +9,9 @@ from signifer.model import Balance, Builtin, HardwareError
 from signifer.service import player as player_module
 from signifer.service.animations import Animation
 from signifer.service.keyboard import encode
-from signifer.service.player import Player
+from signifer.service.lights import Lights
+from signifer.service.player import Flashes, Player
+from tests.test_animations import most_flashes_in_a_second
 
 
 def color(value):
@@ -101,6 +105,47 @@ class PlayerTest(unittest.TestCase):
         self.run_loop(80)
         self.assertEqual((self.reds()[-1], len(self.sent) - waiting <= 1), (255, True))  # the newest still arrives
 
+    def test_going_dark_and_back_never_flashes_too_often(self):
+        smooth = Builtin("smooth", color(0))
+        for lighting in (RED, smooth):
+            with self.subTest(lighting.effect):
+                self.now += 9
+                self.sent.clear()
+                lights = Lights(self.player, {}, lighting)
+                lights.set_dark_when_away(True)
+                for away in (True, False) * 5:  # ten times within a second
+                    lights.set_condition("locked", away)
+                    self.now += .1
+                self.assertLessEqual(sum(a != b for a, b in zip(self.sent, self.sent[1:])), 6)  # up and down
+                self.now += 1
+                self.run_loop(80)
+                self.assertEqual(self.sent[-1], encode(lighting))
+
+    def test_no_order_of_pictures_flashes_more_than_three_times_a_second(self):
+        chance, dark, on = random.Random(3), (0, 0, 0), (255, 255, 255)
+        halves = [(on, dark, on, dark), (dark,) * 4, (dark, on, dark, on), (dark,) * 4]  # as a game could
+        orders = {"halves": lambda n: halves[n % 4],
+                  "zones": lambda _n: tuple(chance.choice((dark, on)) for _ in range(4)),
+                  "colors": lambda _n: tuple(tuple(chance.choices((0, 90, 180, 255), k=3)) for _ in range(4))}
+        for name, order in orders.items():
+            for every in (.05, .1, .2):
+                with self.subTest(name, every=every):
+                    flashes, shown, seen = Flashes(), (dark,) * 4, []
+                    for n in range(round(20 / every)):
+                        picture = order(n)
+                        if flashes.allow(encode(Builtin("static", picture)), n * every):
+                            shown = picture
+                        seen.append(shown)
+                    self.assertGreater(len(set(seen)), 2)
+                    self.assertLessEqual(most_flashes_in_a_second(seen, round(1 / every)), 3)
+
+    def test_color_cycle_and_waves_count_as_light(self):
+        smooth, dark = Builtin("smooth", color(0)), Builtin("static", color(0))
+        for lighting in (dark, smooth) * 5:
+            self.player.show(lighting)
+            self.now += .1
+        self.assertLessEqual(sum(a != b for a, b in zip(self.sent, self.sent[1:])), 6)
+
     def test_a_late_picture_the_keyboard_refuses_is_reported(self):
         for value in (0, 255) * 4:
             self.player.show(Builtin("static", color(value)))
@@ -135,8 +180,7 @@ class PlayerTest(unittest.TestCase):
         self.assertEqual(self.reds(), [0, 10, 15])
 
     def test_playing_while_paused_shows_only_the_first_frame(self):
-        self.player.set_paused(True)
-        self.player.play(COUNTER, 2)
+        self.player.play(COUNTER, 2, paused=True)
         self.now += 1
         self.run_loop()
         self.assertEqual(self.reds(), [0])
@@ -211,13 +255,44 @@ class PlayerTest(unittest.TestCase):
 
     def test_source_does_not_start_while_paused(self):
         self.calls = []
-        self.player.set_paused(True)
-        self.player.play(self.live("a"), 2)
+        self.player.play(self.live("a"), 2, paused=True)
         self.player.show(RED)
         self.assertEqual(self.calls, [])
-        self.player.play(self.live("b"), 2)
+        self.player.play(self.live("b"), 2, paused=True)
         self.player.set_paused(False)
         self.assertEqual(self.calls, ["start b"])
+
+    def resting(self):
+        """An animation at rest from its second picture on, and what wakes it."""
+        wakes, times = [], []
+
+        def rest(wake):
+            wakes.append(wake)
+            return True
+        animation = replace(self.live("a"), render=lambda t: times.append(t) or color(0), rest=rest)
+        self.calls = []
+        self.player.play(animation, 2)
+        self.now += 1
+        self.run_loop()
+        return wakes, times
+
+    def test_an_animation_at_rest_is_drawn_again_only_after_it_wakes(self):
+        wakes, times = self.resting()
+        self.assertEqual(times, [0, 1])
+        self.now += 1
+        wakes[0]()
+        wakes[0]()
+        self.run_loop()
+        self.assertEqual((times, self.calls), ([0, 1, 2], ["start a"]))
+
+    def test_source_at_rest_still_stops_and_cannot_wake_afterwards(self):
+        for end in (lambda: self.player.set_paused(True), lambda: self.player.show(RED)):
+            wakes, times = self.resting()
+            end()
+            wakes[0]()
+            self.run_loop()
+            self.assertEqual((times, self.calls), ([0, 1], ["start a", "stop a"]))
+            self.player.show(RED)
 
     def test_source_stops_once_when_the_keyboard_is_lost(self):
         self.calls = []

@@ -33,6 +33,12 @@ itself. The first values come from [Keyboard Konf](https://github.com/addVICEdev
 
 Animations pause while the laptop is on battery, idle or locked. You can turn off the battery pause, and Music keeps
 going while the laptop is idle.
+
+**Turn Off Light While Away**, on the Keyboard page, turns the light off when the screen locks and, on GNOME, after
+2 minutes without input. Your lighting comes back when you return. Alerts still show. Music does not turn off after
+those 2 minutes, only when the screen locks. On battery it holds still, unless you turned that pause off.
+If you changed the light with Fn+Space, that choice is lost, because the app cannot read it from the keyboard.
+
 Noticing idle needs GNOME, and noticing the lock needs GNOME or KDE.
 Temperature follows the CPU. Music follows the sound the laptop plays, not the microphone, and needs
 `pw-record` from PipeWire.
@@ -233,7 +239,8 @@ What keeps it from being a keylogger:
   Connecting again, or several times at once, gets no more.
   It never sends, stores or logs a key.
 - For the number row it sends a random quarter, so it cannot help anyone guess a PIN.
-- The app connects only while such a lighting shows, and disconnects when the screen locks on GNOME or KDE.
+- The app connects only while such a lighting shows, and disconnects when the screen locks on GNOME or KDE, or when
+  they do not say whether it is locked. Other desktops do not tell the app about the lock.
   `journalctl -u signifer-typing` lists every time the reader ran.
 - Only your user can connect. It runs without root, network or access to your files, and only root can change it.
 

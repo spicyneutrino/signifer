@@ -6,13 +6,15 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from gi.repository import GLib
 
 from signifer import bus
-from signifer.service.animations import ANIMATIONS
+from signifer.service.animations import ANIMATIONS, Animation
 from signifer.service.fake import (FakeAdvanced, FakeDisplay, FakeGames, FakePlayer, FakePower, FakeSensors,
                                           FakeSession)
+from signifer.service.player import Player
 from signifer.service.server import Server
 
 from .test_power import connect, private_bus, wait_for
@@ -30,7 +32,7 @@ class ServerTest(unittest.TestCase):
         self.client = connect(self.address)
         self.lost = []
 
-    def start(self):
+    def start(self, player=FakePlayer):
         made = {}
 
         def keep(name, cls):
@@ -38,7 +40,7 @@ class ServerTest(unittest.TestCase):
                 made[name] = cls(*args)
                 return made[name]
             return make
-        self.server = Server(connect(self.address), FakeSensors(), keep("power", FakePower), keep("player", FakePlayer),
+        self.server = Server(connect(self.address), FakeSensors(), keep("power", FakePower), keep("player", player),
                              keep("session", FakeSession), keep("display", FakeDisplay),
                              keep("games", FakeGames), lambda: ["Firefox"], ANIMATIONS, self.settings, FakeAdvanced())
         self.server.start(lambda: self.lost.append(True))
@@ -79,6 +81,8 @@ class ServerTest(unittest.TestCase):
         self.call("SetChargeLimit", "(b)", False)
         self.call("SetLighting", "(s)", json.dumps(AURORA))
         self.call("SetPauseOnBattery", "(b)", False)
+        self.call("SetDarkWhenAway", "(b)", True)
+        self.assertTrue(self.state()["dark_when_away"])
         self.call("SetBalance", "(s)", '{"on": false}')
         self.assertFalse(self.state()["balance"]["on"])
         self.assertEqual((self.power.profile, self.power.charge_limit), ("performance", False))
@@ -164,6 +168,21 @@ class ServerTest(unittest.TestCase):
         self.player.on_error("unplugged")
         state = self.state()
         self.assertEqual((state["paused"], state["errors"]), (["battery"], {"keyboard": "unplugged"}))
+
+    def test_nothing_listens_until_the_lock_is_known(self):
+        started = []
+        ear = Animation("ear", "Ear", 30, lambda _t: ((0, 0, 0),) * 4, lambda: started.append(True))
+        self.settings.write_text(json.dumps({"lighting": {"kind": "animated", "id": "ear", "brightness": 2}}))
+
+        def start(session):
+            session.started = True
+            session.on_condition("locked", True)
+        with mock.patch.dict(ANIMATIONS, ear=ear), mock.patch.object(FakeSession, "start", start):
+            self.start(lambda failed: Player(lambda _message: None, failed))
+            self.assertEqual((started, self.state()["paused"]), ([], ["locked"]))
+            self.session.on_condition("locked", False)
+            self.assertEqual(started, [True])
+            self.session.on_condition("locked", True)
 
     def test_second_copy_leaves_the_hardware_alone(self):
         self.settings.write_text(json.dumps({"lighting": AURORA}))

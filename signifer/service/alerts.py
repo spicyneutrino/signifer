@@ -40,7 +40,7 @@ class Alerts:
                 self._hot_since = now
             self._hot = now - self._hot_since >= 10
 
-        if "charged" not in enabled:
+        if "charged" not in enabled or reading.on_ac is False:
             self._charging, self._charged_until = None, float("-inf")
         elif reading.charging is not None and reading.on_ac is not None:
             if self._charging and not reading.charging and reading.on_ac:

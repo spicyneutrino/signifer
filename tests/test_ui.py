@@ -150,6 +150,7 @@ if os.environ.get(INSIDE):
                     case "ShowGame": done(self.controller.show_game(value))
                     case "SetLighting": done(self.controller.set_lighting(value))
                     case "SetPauseOnBattery": done(self.controller.set_pause_on_battery(value))
+                    case "SetDarkWhenAway": done(self.controller.set_dark_when_away(value))
                     case "SetBalance": done(self.controller.set_balance(value))
                     case "SetRefresh": self.controller.set_refresh(value, done)
                     case "SetCooling": done(self.controller.set_cooling(value))
@@ -212,6 +213,16 @@ if os.environ.get(INSIDE):
 
         def mode(self, title):
             return next(self.widgets(Gtk.CheckButton, self.row(title)))
+
+        def test_light_turns_off_while_away_only_if_asked(self):
+            self.open("keyboard")
+            row = self.row("Turn Off Light While Away")
+            self.assertFalse(row.get_active())
+            row.set_active(True)
+            self.wait_for(lambda: self.service.controller.state()["dark_when_away"])
+            self.service.controller.set_dark_when_away(False)
+            self.wait_for(lambda: not row.get_active())
+            self.assertEqual(self.service.commands, [("SetDarkWhenAway", True)])
 
         def test_following_the_service_sends_nothing_back(self):
             self.service.power.set_profile("performance", print_error)
@@ -412,8 +423,12 @@ if os.environ.get(INSIDE):
 
         def test_keyboard_error_offers_another_try(self):
             self.service.controller.set_lighting({"kind": "animated", "id": "aurora", "brightness": 2})
+            player, play = self.service.controller._player, self.service.controller._player.play
+            def refuse(*_): raise HardwareError("The keyboard was unplugged")
+            player.play = refuse  # or the service's own next try ends the error first
             self.service.controller.keyboard_failed("The keyboard was unplugged")
             self.wait_for(lambda: self.sees("The keyboard was unplugged"))
+            player.play = play
             self.button("Try Again").emit("clicked")
             self.wait_for(lambda: not self.sees("The keyboard was unplugged"))
 
@@ -675,12 +690,15 @@ if os.environ.get(INSIDE):
 
         def test_older_service_does_not_say_what_it_holds(self):
             state = self.service.controller.state
-            self.service.controller.state = lambda: {k: v for k, v in state().items() if k != "held"}
+            self.service.controller.state = lambda: {k: v for k, v in state().items() if k not in ("held", "dark_when_away")}
             self.set_rules({"trigger": "battery", "scene": "travel"})
             self.wait_for(lambda: self.sees("Travel is on because"))
             self.open("performance")
             self.mode("Performance").set_active(True)
             self.wait_for(lambda: self.service.power.profile == "performance")
+            self.open("keyboard")
+            self.service.controller.set_lighting({"kind": "off"})
+            self.wait_for(lambda: self.sees("Backlight off"))  # the page still follows the service
 
         def test_mode_in_use_says_why_it_differs(self):
             self.assertEqual(mode_reason(self.window.state), "")

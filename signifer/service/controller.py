@@ -59,7 +59,8 @@ class Controller:
         self._animations = animations | {a.id: gallery.own(a) for a in settings.animations}  # shared with Lights
         self._player = player
         player.set_balance(settings.balance)
-        self._lights = Lights(player, self._animations, settings.lighting, settings.pause_on_battery)
+        self._lights = Lights(player, self._animations, settings.lighting, settings.pause_on_battery,
+                              settings.dark_when_away, changed)
         self._cooling = Cooling(power, sensors, changed, self._remember_base)
         self._alerts = Alerts()
         self._game_timer = 0
@@ -87,6 +88,7 @@ class Controller:
         self._run_timer()
 
     def stop(self, done: Done) -> None:
+        self._lights.set_dark_when_away(False)  # nothing could turn it on again
         self._cooling.release(done)
 
     def restore(self, done: Done) -> None:
@@ -144,6 +146,7 @@ class Controller:
             "last_lit": settings.last_lit and lighting_to_dict(settings.last_lit),
             "paused": self._lights.paused,
             "pause_on_battery": settings.pause_on_battery,
+            "dark_when_away": settings.dark_when_away,
             "balance": asdict(settings.balance),
             "animations": [{"id": a.id, "name": a.name} for a in self._animations.values()],
             "own_animations": [asdict(a) for a in settings.animations],
@@ -233,6 +236,11 @@ class Controller:
     def set_pause_on_battery(self, enabled: bool) -> None:
         self._settings.pause_on_battery = enabled
         self._lights.set_pause_on_battery(enabled)
+        self._save()
+
+    def set_dark_when_away(self, enabled: bool) -> None:
+        self._settings.dark_when_away = enabled
+        self._lights.set_dark_when_away(enabled)
         self._save()
 
     def set_balance(self, data: object) -> None:
@@ -519,7 +527,7 @@ class Controller:
         self._evaluate()
 
     def set_condition(self, name: str, active: bool) -> None:
-        """name is "battery", "idle" or "locked"."""
+        """name is "battery", "idle", "locked" or "unsure"."""
         self._lights.set_condition(name, active)
         if name == "battery":
             if self._on_battery not in (None, active):
@@ -571,7 +579,8 @@ class Controller:
         if not self._active_rule and not self._automation.held:
             self.errors.pop("rules", None)
         self._keep_held()
-        self._lights.set_alert(self._alerts.update(reading, self._settings.alerts))
+        self._lights.set_alert(self._alerts.update(
+            reading if reading.on_ac is False else replace(reading, on_ac=self._on_ac(reading)), self._settings.alerts))
         full = reading.battery_pct is not None and reading.battery_pct >= 99 and reading.charging is False
         if self._settings.charge_full_once and (self._limit_due or full or reading.battery_pct == 100):
             self._end_full_charge()

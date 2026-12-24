@@ -21,6 +21,7 @@ class Settings:
     last_lit: Lighting | None = None  # what turning the backlight back on restores
     balance: Balance = Balance()
     pause_on_battery: bool = True
+    dark_when_away: bool = False
     cooling: bool = False
     cooling_base: str | None = None  # the user's mode while cooling is active, to undo it after a crash
     scenes: tuple[Scene, ...] = STARTING_SCENES
@@ -106,6 +107,7 @@ _FIELDS = {  # name: (parse, write)
     "last_lit": (_optional(lighting_from_dict), _optional(lighting_to_dict)),
     "balance": (balance_from_dict, asdict),
     "pause_on_battery": (_bool, _bool),
+    "dark_when_away": (_bool, _bool),
     "cooling": (_bool, _bool),
     "cooling_base": (_optional(_profile), _optional(_profile)),
     "scenes": (scenes_from, _scenes),

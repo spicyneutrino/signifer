@@ -72,13 +72,24 @@ def battery(sensors, clock=time.monotonic) -> Animation:
 
 def music(clock=time.monotonic, command=RECORD) -> Animation:
     levels = Levels(clock)
-    recorder = Recorder(command, levels.hear)
+    wake = lambda: None
+
+    def hear(samples: array) -> None:
+        levels.hear(samples)
+        if not levels.quiet:
+            wake()
+    recorder = Recorder(command, hear, lambda: wake())
+
+    def rest(then) -> bool:
+        nonlocal wake
+        wake = then
+        return levels.quiet and not recorder.failure
 
     def render(seconds: float) -> Colors:
         if recorder.failure:
             raise HardwareError(recorder.failure)
         return levels.render(seconds)
-    return Animation("music", "Music", 30, render, recorder.start, recorder.stop, live=True,
+    return Animation("music", "Music", 30, render, recorder.start, recorder.stop, live=True, listens=True, rest=rest,
                      still=tuple(color for _, _, color in ZONES))
 
 
@@ -108,13 +119,25 @@ class Levels:
     def render(self, _seconds: float) -> Colors:
         now = self._clock()
         passed, self._drawn_at = now - self._drawn_at, now
-        loud, peak = self._now()
-        targets = [(v / max(peak, QUIET)) ** 1.5 for v in loud]
-        if now - self._beat_at >= BEAT_S and any(t > v + .1 for t, v in zip(targets, self._levels)):
+        targets = self._targets()
+        if now - self._beat_at >= BEAT_S and self._rises(targets):
             self._beat_at = now
-        rise = passed / RISE_S if now - self._beat_at < RISE_S else 0
+        # Never at once, even if the last picture was long ago.
+        rise = min(passed / RISE_S, .5) if now - self._beat_at < RISE_S else 0
         self._levels = [min(max(t, v - passed / FALL_S), v + rise) for t, v in zip(targets, self._levels)]
         return tuple(tuple(round(c * v) for c in color) for v, (_, _, color) in zip(self._levels, ZONES))
+
+    def _targets(self) -> list[float]:
+        loud, peak = self._now()
+        return [(v / max(peak, QUIET)) ** 1.5 for v in loud]
+
+    def _rises(self, targets: list[float]) -> bool:
+        return any(t > v + .1 for t, v in zip(targets, self._levels))
+
+    @property
+    def quiet(self) -> bool:
+        """Dark, and too little sound to change that."""
+        return max(self._levels) * 255 < .5 and not self._rises(self._targets())
 
 
 def _band(hz: float):
@@ -139,8 +162,8 @@ def _band(hz: float):
 class Recorder:
     """Runs a command that writes 16-bit samples, and passes them on from the GLib main loop."""
 
-    def __init__(self, command, hear):
-        self._command, self._hear = command, hear
+    def __init__(self, command, hear, failed=lambda: None):
+        self._command, self._hear, self._failed = command, hear, failed
         self._process: subprocess.Popen | None = None
         self._watch = 0
         self.failure: str | None = None  # until the next stop
@@ -182,6 +205,7 @@ class Recorder:
             self._end()
             logging.warning("the music recorder stopped by itself")
             self.failure = "Music lighting stopped, because the sound system closed the connection"
+            self._failed()
             return GLib.SOURCE_REMOVE
         data = self._rest + data
         whole = len(data) // 2 * 2

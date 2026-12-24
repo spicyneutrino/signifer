@@ -60,7 +60,8 @@ FOLLOWS = {"temperature": "Temperature follows the CPU temperature",
            "bounce": f"Bounce sends a light out from where you type, and it turns back at both ends. {TYPING}",
            "wake": f"Wake Up glows where you type, and is dim when you stop. {TYPING}"}
 UNKNOWN = ((90, 95, 110), (125, 130, 145), (125, 130, 145), (90, 95, 110))
-PAUSES = {"battery": "the laptop is on battery", "idle": "you are away", "locked": "the screen is locked"}
+PAUSES = {"battery": "the laptop is on battery", "idle": "you are away", "locked": "the screen is locked",
+          "unsure": "the desktop does not say whether the screen is locked"}
 MIRROR_FPS = 30
 WHITE_S = 8  # how long the keyboard stays white after a slider moved
 MARGIN = 0.018  # around the keys, as a part of the width
@@ -378,10 +379,14 @@ class KeyboardPage(Page):
         self._pause = Adw.SwitchRow(title="_Pause Animations on Battery", use_underline=True,
                                     subtitle="The colors hold still until you plug in")
         self._pause.connect("notify::active", lambda row, _: window.set_pause_on_battery(row.get_active()))
+        self._away = Adw.SwitchRow(title="Turn Off Light While Away",
+                                   subtitle="Your lighting comes back when you return")
+        self._away.connect("notify::active", lambda row, _: window.set_dark_when_away(row.get_active()))
         self._controls = (
             top, group(self._on, self._one_color, self._brightness, self._speed_row),
             group(self._effects, title="Effects"), self._animations_group,
-            group(self._live, title="Follow Your Typing or the Laptop"), self._pair_group, group(self._match, self._pause))
+            group(self._live, title="Follow Your Typing or the Laptop"), self._pair_group,
+            group(self._match, self._pause, self._away))
         self._missing = group(Adw.ActionRow(title="No keyboard lighting that this app can control was found", subtitle=(
             "It works with the four-zone keyboards of Legion, LOQ and IdeaPad Gaming laptops")))
         super().__init__(self._missing, *self._controls)
@@ -433,6 +438,7 @@ class KeyboardPage(Page):
         chosen = self._effect_tiles.get(effect) or self._animation_tiles.get(lighting.get("id"))
         (chosen or self._no_tile).set_active(True)
         self._pause.set_active(state["pause_on_battery"])
+        self._away.set_active(state["dark_when_away"])
         self._loading = True
         self._match.set_enable_expansion(state["balance"]["on"])
         for name, scale in self._balance.items():

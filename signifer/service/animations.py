@@ -19,6 +19,9 @@ class Animation:
     start: Callable[[], None] = lambda: None  # called when it begins to run
     stop: Callable[[], None] = lambda: None  # called when it no longer runs
     live: bool = False  # keeps going while you are away
+    listens: bool = False  # hears sound or typing, so it needs an unlocked screen
+    # Called after each picture. True if all that follow are the same until it calls what it is given.
+    rest: Callable[[Callable[[], None]], bool] = lambda wake: False
     still: Colors | None = None  # shown while paused, instead of the last colors
     recolor: Callable[[ColorPair | Colors], "Animation"] | None = None  # the same with the colors in Animated
     # Given a change for single colors, the same render with each color changed before they mix.

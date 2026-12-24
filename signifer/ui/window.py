@@ -305,6 +305,9 @@ class Window(Adw.ApplicationWindow):
     def set_pause_on_battery(self, enabled: bool):
         self._send(self._client.set_pause_on_battery, enabled)
 
+    def set_dark_when_away(self, enabled: bool):
+        self._send(self._client.set_dark_when_away, enabled)
+
     def set_balance(self, balance: dict):
         """Sent only when the user has settled on it, because a shaken slider would flash."""
         if self._updating:

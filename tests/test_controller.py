@@ -85,6 +85,28 @@ class ControllerTest(ControllerCase):
         c.set_pause_on_battery(False)
         self.assertFalse(self.player.paused)
 
+    def test_dark_when_away_covers_the_choice_and_survives_restart(self):
+        dark, red = Builtin("static", ((0, 0, 0),) * 4), Builtin("static", ((255, 0, 0),) * 4)
+        c = self.make()
+        self.assertFalse(c.state()["dark_when_away"])
+        c.set_lighting(RED)
+        c.set_dark_when_away(True)
+        c.set_condition("locked", True)
+        self.assertEqual((self.player.shown[-1], lighting_from_dict(c.state()["lighting"])), (dark, red))
+        c = self.make()  # after a crash
+        self.assertTrue(c.state()["dark_when_away"])
+        c.start()
+        self.assertEqual(self.player.shown[-1], red)
+
+    def test_stopping_while_dark_leaves_the_lighting_on(self):
+        c = self.make()
+        c.set_lighting(RED)
+        c.set_dark_when_away(True)
+        c.set_condition("idle", True)
+        c.stop(self.assertIsNone)
+        self.assertEqual(self.player.shown[-1], Builtin("static", ((255, 0, 0),) * 4))
+        self.assertTrue(self.make().state()["dark_when_away"])
+
     def test_balance_survives_restart(self):
         self.assertEqual(self.make().state()["balance"], {"on": True, "warmth": 0, "tint": 0})
         self.make().set_balance({"on": True, "warmth": 3, "tint": -2})
@@ -377,6 +399,19 @@ class ControllerTest(ControllerCase):
         self.power.set_charge_limit = working
         c.tick()
         self.assertTrue(self.power.charge_limit)
+
+    def test_no_green_after_unplugging_whichever_reading_is_late(self):
+        for on_ac, on_battery in ((True, True), (False, False)):
+            with self.subTest(on_ac=on_ac, on_battery=on_battery):
+                c = self.started()
+                c.set_alerts(["charged"])
+                self.read(battery_pct=44, charging=True)
+                c.tick()
+                self.player.shown.clear()
+                self.read(battery_pct=44, charging=False, on_ac=on_ac)
+                c.set_condition("battery", on_battery)
+                c.tick()
+                self.assertEqual(self.player.shown, [])
 
     def test_full_charge_survives_a_restart(self):
         self.started().set_charge_full_once(True, self.assertIsNone)

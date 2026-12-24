@@ -6,12 +6,14 @@ import tempfile
 import time
 import unittest
 from array import array
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
 from gi.repository import GLib
 
-from signifer.model import Animated, Builtin, HardwareError, Reading
+from signifer.model import Animated, Builtin, HardwareError, Off, Reading
+from signifer.service.animations import ANIMATIONS
 from signifer.service.keyboard import encode
 from signifer.service.lights import Lights
 from signifer.service.live import RATE, ZONES, Levels, Recorder, battery, music, temperature
@@ -286,6 +288,53 @@ class MusicTest(unittest.TestCase):
         lights = Lights(Player(self.sent.append, lambda message: lights.failed(message)), {"music": animation})
         return lights
 
+    def rests(self, silence, then, ending):
+        go = self.log.with_name(f"go {silence}")
+        animation, drawn = self.music(f"play(10)\nwhile not os.path.exists({str(go)!r}): {silence}\n{then}"), []
+        lights = self.lights(replace(animation, render=lambda t: drawn.append(t) or animation.render(t)))
+        lights.set(Animated("music"))
+        dark = self.sent[0]
+        self.wait_for(lambda: self.sent[-1] != dark)
+        self.wait_for(lambda: self.sent[-1] == dark)
+        for wait in (.1, .3):
+            before, later = len(drawn), time.monotonic() + wait
+            self.wait_for(lambda: time.monotonic() > later)
+        self.assertEqual(len(drawn), before)
+        go.touch()
+        self.wait_for(lambda: ending(lights, dark))
+        lights.set(Off())
+
+    def test_rests_in_silence_and_wakes_for_sound(self):
+        for silence in ("time.sleep(.03)", "os.write(1, bytes(480)); time.sleep(.03)"):
+            with self.subTest(silence):
+                self.rests(silence, "play(999)", lambda _lights, dark: self.sent[-1] != dark)
+
+    def test_reports_a_recorder_that_dies_while_it_rests(self):
+        with self.assertLogs(level="WARNING"):
+            self.rests("time.sleep(.03)", "", lambda lights, _dark: lights.error)
+
+    def test_does_not_listen_while_the_lock_is_unsure_but_others_run(self):
+        lights = self.lights(self.music("play(999)"))
+        lights._animations["aurora"] = ANIMATIONS["aurora"]
+        lights.set_condition("unsure", True)
+        lights.set(Animated("aurora"))
+        self.assertEqual(lights.paused, [])
+        lights.set(Animated("music"))
+        self.assertEqual(lights.paused, ["unsure"])
+        later = time.monotonic() + .3
+        self.wait_for(lambda: time.monotonic() > later)
+        self.assertEqual(self.pids(), [])
+        lights.set_condition("unsure", False)
+        self.wait_for(self.pids)
+
+    def test_does_not_start_when_chosen_while_locked(self):
+        lights = self.lights(self.music("play(999)"))
+        lights.set_condition("locked", True)
+        lights.set(Animated("music"))
+        later = time.monotonic() + .3
+        self.wait_for(lambda: time.monotonic() > later)
+        self.assertEqual(self.pids(), [])
+
     def test_shows_its_colors_while_paused_on_battery(self):
         still = encode(Builtin("static", tuple(color for _, _, color in ZONES)))
         for before in (True, False):
@@ -307,6 +356,21 @@ class MusicTest(unittest.TestCase):
         self.assertEqual(lights.paused, [])
         lights.set_condition("locked", True)
         self.assertEqual(lights.paused, ["locked"])
+
+    def test_stays_on_while_nobody_types_and_goes_dark_when_locked(self):
+        lights = self.lights(self.music("play(999)"))
+        lights.set_dark_when_away(True)
+        lights.set(Animated("music"))
+        dark = self.sent[0]
+        lights.set_condition("idle", True)
+        self.wait_for(lambda: self.sent[-1] != dark)
+        lights.set(Builtin("static", ((255, 0, 0),) * 4))  # this one does go dark
+        self.assertEqual(self.sent[-1], dark)
+        lights.set(Animated("music"))
+        self.wait_for(lambda: self.sent[-1] != dark)
+        lights.set_condition("locked", True)
+        self.assertEqual(self.sent[-1], dark)
+        self.assert_gone(self.pids()[-1])
 
     def test_the_others_pause_while_you_are_away(self):
         sensors = mock.Mock(read=lambda: Reading(cpu_c=60, battery_pct=50))
