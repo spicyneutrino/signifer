@@ -69,6 +69,17 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.3.0" date="2026-12-24">
+      <url>https://github.com/spicyneutrino/signifer/releases/tag/v0.3.0</url>
+      <description>
+        <ul>
+          <li>Home has an Update button when there is a new version, and Signifer reopens by itself afterwards</li>
+          <li>Unplugging during Max Power no longer counts as choosing another mode</li>
+          <li>Says for longer that settings were damaged, and why an update failed</li>
+          <li>No longer crashes on desktops without an accessibility service</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.2.1" date="2026-12-24">
       <url>https://github.com/spicyneutrino/signifer/releases/tag/v0.2.1</url>
       <description>
