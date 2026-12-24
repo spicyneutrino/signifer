@@ -624,6 +624,7 @@ if os.environ.get(INSIDE):
             folder = self.offer_on_home(f"sleep .3; {self.INSTALL}")
             self.button("Update").emit("clicked")
             self.assertFalse(self.button("Update").get_sensitive())
+            self.assertFalse(self.row("Signifer 99.0.0 is available").get_activatable())  # a double click opens nothing
             self.wait_for(lambda: not self.window.get_mapped())
             self.assertEqual((folder / ".updates/log").read_text(), "install 99.0.0\n")
             self.assertTrue(app.restarting)
@@ -926,13 +927,29 @@ if os.environ.get(INSIDE):
             self.window.is_active = lambda: True
             self.wait_for(lambda: dialog._game.body != body)
 
+        def press_in_dialog(self, keys):
+            dialog = self.window.get_visible_dialog()  # the shortcuts of the app do not work in it
+            shortcut = next(s for c in dialog.observe_controllers() if isinstance(c, Gtk.ShortcutController) for s in c
+                            if s.get_trigger() and s.get_trigger().to_string() == keys)
+            shortcut.get_action().activate(Gtk.ShortcutActionFlags(0), dialog, None)
+
+        def test_ctrl_q_quits_from_a_dialog_too(self):
+            self.service.controller.set_animations([SPARKS])
+            self.edit_sparks()
+            self.times(0)[0].set_value(2)
+            self.press_in_dialog("<Control>q")
+            self.wait_for(lambda: self.sees("Discard Changes?"))
+            self.assertTrue(self.window.get_mapped())
+            self.answer("Discard")
+            self.wait_for(lambda: not self.window.get_visible_dialog())
+            self.open_advanced()
+            self.press_in_dialog("<Control>q")
+            self.wait_for(lambda: not self.window.get_mapped())
+
         def test_ctrl_w_closes_the_dialog_before_the_window(self):
             self.assertEqual(app.get_actions_for_accel("<Control>w"), ["win.close-top"])
             self.open_advanced()
-            dialog = self.window.get_visible_dialog()  # the shortcuts of the app do not work in it
-            close = next(s for c in dialog.observe_controllers() if isinstance(c, Gtk.ShortcutController) for s in c
-                         if s.get_trigger() and s.get_trigger().to_string() == "<Control>w")
-            close.get_action().activate(Gtk.ShortcutActionFlags(0), dialog, None)
+            self.press_in_dialog("<Control>w")
             self.wait_for(lambda: not self.window.get_visible_dialog())
             self.assertTrue(self.window.get_mapped())
             self.press_keys("win.close-top")

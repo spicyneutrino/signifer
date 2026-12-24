@@ -292,6 +292,9 @@ def main(arguments: list[str]) -> int:
     except UpdateError as error:
         print(error, file=sys.stderr)
         return 1
+    except OSError as error:
+        print(f"Signifer’s files could not be changed: {error.strerror or error}", file=sys.stderr)
+        return 1
     return 0
 
 
