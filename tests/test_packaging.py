@@ -153,6 +153,7 @@ class PackagingTest(unittest.TestCase):
 
     def test_uninstall_keeps_settings_and_unrelated_files(self):
         self.write(SETTINGS)
+        (self.home / SETTINGS).write_text("{}")
         self.write(".config/other/config.json")
         self.write(".local/share/applications/other.desktop")
         self.write(".local/share/signifer/notes.txt")
@@ -191,11 +192,26 @@ class PackagingTest(unittest.TestCase):
                 settings.parent.mkdir(exist_ok=True)
                 settings.write_text(dump(record))
                 called.unlink(missing_ok=True)
-                gdbus.write_text(f"#!/bin/sh\ntouch {shlex.quote(str(called))}\nexit {int(not works)}\n")
+                gdbus.write_text(f"#!/bin/sh\ntouch {shlex.quote(str(called))}\n" + (
+                    f"echo '{{}}' > {shlex.quote(str(settings))}\n" if works else "exit 1\n"))
                 gdbus.chmod(0o755)
                 self.run_script("uninstall.sh", "--purge")
                 self.assertEqual((called.exists(), settings.exists()), (restores, not works))
                 self.assertFalse(self.app.exists())
+        self.run_script("uninstall.sh", "--purge")  # again, now without a service that could restore
+        self.assertTrue(settings.exists())
+
+    def test_purge_without_the_service_keeps_what_still_has_to_be_restored(self):
+        settings = self.home / SETTINGS
+        for text, kept in (('{"charge_full_once":true}', True), ('{"held":[{},{}]}', True), ("{", True), ("[]", True),
+                           ('{"cooling_base":"balanced"}', True), ('{"held":null,"charge_full_once":false}', False)):
+            with self.subTest(text):
+                self.run_script("install.sh", "--no-start")
+                settings.parent.mkdir(parents=True, exist_ok=True)
+                settings.write_text(text)
+                self.run_script("uninstall.sh", "--no-start", "--purge")
+                self.assertEqual(settings.exists(), kept)
+        self.assertFalse(self.systemctl_log.exists())
 
 
 if __name__ == "__main__":
